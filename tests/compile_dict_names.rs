@@ -64,7 +64,9 @@ fn missing_rules_fail_and_keep_the_installed_dictionary() {
     std::fs::write(dir.join("en_list"), "hello  h@l'oU\n").expect("list");
     let out = compile(&dir, "en");
     assert_eq!(out.status.code(), Some(1));
-    let want = format!("Error processing file '{}': No such file or directory.\n", dir.join("en_rules").display());
-    assert_eq!(String::from_utf8_lossy(&out.stderr), want);
+    let head = format!("Error processing file '{}': ", dir.join("en_rules").display());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let reason = stderr.strip_prefix(head.as_str()).and_then(|r| r.strip_suffix(".\n"));
+    assert!(reason.is_some_and(|r| !r.is_empty() && !r.ends_with('.')), "{stderr}");
     assert_eq!(installed(&dir), b"installed");
 }

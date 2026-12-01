@@ -30,7 +30,7 @@ impl fmt::Display for CompileError {
         match self {
             CompileError::Io { path, error } => {
                 let text = error.to_string();
-                let reason = text.split(" (os error").next().unwrap_or(&text);
+                let reason = text.split(" (os error").next().unwrap_or(&text).trim_end_matches('.');
                 write!(f, "Error processing file '{}': {reason}.", path.display())
             }
             CompileError::Invalid(message) => f.write_str(message),
