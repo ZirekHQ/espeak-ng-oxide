@@ -59,6 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `translate::ssml_driver`, as C reads it; nothing in the engine called the
   walker.
 
+### Fixed
+
+- **A multi-word dictionary entry takes its end-of-clause stress.** French "je
+  sais parce que" ends `paʁskˈə` as in C, not `paʁskˌə`, and Hungarian, Latvian,
+  English and Esperanto phrases follow the same rule.
+
 ## [0.2.0] - 2026-09-05
 
 ### Added

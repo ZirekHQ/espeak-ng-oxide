@@ -96,7 +96,7 @@ const S_FINAL_LONG:           u32 = 0x80000;
 const S_FINAL_DIM_ONLY:       u32 = 0x06;
 const S_PRIORITY_STRESS:      u32 = 0x20000;
 const S_EO_CLAUSE1:           u32 = 0x40000;
-const S_HYPEN_UNSTRESS:       u32 = 0x100000;
+pub(crate) const S_HYPEN_UNSTRESS: u32 = 0x100000;
 const S_NO_EOC_LENGTHEN:      u32 = 0x200000;
 
 // ──────────────────────────────────────────────────────────────────────────────
