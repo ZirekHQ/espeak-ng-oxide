@@ -31,7 +31,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [translate_text, read_clauses, ssml_document]
+        target: [translate_text, read_clauses, ssml_document, dictionary, phontab, text_to_ipa]
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
       ESPEAK_DATA_PATH: ${{ github.workspace }}
@@ -86,7 +86,7 @@ jobs:
       - name: Fuzz
         working-directory: fuzz
         run: |
-          mkdir -p "corpus/$TARGET"
+          mkdir -p "corpus/$TARGET" "seeds/$TARGET"
           cargo fuzz run "$TARGET" "corpus/$TARGET" "seeds/$TARGET" \
             -- -max_total_time="$FUZZ_SECONDS" -timeout=30 -rss_limit_mb=2048
 

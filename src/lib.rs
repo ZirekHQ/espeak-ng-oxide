@@ -70,6 +70,9 @@
 //! | [`synthesize`] | Harmonic formant synthesizer → PCM |
 //! | [`oracle`] | C library FFI (feature = `c-oracle`) |
 
+// The only `unsafe` in the crate is the FFI behind the `c-oracle` test feature.
+#![cfg_attr(not(feature = "c-oracle"), forbid(unsafe_code))]
+
 // ---------------------------------------------------------------------------
 // Modules
 // ---------------------------------------------------------------------------
