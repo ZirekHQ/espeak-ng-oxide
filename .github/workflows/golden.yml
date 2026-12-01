@@ -2,8 +2,9 @@ name: golden
 
 on:
   push:
-    branches: [dengjen]
+    branches: [main]
     tags: ['v*']
+  pull_request:
 
 permissions:
   contents: read
