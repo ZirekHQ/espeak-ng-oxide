@@ -46,6 +46,7 @@ thread_local! {
 use crate::error::{Error, Result};
 use crate::phoneme::PhonemeData;
 use crate::synthesize::{PcmBuffer, Synthesizer, VoiceParams};
+use crate::translate::start::{Reading, StartAt};
 use crate::translate::{default_data_dir, normalize_voice_tag, Translator};
 
 /// Controls formatting of IPA returned by [`EspeakNg::text_to_phonemes_with_options`].
@@ -957,7 +958,7 @@ impl EspeakNg {
 
     /// As `synth_markup_raw`, the audio kept as one chunk per clause.
     fn synth_markup_chunks(&self, text: &str) -> Result<(Vec<PcmBuffer>, Vec<NamedEvent>)> {
-        let parts = self.render_markup(text, None, None)?;
+        let parts = self.render_markup(text, WHOLE_MARKUP, None, None)?;
         Ok((parts.chunks, parts.named))
     }
 
@@ -969,11 +970,43 @@ impl EspeakNg {
     /// # Errors
     /// As [`synth`](Self::synth).
     pub fn synth_markup_clauses(&self, text: &str, trace: Option<PhonemeTrace>) -> Result<MarkupSynthesis> {
+        self.clause_synthesis(text, WHOLE_MARKUP, trace)
+    }
+
+    /// [`synth_markup_clauses`](Self::synth_markup_clauses) speaking from `start`
+    /// (`espeak_Synth`'s position, `espeak_Synth_Mark`).  The text is read as SSML when
+    /// markup is on, else as plain text, and positions stay those in `text`.
+    ///
+    /// # Errors
+    /// As [`synth`](Self::synth).
+    pub fn synth_clauses_from(&self, text: &str, start: &StartAt, trace: Option<PhonemeTrace>) -> Result<MarkupSynthesis> {
+        let reading = Reading { ssml: self.markup, start: Some(start) };
+        self.clause_synthesis(text, reading, trace)
+    }
+
+    fn clause_synthesis(&self, text: &str, reading: Reading<'_>, trace: Option<PhonemeTrace>) -> Result<MarkupSynthesis> {
         let rate = self.sample_rate();
         let head = self.pending_rate_event(rate);
-        let parts = self.render_markup(text, trace, None)?;
+        let parts = self.render_markup(text, reading, trace, None)?;
         let events = final_events(head, parts.named.iter().map(|(e, name)| marker_event(e, name.as_deref(), 1.0, rate)));
-        Ok(MarkupSynthesis { chunks: parts.chunks, events, phoneme_lines: parts.lines, uri_clauses: parts.uri_clauses })
+        Ok(MarkupSynthesis {
+            chunks: parts.chunks,
+            events,
+            phoneme_lines: parts.lines,
+            uri_clauses: parts.uri_clauses,
+            skipped_clauses: parts.skipped,
+        })
+    }
+
+    /// [`settle_after_stop`](Self::settle_after_stop) for a call of
+    /// [`synth_clauses_from`](Self::synth_clauses_from).
+    ///
+    /// # Errors
+    /// As [`synth`](Self::synth).
+    pub fn settle_clauses_after_stop(&self, text: &str, start: &StartAt, clause: usize, samples: Option<usize>) -> Result<()> {
+        let reading = Reading { ssml: self.markup, start: Some(start) };
+        self.render_markup(text, reading, None, Some((clause, samples)))?;
+        Ok(())
     }
 
     /// Leave the carried state where C leaves it when the synth callback stops a call: render
@@ -984,7 +1017,7 @@ impl EspeakNg {
     /// As [`synth`](Self::synth).
     pub fn settle_after_stop(&self, text: &str, clause: usize, samples: Option<usize>) -> Result<()> {
         if self.markup && self.soundicons.is_empty() {
-            self.render_markup(text, None, Some((clause, samples)))?;
+            self.render_markup(text, WHOLE_MARKUP, None, Some((clause, samples)))?;
             return Ok(());
         }
         if self.markup || !self.soundicons.is_empty() {
@@ -1002,7 +1035,18 @@ impl EspeakNg {
         Ok(())
     }
 
-    fn render_markup(&self, text: &str, trace: Option<PhonemeTrace>, stop: Option<(usize, Option<usize>)>) -> Result<MarkupParts> {
+    /// The synthesizer of one call: the first `unspoken` clauses are not generated.
+    fn call_synthesizer(&self, unspoken: usize, stop: Option<(usize, Option<usize>)>) -> Synthesizer {
+        let synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume))
+            .with_globals(&self.call_globals())
+            .with_unspoken(unspoken);
+        match stop {
+            Some((clause, samples)) => synth.with_stop(clause, samples),
+            None => synth,
+        }
+    }
+
+    fn render_markup(&self, text: &str, reading: Reading<'_>, trace: Option<PhonemeTrace>, stop: Option<(usize, Option<usize>)>) -> Result<MarkupParts> {
         let mut translator = self.make_translator()?;
         if let Some(t) = trace.as_ref().filter(|t| t.ipa) {
             translator.options.ipa_separator = t.separator;
@@ -1014,12 +1058,10 @@ impl EspeakNg {
         let base = self.soundicon_base_dir();
         let load = soundicon_loader(&table, &base);
         let uri_hook = self.uri_hook();
-        let doc = translator.translate_ssml_with_hooks(text, settings, &load, uri_hook)?;
+        let doc = translator.translate_message(text, settings, reading, &load, uri_hook)?;
         let icons: Vec<Vec<i16>> = (0..table.borrow().len()).map(|ix| table.borrow().samples(ix).to_vec()).collect();
-        let mut synth = Synthesizer::new(self.make_voice_params_levels(self.rate, self.pitch, self.volume)).with_globals(&self.call_globals());
-        if let Some((clause, samples)) = stop {
-            synth = synth.with_stop(clause, samples);
-        }
+        let skipped = doc.skipped_clauses();
+        let synth = self.call_synthesizer(skipped, stop);
         let voices: std::collections::HashMap<String, VoiceParams> = doc
             .clauses
             .iter()
@@ -1038,7 +1080,7 @@ impl EspeakNg {
             Some(t) => doc.mnemonic_lines(t.separator, t.tie)?,
             None => Vec::new(),
         };
-        Ok(MarkupParts { chunks: pcm, named: named.collect(), lines, uri_clauses: doc.uri_clauses.clone() })
+        Ok(MarkupParts { chunks: pcm, named: named.collect(), lines, uri_clauses: doc.uri_clauses.clone(), skipped })
     }
 
     /// Synthesize a plain (icon-free) text run through the normal pipeline.
@@ -1732,6 +1774,8 @@ pub struct MarkupSynthesis {
     pub phoneme_lines: Vec<String>,
     /// The clause the reader was in at each URI callback, in call order.
     pub uri_clauses: Vec<usize>,
+    /// How many leading clauses come before the start position; their chunks are empty.
+    pub skipped_clauses: usize,
 }
 
 struct MarkupParts {
@@ -1739,7 +1783,10 @@ struct MarkupParts {
     named: Vec<NamedEvent>,
     lines: Vec<String>,
     uri_clauses: Vec<usize>,
+    skipped: usize,
 }
+
+const WHOLE_MARKUP: Reading<'static> = Reading { ssml: true, start: None };
 
 /// A generator event with the `<mark>` name its value addresses.
 type NamedEvent = (crate::synthesize::cgen::RawEvent, Option<String>);

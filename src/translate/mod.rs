@@ -33,6 +33,8 @@ pub mod ssml_driver;
 mod c_words;
 pub mod replace_trace;
 mod plain_events;
+pub mod clause_step;
+pub mod start;
 mod say_as;
 mod dotted_abbrev;
 use ssml_driver::{ClauseCarry, TokenizeMode};

@@ -6,6 +6,7 @@
 
 // Bit-field constants mirror C defines verbatim; their names are self-documenting.
 #![allow(missing_docs)]
+#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
 /// Flags returned in `flags[0]` by `LookupDict2` / `LookupDictList`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

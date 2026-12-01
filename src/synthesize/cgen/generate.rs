@@ -301,13 +301,18 @@ impl<'a> Generator<'a> {
         self.push(Wcmd::Pitch { len: 0, env, p1, p2: p2.max(0) });
     }
 
-    fn pause_length(&self, pause: i32, control: i32) -> i32 {
-        let len = if control == 0 {
-            if pause >= 200 { pause * self.speed.clause_pause_factor / 256 } else { pause * self.speed.pause_factor / 256 }
+    /// Milliseconds as C's `PauseLength`: the signed product wraps, and the minimum applies to
+    /// the quotient read as `unsigned int`.
+    fn pause_length(&self, pause: i32, control: i32) -> u32 {
+        let factor = if control != 0 {
+            self.speed.wav_factor
+        } else if pause >= 200 {
+            self.speed.clause_pause_factor
         } else {
-            pause * self.speed.wav_factor / 256
+            self.speed.pause_factor
         };
-        len.max(self.speed.min_pause)
+        let len = (pause.wrapping_mul(factor) / 256) as u32;
+        len.max(self.speed.min_pause as u32)
     }
 
     pub fn do_pause(&mut self, length: i32, control: i32) {
@@ -315,10 +320,12 @@ impl<'a> Generator<'a> {
             0
         } else {
             let len = self.pause_length(length, control);
-            if len < 90000 { len * SAMPLERATE / 1000 } else { len * (SAMPLERATE / 25) / 40 }
+            let rate = SAMPLERATE as u32;
+            if len < 90000 { len * rate / 1000 } else { len.wrapping_mul(rate / 25) / 40 }
         };
         self.end_pitch(true);
-        self.push(Wcmd::Pause(len));
+        // Both branches stay below `i32::MAX`.
+        self.push(Wcmd::Pause(len as i32));
         self.last_frame = None;
         if self.fmt_amplitude != 0 {
             self.fmt_amplitude = 0;

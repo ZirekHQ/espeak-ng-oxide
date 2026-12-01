@@ -5,6 +5,7 @@
 use super::readclause::ssml_tag::{NameData, SsmlEnv, SsmlState, N_SPEECH_PARAM, P_CAPITALS, P_PUNCTUATION, P_RATE, P_SSML_BREAK_MUL};
 use super::readclause::voice_stack::{BaseVoice, EntryCatalog};
 use super::readclause::{CharMap, ClauseReader, ReaderLang, ReaderOptions, SourceClause, SsmlTags, Terminator};
+use super::start::{self, Reading, StartAt};
 use super::{CodeMarker, PhonemeCode, Result, Token, Translator};
 use crate::synthesize::cgen::phlist::{ClauseCodes, ClauseCounters};
 use crate::voices::{list_catalog, list_voices, select_voice_by_name, VoiceEntry};
@@ -31,7 +32,7 @@ impl TokenizeMode {
     }
 }
 
-const INTONATION_NONE: u32 = 4;
+pub(super) const INTONATION_NONE: u8 = 4;
 
 /// The translator statics C keeps across the clauses of one text (`option_emphasis` and
 /// `word_emphasis`, reset only by `InitText`).
@@ -197,6 +198,8 @@ pub struct TranslatedClause {
     /// Index into [`SsmlDocument::voices`] of the voice that translated the clause.
     pub voice: usize,
     pub counters: ClauseCounters,
+    /// The `sourceix` of each entry of C's `words[]`, which word numbers count.
+    pub(super) word_ix: Vec<u32>,
 }
 
 /// The clauses of a markup text and the voices that translated them; voice 0 is the base.
@@ -207,9 +210,15 @@ pub struct SsmlDocument<'a> {
     names: NameData,
     /// The clause the reader was in at each URI callback, in call order.
     pub uri_clauses: Vec<usize>,
+    skipped: usize,
 }
 
 impl SsmlDocument<'_> {
+    /// How many leading clauses come before the start position and are not spoken.
+    pub fn skipped_clauses(&self) -> usize {
+        self.skipped
+    }
+
     /// The `<mark>` name a marker's value addresses (`namedata + value`).
     pub fn mark_name(&self, value: i32) -> Option<&str> {
         self.names.get(usize::try_from(value).ok()?)
@@ -229,7 +238,11 @@ impl SsmlDocument<'_> {
 
     /// One `--ipa` line per clause, empty clauses included (C prints `"%s\n"` per clause).
     pub fn ipa_lines(&self, preserve_punctuation: bool) -> Result<Vec<String>> {
-        self.clauses.iter().map(|c| self.translator(c.voice).clause_ipa(&c.codes, preserve_punctuation)).collect()
+        let line = |c: &TranslatedClause| {
+            let t = self.translator(c.voice);
+            t.clause_ipa(&c.codes, preserve_punctuation, t.options.ipa_separator, t.options.ipa_tie)
+        };
+        self.clauses.iter().map(line).collect()
     }
 
     /// The clauses for synthesis.  A clause of another voice reads its phonemes from that
@@ -287,54 +300,66 @@ impl Translator {
         load_sound: &dyn Fn(&str) -> Option<i32>,
         uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
     ) -> Result<SsmlDocument<'_>> {
+        let reading = Reading { ssml: true, start: None };
+        self.translate_message(text, settings, reading, load_sound, uri_callback)
+    }
+
+    /// As [`translate_ssml_with_hooks`](Self::translate_ssml_with_hooks), for markup or
+    /// plain text, speaking from `reading.start`: the clauses before it keep their counts
+    /// but have no phonemes (see [`SsmlDocument::skipped_clauses`]).
+    pub fn translate_message(
+        &self,
+        text: &str,
+        settings: SsmlSettings,
+        reading: Reading<'_>,
+        load_sound: &dyn Fn(&str) -> Option<i32>,
+        uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
+    ) -> Result<SsmlDocument<'_>> {
         let voices = list_voices(&self.data_dir);
         let all_voices = list_catalog(&self.data_dir);
         let catalog = EntryCatalog(&all_voices);
-        let pause_factors = |wpm: i32| pause_factors(wpm);
-        let env = SsmlEnv {
-            voices: &catalog,
+        let env = self.ssml_env(&catalog, load_sound, uri_callback);
+        let mut state = self.opening_state(&voices, &catalog, &settings);
+        state.skip_marker = start::skip_marker(reading.start);
+        let options = ReaderOptions { ssml: reading.ssml, ..self.reader_options() };
+        let mut reader = ClauseReader::new(text, options, SsmlTags::new(state, env));
+        start::arm(reading.start, &mut reader);
+        let mut doc = SsmlDocument::empty(self);
+        doc.read(&mut reader, reading.start, (&voices, &all_voices))?;
+        Ok(doc)
+    }
+
+    fn ssml_env<'e>(
+        &self,
+        voices: &'e EntryCatalog<'e>,
+        load_sound: &'e dyn Fn(&str) -> Option<i32>,
+        uri_callback: Option<&'e super::readclause::ssml_tag::UriCallback>,
+    ) -> SsmlEnv<'e> {
+        SsmlEnv {
+            voices,
             tone_language: crate::dictionary::rules::tone_language(&self.options.lang),
             n_outbuf: ReaderOptions::default().n_buf,
             pause_factors: &pause_factors,
             load_sound,
             uri_callback,
-        };
-        let variant = crate::voices::variant_file_name(&settings.base_variant);
-        let mut state = SsmlState::new(self.speech_defaults(&settings), self.base_voice(&voices, &settings.base_variant), &variant);
-        state.voice.current_voice_id = state.voice.voice_from_stack(&catalog, 1);
-        let mut reader = ClauseReader::new(text, self.reader_options(), SsmlTags::new(state, env));
-        let mut doc = SsmlDocument {
-            base: self,
-            others: Vec::new(),
-            clauses: Vec::new(),
-            names: NameData::default(),
-            uri_clauses: Vec::new(),
-        };
-        let mut voice = 0;
-        let mut carry = ClauseCarry::default();
-        while !reader.at_end() {
-            reader.tags_mut().state.reading_clause = doc.clauses.len();
-            let clause = reader.next_clause(&ClauseLang(doc.translator(voice)));
-            let translated = doc.translator(voice).translate_source_clause(clause, voice, &mut carry)?;
-            if let Some(id) = &translated.voice_after {
-                voice = doc.voice_for(id, &voices);
-                if let Some(entry) = voice_file_entry(&all_voices, id) {
-                    reader.tags_mut().state.voice.voice_loaded(language_names(entry), id);
-                }
-            }
-            doc.clauses.push(translated);
         }
-        doc.names = reader.tags_mut().state.names.clone();
-        doc.uri_clauses = std::mem::take(&mut reader.tags_mut().state.uri_clauses);
-        Ok(doc)
     }
 
-    fn translate_source_clause(&self, clause: SourceClause, voice: usize, carry: &mut ClauseCarry) -> Result<TranslatedClause> {
+    /// The reader's markup state as a message starts.
+    fn opening_state(&self, voices: &[VoiceEntry], catalog: &EntryCatalog<'_>, settings: &SsmlSettings) -> SsmlState {
+        let variant = crate::voices::variant_file_name(&settings.base_variant);
+        let base = self.base_voice(voices, &settings.base_variant);
+        let mut state = SsmlState::new(self.speech_defaults(settings), base, &variant);
+        state.voice.current_voice_id = state.voice.voice_from_stack(catalog, 1);
+        state
+    }
+
+    pub(super) fn translate_source_clause(&self, clause: SourceClause, voice: usize, carry: &mut ClauseCarry) -> Result<TranslatedClause> {
         let terminator = match clause.tone_override {
             Some(tone) => Terminator::from_bits((clause.terminator.bits() & !0x7000) | (u32::from(tone) << 12)),
             None => clause.terminator,
         };
-        let no_tonic = u32::from(terminator.intonation()) == INTONATION_NONE;
+        let no_tonic = u32::from(terminator.intonation()) == u32::from(INTONATION_NONE);
         let say_as = carry.say_as;
         let mut codes = self.translate_clause(&clause.text, no_tonic, carry, &clause.charix)?;
         let cut = self.cut_clause_words(&clause.text, &clause.charix, say_as.mode, say_as.digits());
@@ -344,7 +369,8 @@ impl Translator {
             && codes.iter().any(|c| matches!(c.marker, Some(CodeMarker::AbbreviationDot)));
         let terminator = if abbreviated { terminator.after_abbreviation() } else { terminator };
         let counters = carry.counts.clause(&clause, terminator, &codes, cut.len() as u32);
-        Ok(TranslatedClause { codes, terminator, eof: clause.eof, voice_after: clause.voice_change, voice, counters })
+        let word_ix = cut.iter().map(|w| w.sourceix.max(0) as u32).collect();
+        Ok(TranslatedClause { codes, terminator, eof: clause.eof, voice_after: clause.voice_change, voice, counters, word_ix })
     }
 
     fn speech_defaults(&self, settings: &SsmlSettings) -> [i32; N_SPEECH_PARAM] {
@@ -398,7 +424,16 @@ impl Translator {
         }
     }
 
-    fn clause_ipa(&self, codes: &[PhonemeCode], preserve_punctuation: bool) -> Result<String> {
+    /// The phoneme string of one clause in `format`.
+    pub(super) fn clause_line(&self, codes: &[PhonemeCode], format: crate::engine::PhonemeTrace) -> Result<String> {
+        if format.ipa {
+            self.clause_ipa(codes, false, format.separator, format.tie)
+        } else {
+            self.clause_mnemonics(codes, format.separator, format.tie)
+        }
+    }
+
+    fn clause_ipa(&self, codes: &[PhonemeCode], preserve_punctuation: bool, separator: Option<char>, tie: Option<char>) -> Result<String> {
         let loaded = self.loaded_data()?;
         let codes = super::lower_stress_before_emphasis(&without_sourceless_gaps(codes), &loaded.phdata);
         let ipa = super::phoneme_ipa::codes_to_ipa_opts(
@@ -407,8 +442,8 @@ impl Translator {
             &self.data_dir,
             &self.options.lang,
             preserve_punctuation,
-            self.options.ipa_tie,
-            self.options.ipa_separator,
+            tie,
+            separator,
         );
         Ok(ipa.trim_end_matches('\n').replace('\n', " "))
     }
@@ -422,6 +457,58 @@ impl Translator {
 }
 
 impl<'a> SsmlDocument<'a> {
+    fn empty(base: &'a Translator) -> SsmlDocument<'a> {
+        SsmlDocument {
+            base,
+            others: Vec::new(),
+            clauses: Vec::new(),
+            names: NameData::default(),
+            uri_clauses: Vec::new(),
+            skipped: 0,
+        }
+    }
+
+    /// `SpeakNextClause` until the reader is at the end; `voices` are the language
+    /// voices and the whole catalog.
+    fn read(
+        &mut self,
+        reader: &mut ClauseReader<SsmlTags<'_>>,
+        start: Option<&StartAt>,
+        (voices, all_voices): (&[VoiceEntry], &[VoiceEntry]),
+    ) -> Result<()> {
+        let (mut voice, mut carry) = (0, ClauseCarry::default());
+        while !reader.at_end() {
+            let translated = self.next_clause(reader, start, voice, &mut carry)?;
+            if let Some(id) = &translated.voice_after {
+                voice = self.voice_for(id, voices);
+                if let Some(entry) = voice_file_entry(all_voices, id) {
+                    reader.tags_mut().state.voice.voice_loaded(language_names(entry), id);
+                }
+            }
+            self.clauses.push(translated);
+        }
+        self.names = reader.tags_mut().state.names.clone();
+        self.uri_clauses = std::mem::take(&mut reader.tags_mut().state.uri_clauses);
+        Ok(())
+    }
+
+    fn next_clause(
+        &mut self,
+        reader: &mut ClauseReader<SsmlTags<'_>>,
+        start: Option<&StartAt>,
+        voice: usize,
+        carry: &mut ClauseCarry,
+    ) -> Result<TranslatedClause> {
+        reader.tags_mut().state.reading_clause = self.clauses.len();
+        let clause = reader.next_clause(&ClauseLang(self.translator(voice)));
+        let unspoken = reader.skipping();
+        let mut translated = self.translator(voice).translate_source_clause(clause, voice, carry)?;
+        if unspoken && start::skip(start, reader, &mut translated) {
+            self.skipped += 1;
+        }
+        Ok(translated)
+    }
+
     fn voice_for(&mut self, id: &str, voices: &[VoiceEntry]) -> usize {
         if let Some(ix) = self.others.iter().position(|(v, _)| v == id) {
             return ix + 1;

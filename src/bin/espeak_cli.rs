@@ -495,63 +495,25 @@ fn run_compile_intonations(cli: &Cli) -> std::io::Result<()> {
     std::process::exit(1);
 }
 
-/// `--compile[=<lang>]`: compile `<lang>`'s dictsource (`<data>/<lang>_list` +
-/// `<lang>_rules`) into the binary `<data>/<lang>_dict` — the `espeak-ng.c`
-/// `--compile` path via `espeak_ng_CompileDictionary`.  `lang_arg` empty → the
-/// `-v` voice's base language.  Phoneme mnemonics are resolved against that
-/// language's phoneme table (falling back to `en`).
+/// `--compile[=<voice>]`: compile the dictionary of the voice (`lang_arg`,
+/// else `-v`) from `<data>/<dictionary>_*` into `<data>/<dictionary>_dict`.
 fn run_compile(lang_arg: &str, cli: &Cli) -> std::io::Result<()> {
-    use espeak_ng::dictionary::compile::compile_dictionary;
-    use espeak_ng::dictionary::transpose::TransposeConfig;
+    use espeak_ng::dictionary::compile_files::{compile_for_voice, CompileVoice};
 
     let data_dir = resolved_data_dir(cli.path_override.as_deref());
-    // Default to the -v voice's *base* language (strip any `+variant`).
-    let lang = if !lang_arg.is_empty() {
-        lang_arg.to_string()
-    } else {
-        cli.voice.split('+').next().unwrap_or("en").to_string()
-    };
-
-    // Refuse to silently write an empty dict when no dictsource exists (the
-    // library layer is lenient about missing files; the CLI should not be).
-    let list = data_dir.join(format!("{lang}_list"));
-    let rules = data_dir.join(format!("{lang}_rules"));
-    if !list.exists() && !rules.exists() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::NotFound,
-            format!(
-                "no dictsource for '{lang}' in {} (expected {lang}_list / {lang}_rules)",
-                data_dir.display()
-            ),
-        ));
+    let name = if lang_arg.is_empty() { &cli.voice } else { lang_arg };
+    let voice = CompileVoice::named(&data_dir, name);
+    let source = data_dir.join("");
+    match compile_for_voice(&data_dir, &voice, source.as_os_str(), &voice.dictionary) {
+        Ok((out, size)) => {
+            eprintln!("Compiled {} → {} ({size} bytes)", voice.dictionary, out.display());
+            Ok(())
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
     }
-
-    let mut phdata = PhonemeData::load(&data_dir).map_err(|e| {
-        std::io::Error::other(format!("cannot load phoneme data: {e}"))
-    })?;
-    // Resolve mnemonics against the voice's phoneme table — honour a `phonemes
-    // <name>` voice directive (e.g. bs→hr, nb→no) so a shared-table language
-    // doesn't silently fall back to en and mis-resolve every mnemonic (`U:`→ts).
-    let table = espeak_ng::translate::resolve_phoneme_table(&data_dir, &lang);
-    if phdata.select_table_by_name(&table).is_err()
-        && phdata.select_table_by_name(&lang).is_err()
-    {
-        phdata.select_table_by_name("en").map_err(|e| {
-            std::io::Error::other(
-                format!("no phoneme table for '{lang}' (voice table '{table}') or en: {e}"),
-            )
-        })?;
-    }
-
-    let transpose = TransposeConfig::for_lang(&lang);
-    let bytes = compile_dictionary(&data_dir, &lang, &phdata, &transpose).map_err(|e| {
-        std::io::Error::other(format!("compiling {lang}_dict: {e}"))
-    })?;
-
-    let out = data_dir.join(format!("{lang}_dict"));
-    std::fs::write(&out, &bytes)?;
-    eprintln!("Compiled {} → {} ({} bytes)", lang, out.display(), bytes.len());
-    Ok(())
 }
 
 /// `--compile-phonemes[=<source>]`: parse a phoneme-table source file

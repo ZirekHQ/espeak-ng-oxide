@@ -494,16 +494,12 @@ impl<'a> Renderer<'a> {
         self.active = Some(lang.to_string());
     }
 
-    pub fn clause(&mut self, clause: &ClauseCodes, start_sentence: bool) -> Vec<i16> {
-        let codes = &clause.codes;
-        let base_pause = clause.terminator.pause_ms() as i32;
+    /// `TranslateClause` to `CalcLengths`: the clause's phoneme list.  The speed its
+    /// embedded commands set stays for the clauses after it.
+    fn lengthed_list(&mut self, clause: &ClauseCodes, start_sentence: bool, post_pause: i32) -> phlist::Clause {
         let clause_type = clause.terminator.intonation() as usize;
-        let empty = codes
-            .iter()
-            .all(|c| c.marker.is_none() && (c.code == 0 || c.code == crate::phoneme::PHON_END_WORD));
-        let post_pause = self.clause_pause(base_pause, empty, clause.eof);
         let phdata = active_table(self.phdata, &self.switched, self.active.as_deref());
-        let mut c = phlist::build_list(codes, phdata, &self.switched, post_pause, start_sentence, self.tr.stress_flags);
+        let mut c = phlist::build_list(&clause.codes, phdata, &self.switched, post_pause, start_sentence, self.tr.stress_flags);
         if let Some(k) = clause.counters {
             let end = c.list.len().saturating_sub(2);
             c.list[end].source = Some(crate::translate::SourceIx { ix: u32::from(k.end_ix), len: 0 });
@@ -512,6 +508,36 @@ impl<'a> Renderer<'a> {
         pitches::calc_pitches(&mut c.list, &self.tr, &self.tunes, clause_type, phdata);
         let speeds = speeds_along(&c.list, &mut self.wpm_s, &self.voice);
         lengths::calc_lengths(&mut c.list, &self.tr, &|i| speeds[i.min(speeds.len() - 1)]);
+        c
+    }
+
+    /// `SpeakNextClause` while `skipping_text`: the clause is translated and its lengths
+    /// set, but nothing reaches the generator.
+    pub fn unspoken_clause(&mut self, clause: &ClauseCodes, start_sentence: bool) {
+        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, false, clause.eof);
+        let list = self.lengthed_list(clause, start_sentence, post_pause).list;
+        Self::remember_slots(&mut self.globals.lock().slots, &list);
+    }
+
+    fn next_clause(&mut self, clause: &ClauseCodes, start_sentence: bool, unspoken: bool, next: Option<&VoiceParams>) -> Vec<i16> {
+        match next {
+            _ if unspoken => {
+                self.unspoken_clause(clause, start_sentence);
+                Vec::new()
+            }
+            Some(voice) => self.clause_then_voice(clause, start_sentence, voice),
+            None => self.clause(clause, start_sentence),
+        }
+    }
+
+    pub fn clause(&mut self, clause: &ClauseCodes, start_sentence: bool) -> Vec<i16> {
+        let empty = clause
+            .codes
+            .iter()
+            .all(|c| c.marker.is_none() && (c.code == 0 || c.code == crate::phoneme::PHON_END_WORD));
+        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, empty, clause.eof);
+        let mut c = self.lengthed_list(clause, start_sentence, post_pause);
+        let phdata = active_table(self.phdata, &self.switched, self.active.as_deref());
         self.dump(&c.list);
         let mut g = generate::Generator::new(phdata, &self.voice, &self.tr, self.speed, self.wpm_s2)
             .with_icons(&self.icon_clips)
@@ -628,20 +654,24 @@ pub struct ClauseExtras<'a> {
     /// The caller's callback stopped inside clause `.0` after `.1` samples (all of the clause
     /// when `None`): later clauses are never read, as `SpeakNextClause(2)` leaves C.
     pub stop: Option<(usize, Option<usize>)>,
+    /// How many leading clauses come before the start position; see
+    /// [`Renderer::unspoken_clause`].
+    pub unspoken: usize,
 }
 
 /// Synthesize clauses as the SSML reader ended them (C `SpeakNextClause`): each keeps its
 /// terminator and end-of-text flag, and the next clause starts a sentence only when this one
-/// ended one.
+/// ended one.  `sink` receives each clause's audio and whether no further clause is due; it
+/// returns `true` to end the rendering there.
 pub fn render_clauses(
     clauses: &[ClauseCodes],
     phdata: &PhonemeData,
     data_dir: &Path,
     params: &VoiceParams,
     extras: ClauseExtras<'_>,
-    sink: &mut dyn FnMut(&[i16]),
+    sink: &mut dyn FnMut(&[i16], bool) -> bool,
 ) -> Vec<RawEvent> {
-    let ClauseExtras { voices, icons, globals, stop } = extras;
+    let ClauseExtras { voices, icons, globals, stop, unspoken } = extras;
     let mut r = Renderer::new(phdata, data_dir, params).with_globals(globals);
     r.set_icons(icons);
     let all: Vec<PhonemeCode> = clauses.iter().flat_map(|c| c.codes.iter().cloned()).collect();
@@ -653,36 +683,36 @@ pub fn render_clauses(
             r.stop_in_next_clause(samples);
         }
         let opens_sentence = c.counters.map_or(start_sentence, |k| k.new_sentence);
-        let pcm = match c.voice_after.as_ref().and_then(|id| voices.get(id)) {
-            Some(next) => r.clause_then_voice(c, opens_sentence, next),
-            None => r.clause(c, opens_sentence),
-        };
+        let next = c.voice_after.as_ref().and_then(|id| voices.get(id));
+        let pcm = r.next_clause(c, opens_sentence, ix < unspoken, next);
         start_sentence = c.terminator.is_sentence();
-        sink(&pcm);
-        if stopping.is_some() {
+        let last = stopping.is_some() || ix + 1 == clauses.len();
+        if sink(&pcm, last) || stopping.is_some() {
             break;
         }
     }
     r.store_globals()
 }
 
-/// Synthesize a whole code stream; `sink` receives each clause as it is done.
+/// Synthesize a whole code stream; `sink` is that of [`render_clauses`].
 pub fn render(
     codes: &[PhonemeCode],
     phdata: &PhonemeData,
     data_dir: &Path,
     params: &VoiceParams,
     globals: &SynthGlobals,
-    sink: &mut dyn FnMut(&[i16]),
+    sink: &mut dyn FnMut(&[i16], bool) -> bool,
 ) -> (Vec<usize>, Vec<usize>) {
     let clauses = phlist::split_clauses(codes);
     let mut r = Renderer::new(phdata, data_dir, params).with_globals(globals);
     r.switched = switched_tables(codes, data_dir, &params.lang);
     let mut start_sentence = true;
-    for c in &clauses {
+    for (ix, c) in clauses.iter().enumerate() {
         let pcm = r.clause(c, start_sentence);
         start_sentence = c.terminator.is_sentence();
-        sink(&pcm);
+        if sink(&pcm, ix + 1 == clauses.len()) {
+            break;
+        }
     }
     let marks = (r.word_marks(), r.sentence_marks());
     r.store_globals();

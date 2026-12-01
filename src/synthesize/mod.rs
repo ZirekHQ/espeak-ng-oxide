@@ -372,6 +372,16 @@ pub type PcmBuffer = Vec<i16>;
 
 type PcmSink<'a> = Option<&'a mut dyn FnMut(&[i16], bool) -> bool>;
 
+/// Hands each non-empty clause but the last to `sink` and keeps the last in `held`; `true`
+/// ends the rendering.
+fn hold_last(held: &mut Vec<i16>, sink: &mut dyn FnMut(&[i16], bool) -> bool, pcm: &[i16], last: bool) -> bool {
+    if last {
+        held.extend_from_slice(pcm);
+        return false;
+    }
+    !pcm.is_empty() && sink(pcm, false)
+}
+
 /// Top-level synthesizer: takes an IPA phoneme string and produces PCM.
 ///
 /// ## Usage
@@ -387,12 +397,25 @@ pub struct Synthesizer {
     pub voice: VoiceParams,
     globals: cgen::SynthGlobals,
     stop: Option<(usize, Option<usize>)>,
+    unspoken: usize,
 }
 
 impl Synthesizer {
     /// Create a new synthesizer with the given voice parameters.
     pub fn new(voice: VoiceParams) -> Self {
-        Synthesizer { voice, globals: cgen::SynthGlobals::default(), stop: None }
+        Synthesizer { voice, globals: cgen::SynthGlobals::default(), stop: None, unspoken: 0 }
+    }
+
+    /// Do not generate the first `clauses` clauses: they come before the start position.
+    /// Each still yields an empty chunk.
+    #[must_use]
+    pub fn with_unspoken(mut self, clauses: usize) -> Self {
+        self.unspoken = clauses;
+        self
+    }
+
+    fn extras<'a>(&'a self, voices: &'a std::collections::HashMap<String, VoiceParams>, icons: &'a [Vec<i16>]) -> cgen::ClauseExtras<'a> {
+        cgen::ClauseExtras { voices, icons, globals: &self.globals, stop: self.stop, unspoken: self.unspoken }
     }
 
     /// Render only as far as a callback that stopped inside clause `clause` after `samples`
@@ -503,13 +526,17 @@ impl Synthesizer {
             return self.synthesize_codes(&codes, phdata).map(|pcm| (pcm, Vec::new()));
         };
         let mut out = Vec::new();
-        let events = cgen::render_clauses(clauses, phdata, &dir, &self.voice, cgen::ClauseExtras { voices, icons, globals: &self.globals, stop: self.stop }, &mut |pcm| out.extend_from_slice(pcm));
+        let events = cgen::render_clauses(clauses, phdata, &dir, &self.voice, self.extras(voices, icons), &mut |pcm, _| {
+            out.extend_from_slice(pcm);
+            false
+        });
         Ok((out, events))
     }
 
     /// As [`synthesize_clauses_with_events`](Self::synthesize_clauses_with_events), handing each
-    /// clause's audio to `sink` when the next one starts.  The last clause is returned with the
-    /// events instead, so the caller can mark it final; `sink` returns `true` to stop.
+    /// clause's audio to `sink` as soon as it is rendered.  The last clause is returned with the
+    /// events instead, so the caller can mark it final.  `sink` returns `true` to end the
+    /// rendering at that clause, which returns no audio and the events reached so far.
     pub fn synthesize_clauses_streaming_with_events(
         &self,
         clauses: &[cgen::phlist::ClauseCodes],
@@ -522,17 +549,9 @@ impl Synthesizer {
             return Ok((tail, Vec::new()));
         };
         let mut held: Vec<i16> = Vec::new();
-        let mut stopped = false;
-        let mut emit = |pcm: &[i16]| {
-            if !stopped && !held.is_empty() {
-                stopped = sink(&held, false);
-                held.clear();
-            }
-            if !stopped {
-                held.extend_from_slice(pcm);
-            }
-        };
-        let events = cgen::render_clauses(clauses, phdata, &dir, &self.voice, cgen::ClauseExtras { voices: &std::collections::HashMap::new(), icons: &[], globals: &self.globals, stop: self.stop }, &mut emit);
+        let mut emit = |pcm: &[i16], last: bool| hold_last(&mut held, sink, pcm, last);
+        let voices = std::collections::HashMap::new();
+        let events = cgen::render_clauses(clauses, phdata, &dir, &self.voice, self.extras(&voices, &[]), &mut emit);
         Ok((held, events))
     }
 
@@ -549,7 +568,10 @@ impl Synthesizer {
             return self.synthesize_clauses_with_events(clauses, phdata, voices, icons).map(|(pcm, ev)| (vec![pcm], ev));
         };
         let mut chunks = Vec::new();
-        let events = cgen::render_clauses(clauses, phdata, &dir, &self.voice, cgen::ClauseExtras { voices, icons, globals: &self.globals, stop: self.stop }, &mut |pcm| chunks.push(pcm.to_vec()));
+        let events = cgen::render_clauses(clauses, phdata, &dir, &self.voice, self.extras(voices, icons), &mut |pcm, _| {
+            chunks.push(pcm.to_vec());
+            false
+        });
         Ok((chunks, events))
     }
 
@@ -1142,19 +1164,12 @@ impl Synthesizer {
         sink: &mut PcmSink<'_>,
     ) -> PcmBuffer {
         let mut held: Vec<i16> = Vec::new();
-        let mut stopped = false;
-        let mut emit = |pcm: &[i16]| {
-            if stopped {
-                return;
+        let mut emit = |pcm: &[i16], last: bool| match sink.as_mut() {
+            Some(s) => hold_last(&mut held, &mut **s, pcm, last),
+            None => {
+                held.extend_from_slice(pcm);
+                false
             }
-            match sink.as_mut() {
-                Some(s) if !held.is_empty() => {
-                    stopped = s(&held, false);
-                    held.clear();
-                }
-                _ => {}
-            }
-            held.extend_from_slice(pcm);
         };
         let (words, sentences) = cgen::render(codes, phdata, dir, &self.voice, &self.globals, &mut emit);
         *word_marks = if words.is_empty() { vec![0] } else { words };

@@ -492,7 +492,7 @@ fn break_tag(st: &mut SsmlState, env: &SsmlEnv, attr: &AttrFn<'_>, out: &mut Str
         value = (value / 32).min(0xfff);
         terminator |= clause::PAUSE_LONG;
     }
-    terminator + value as u32
+    terminator.wrapping_add(value as u32)
 }
 
 /// Pause in units of 10 ms at the current speed for `ms` milliseconds.

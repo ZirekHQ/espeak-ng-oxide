@@ -12,6 +12,7 @@ pub const EE_INTERNAL_ERROR: c_int = -1;
 pub const EE_NOT_FOUND: c_int = 2;
 
 pub const ENS_OK: c_int = 0;
+pub const ENS_COMPILE_ERROR: c_int = 0x100001FF;
 pub const ENS_VOICE_NOT_FOUND: c_int = 0x100006FF;
 pub const ENS_NOT_INITIALIZED: c_int = 0x100004FF;
 pub const ENS_NOT_SUPPORTED: c_int = 0x10000AFF;
@@ -32,6 +33,8 @@ pub const SSML: c_uint = 0x10;
 pub const ENDPAUSE: c_uint = 0x1000;
 
 pub const POS_CHARACTER_VALUE: i32 = 1;
+pub const POS_WORD_VALUE: i32 = 2;
+pub const POS_SENTENCE_VALUE: i32 = 3;
 
 pub const EVENT_LIST_TERMINATED: c_int = 0;
 pub const EVENT_WORD: c_int = 1;

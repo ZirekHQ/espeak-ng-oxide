@@ -20,20 +20,118 @@ pub unsafe fn c_string(p: *const c_char) -> Option<String> {
     Some(CStr::from_ptr(p).to_string_lossy().into_owned())
 }
 
+/// At most `max` elements of the array at `p`; the flag says its terminator follows them.
+///
+/// # Safety
+/// `p` points to a NUL-terminated array of `T`.
+unsafe fn units<T: Copy + PartialEq + Default>(p: *const T, max: usize) -> (Vec<T>, bool) {
+    let zero = T::default();
+    let mut out = Vec::new();
+    while out.len() < max {
+        let unit = *p.add(out.len());
+        if unit == zero {
+            return (out, true);
+        }
+        out.push(unit);
+    }
+    (out, false)
+}
+
 /// # Safety
 /// `p` is null or points to a NUL-terminated array of `T`.
 unsafe fn terminated<T: Copy + PartialEq + Default>(p: *const T) -> Option<Vec<T>> {
-    if p.is_null() {
-        return None;
+    (!p.is_null()).then(|| units(p, usize::MAX).0)
+}
+
+/// The decoded start of a NUL-terminated text.
+pub struct Window {
+    pub text: String,
+    /// The byte offset just past each character.
+    pub ends: Vec<usize>,
+    /// The window reaches the terminator.
+    pub complete: bool,
+}
+
+impl Window {
+    /// A window from each character and the number of `unit`-byte code units it took.
+    fn new(chars: impl IntoIterator<Item = (char, usize)>, unit: usize, complete: bool) -> Window {
+        let mut at = 0;
+        let (text, ends) = chars
+            .into_iter()
+            .map(|(c, width)| {
+                at += width * unit;
+                (c, at)
+            })
+            .unzip();
+        Window { text, ends, complete }
     }
-    let zero = T::default();
-    let mut out = Vec::new();
-    let mut cur = p;
-    while *cur != zero {
-        out.push(*cur);
-        cur = cur.add(1);
+
+    /// The byte offset after `consumed` characters; `None` when they include the terminator.
+    pub fn offset_after(&self, consumed: usize) -> Option<usize> {
+        if consumed > self.ends.len() {
+            return None;
+        }
+        Some(consumed.checked_sub(1).and_then(|i| self.ends.get(i)).copied().unwrap_or(0))
     }
-    Some(out)
+}
+
+fn utf16_chars(units: &[u16]) -> impl Iterator<Item = (char, usize)> + '_ {
+    char::decode_utf16(units.iter().copied())
+        .map(|c| c.map_or((char::REPLACEMENT_CHARACTER, 1), |c| (c, c.len_utf16())))
+}
+
+#[cfg(windows)]
+fn wide_chars(units: &[WChar]) -> impl Iterator<Item = (char, usize)> + '_ {
+    utf16_chars(units)
+}
+
+#[cfg(not(windows))]
+fn wide_chars(units: &[WChar]) -> impl Iterator<Item = (char, usize)> + '_ {
+    units.iter().map(|&u| (char::from_u32(u as u32).unwrap_or(char::REPLACEMENT_CHARACTER), 1))
+}
+
+fn byte_chars(bytes: &[u8], encoding: Encoding, mode: DecodeMode) -> Vec<(char, usize)> {
+    let Ok(mut decoder) = TextDecoder::new(bytes, encoding, mode) else { return Vec::new() };
+    let mut left = bytes.len();
+    std::iter::from_fn(|| {
+        let c = decoder.next_codepoint()?;
+        let width = left - decoder.remaining().len();
+        left = decoder.remaining().len();
+        Some((char::from_u32(c).unwrap_or(char::REPLACEMENT_CHARACTER), width))
+    })
+    .collect()
+}
+
+/// How the bytes of an `espeakCHARS_*` byte mode decode.
+fn byte_encoding(mode: u32) -> (Encoding, DecodeMode) {
+    match mode {
+        CHARS_8BIT => (Encoding::Iso8859_1, DecodeMode::Strict),
+        CHARS_UTF8 => (Encoding::Utf8, DecodeMode::Strict),
+        _ => (Encoding::Iso8859_1, DecodeMode::Auto),
+    }
+}
+
+/// The first `max` code units of the text at `p`, decoded as `textmode` says.
+///
+/// # Safety
+/// `p` points to a NUL-terminated buffer of the width `textmode` names.
+pub unsafe fn text_window(p: *const c_void, textmode: u32, max: usize) -> Window {
+    match textmode & 7 {
+        CHARS_WCHAR => {
+            let (wide, complete) = units(p.cast::<WChar>(), max);
+            Window::new(wide_chars(&wide), std::mem::size_of::<WChar>(), complete)
+        }
+        CHARS_16BIT => {
+            let (wide, complete) = units(p.cast::<u16>(), max);
+            Window::new(utf16_chars(&wide), std::mem::size_of::<u16>(), complete)
+        }
+        mode => byte_window(units(p.cast::<u8>(), max), mode),
+    }
+}
+
+fn byte_window((bytes, complete): (Vec<u8>, bool), mode: u32) -> Window {
+    let (encoding, decode) = byte_encoding(mode);
+    Window::new(byte_chars(&bytes, encoding, decode), 1, complete)
 }
 
 fn decode_bytes(bytes: &[u8], encoding: Encoding, mode: DecodeMode) -> String {
@@ -73,17 +171,6 @@ fn wide_to_string(units: &[WChar]) -> String {
 /// `p` is null or points to a NUL-terminated `wchar_t` array.
 pub unsafe fn wide_list(p: *const WChar) -> Option<Vec<char>> {
     terminated(p).map(|w| wide_to_string(&w).chars().collect())
-}
-
-/// The bytes of the NUL-terminated buffer at `p`, without the terminator.
-///
-/// # Safety
-/// `p` is null or points to a NUL-terminated byte buffer.
-pub unsafe fn raw_bytes(p: *const c_void) -> Vec<u8> {
-    if p.is_null() {
-        return Vec::new();
-    }
-    CStr::from_ptr(p.cast()).to_bytes().to_vec()
 }
 
 /// The selection criteria of an `espeak_VOICE` passed by the caller.

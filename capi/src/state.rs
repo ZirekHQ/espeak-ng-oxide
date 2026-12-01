@@ -6,18 +6,10 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use crate::phonemes::Clause;
+use crate::phonemes::Walk;
 use crate::settings::Settings;
 use crate::types::{PhonemeCallback, SynthCallback, UriCallback, ENOUTPUT_MODE_SYNCHRONOUS};
 use crate::voicetab::VoiceTable;
-
-/// Remaining clauses of the text a `TextToPhonemes` loop is walking.
-pub struct PhonemeRun {
-    pub base: usize,
-    pub raw: Vec<u8>,
-    pub mode: i32,
-    pub clauses: Vec<Clause>,
-}
 
 pub struct State {
     pub settings: Settings,
@@ -28,7 +20,7 @@ pub struct State {
     pub info_path: CString,
     pub listing: Option<VoiceTable>,
     pub current: Option<VoiceTable>,
-    pub run: Option<PhonemeRun>,
+    pub walk: Walk,
     pub phoneme_trace: i32,
     /// The `FILE*` of `espeak_SetPhonemeTrace` as an address; 0 is NULL (stderr).
     pub trace_stream: usize,
@@ -62,7 +54,7 @@ impl State {
             text_out: CString::default(),
             listing: None,
             current: None,
-            run: None,
+            walk: Walk::default(),
             phoneme_trace: 0,
             trace_stream: 0,
         }

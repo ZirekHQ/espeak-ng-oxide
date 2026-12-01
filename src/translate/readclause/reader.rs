@@ -113,6 +113,14 @@ impl Scan {
     }
 }
 
+/// The characters `ReadClause` has read ahead of the clause it ended; C keeps them in
+/// statics (`ungot_char`, `ungot_char2`) for the next call.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReaderCarry {
+    ungot_char: u32,
+    ungot_char2: u32,
+}
+
 pub struct ClauseReader<T: TagProcessor = NoTags> {
     pub(super) dec: Decoder,
     pub(super) tags: T,
@@ -146,6 +154,38 @@ impl<T: TagProcessor> ClauseReader<T> {
             count_characters: -1,
             skipping_text: false,
         }
+    }
+
+    /// Continue from the lookahead another reader left.
+    pub fn resume(mut self, carry: ReaderCarry) -> Self {
+        self.ungot_char = carry.ungot_char;
+        self.ungot_char2 = carry.ungot_char2;
+        self
+    }
+
+    /// The lookahead to [`resume`](Self::resume) from.
+    pub fn carry(&self) -> ReaderCarry {
+        ReaderCarry { ungot_char: self.ungot_char, ungot_char2: self.ungot_char2 }
+    }
+
+    /// `skipping_text`: the clause just read comes before the start position.
+    pub fn skipping(&self) -> bool {
+        self.skipping_text
+    }
+
+    pub(crate) fn set_skipping(&mut self, on: bool) {
+        self.skipping_text = on;
+    }
+
+    /// Skip to the first word boundary at or after `characters`.
+    pub(crate) fn skip_characters(&mut self, characters: u32) {
+        self.opts.skip_characters = i32::try_from(characters).unwrap_or(i32::MAX);
+        self.skipping_text = true;
+    }
+
+    /// Characters read from the text; one more than it holds once its end is read.
+    pub fn consumed(&self) -> usize {
+        self.dec.consumed()
     }
 
     /// C `Eof()`.

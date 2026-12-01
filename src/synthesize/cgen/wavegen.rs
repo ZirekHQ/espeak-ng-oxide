@@ -913,7 +913,7 @@ impl Wavegen {
             Wcmd::Pitch { len, env, p1, p2 } => self.set_pitch(len, env, p1, p2, phondata),
             Wcmd::Pause(len) => {
                 if carried.is_none() {
-                    self.echo_complete -= len;
+                    self.echo_complete = self.echo_complete.wrapping_sub(len);
                 }
                 self.wdata.mix.n = 0;
                 self.wdata.amplitude_fmt = 100;

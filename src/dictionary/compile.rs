@@ -243,50 +243,40 @@ pub struct RuleGroup {
 }
 
 /// Compile a dictionary from eSpeak NG `dictsource`-style source files into the
-/// binary `<lang>_dict` format — the top-level `compiledict.c` entry point.
+/// binary `<lang>_dict` format.
 ///
-/// Reads `<dir>/<lang>_list` (word exceptions) and `<dir>/<lang>_rules`
-/// (pronunciation rules), parses them with the DSL parsers, and assembles the
-/// binary, resolving phoneme mnemonics via the active table (`phdata`).  Either
-/// source file may be absent (treated as empty).
+/// [`compile_dictionary_from`](super::compile_files::compile_dictionary_from)
+/// with the sources `<dir>/<lang>_*`.
+///
+/// # Errors
+/// When `<dir>/<lang>_rules` cannot be read or the sources do not compile.
 pub fn compile_dictionary(
     dir: &std::path::Path,
     lang: &str,
     phdata: &PhonemeData,
     transpose: &TransposeConfig,
 ) -> Result<Vec<u8>, String> {
-    let rules_src = std::fs::read_to_string(dir.join(format!("{lang}_rules"))).unwrap_or_default();
+    let prefix = dir.join(format!("{lang}_"));
+    super::compile_files::compile_dictionary_from(prefix.as_os_str(), lang, phdata, transpose)
+        .map_err(|e| e.to_string())
+}
 
-    // Only Chinese declares `langopts.textmode` / `langopts.listx`.
-    let chinese = matches!(lang, "cmn" | "yue" | "zh" | "zhy");
-    // C reads the list files in this order (`compile_dictlist_file` calls), and
-    // each one *prepends* to its hash chain, so a word defined more than once is
-    // resolved from the file read last.
-    let order: &[&str] = if chinese {
-        &["roots", "list", "listx", "emoji", "extra"]
-    } else {
-        &["roots", "listx", "list", "emoji", "extra"]
-    };
-    let mut entries = Vec::new();
-    for part in order {
-        let src = std::fs::read_to_string(dir.join(format!("{lang}_{part}"))).unwrap_or_default();
-        if src.is_empty() {
-            continue;
-        }
-        entries.extend(parse_list_dsl_mode(&src, phdata, chinese));
-    }
-    let groups = parse_rules_dsl_offset(
-        &rules_src,
-        phdata,
-        super::file::letter_bits_offset_for(lang),
-    );
-    let replace = parse_replace_dsl(&rules_src);
+/// The binary dictionary of the rules source and the parsed list entries.
+pub(super) fn assemble(
+    rules_src: &str,
+    entries: &[ListEntry],
+    lang: &str,
+    phdata: &PhonemeData,
+    transpose: &TransposeConfig,
+) -> Result<Vec<u8>, String> {
+    let groups = parse_rules_dsl_offset(rules_src, phdata, super::file::letter_bits_offset_for(lang));
+    let replace = parse_replace_dsl(rules_src);
     let rules = if groups.is_empty() {
         vec![RULE_GROUP_END]
     } else {
         compile_rules(&groups)
     };
-    compile_dict_full(&entries, transpose, &rules, &replace)
+    compile_dict_full(entries, transpose, &rules, &replace)
 }
 
 /// Parse the `.replace` section of a `<lang>_rules` source into `from` → `to`

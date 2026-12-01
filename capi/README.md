@@ -30,12 +30,11 @@ declarations (cbindgen cannot reproduce upstream's typedef and union layout).
   and `PHONEME` events are not produced and `espeak_SetUriCallback` /
   `espeak_SetPhonemeCallback` only store the callback.  In SSML mode word and
   sentence events are not produced.
-- `espeak_Synth` honours `POS_CHARACTER` start positions only; `end_position`
-  is ignored.  `espeak_Synth_Mark` starts after the named `<mark>`.
+- `espeak_Synth` honours character, word and sentence start positions;
+  `end_position` is ignored.  After a character start, word numbers and
+  sentence events can differ from C.  `espeak_Synth_Mark` starts after the
+  named `<mark>`.
 - `espeak_SetPhonemeTrace` stores the mode but writes nothing.
-- `espeak_TextToPhonemes` translates the remaining text on the first call and
-  hands out its clauses one by one; the advanced pointer is an offset into
-  the input located by scanning for clause punctuation.
 - `espeak_SetParameter` stores values unclamped and returns -1 for the
   parameters C rejects (`espeakPUNCTUATION`, `espeakCAPITALS`, ...), as C does;
   the engine clamps when it uses them.

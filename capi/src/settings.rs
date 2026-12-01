@@ -30,6 +30,8 @@ pub struct Settings {
     pub data_dir: PathBuf,
     pub voice: String,
     pub voice_file: Option<VoiceEntry>,
+    /// What `espeak_GetCurrentVoice` reports once a voice has been selected.
+    pub current: Option<VoiceEntry>,
     pub params: [i32; N_SPEECH_PARAM],
     pub punct_list: Vec<char>,
     /// C's `option_phoneme_events`: bit 0 reports phoneme events, bit 1 names them in IPA.
@@ -45,6 +47,7 @@ impl Settings {
             data_dir,
             voice: "en".to_string(),
             voice_file: None,
+            current: None,
             params: PARAM_DEFAULTS,
             punct_list: Vec::new(),
             phoneme_events: 0,

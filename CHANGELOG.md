@@ -56,7 +56,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer denies `clippy::indexing_slicing` or `clippy::unwrap_used`, so nothing
   guarantees that the library does not panic on some input. The code holds
   1,707 unchecked indexing sites and 49 `unwrap` calls; `tests/lint/check.py`
-  fails CI if either count rises. Seven modules (`dictionary::file`,
+  fails CI if either count rises; `dictionary::flags` and `error` still deny
+  both. Seven modules (`dictionary::file`,
   `dictionary::transpose`, `phoneme::load`, `phoneme::source`,
   `phoneme::table`, `translate::cardinal` and `voices`) also no longer deny
   `clippy::cast_possible_truncation`.
@@ -74,6 +75,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A multi-word dictionary entry takes its end-of-clause stress.** French "je
   sais parce que" ends `paʁskˈə` as in C, not `paʁskˌə`, and Hungarian, Latvian,
   English and Esperanto phrases follow the same rule.
+- **C ABI: `espeak_GetCurrentVoice` returns the selected voice** after a
+  `+variant` selection, instead of NULL.
+- **C ABI: `espeak_TextToPhonemes` reads one clause per call** with the engine's
+  clause reader, so wide, 16-bit and 8-bit text is no longer lost or resumed at
+  the wrong place, and a changed voice or setting takes effect.
+- **C ABI: start positions and `espeak_Synth_Mark` skip as C does.** Character,
+  word and sentence starts count from 1, a mark means a real `<mark>`, and event
+  positions refer to the whole text. After a character start, word numbers and
+  some word starts can still differ from C.
+- **Compiling a dictionary without its rules source fails** and writes nothing
+  (**breaking** for `compile_dictionary`, which used to accept it). The output
+  is named after the voice's dictionary, so `en-us` writes `en_dict`.
+- A very long SSML `<break>` no longer overflows.
+- A streaming callback that asks to stop now ends plain-text synthesis. Markup
+  streaming still renders the whole document first.
 
 ## [0.2.0] - 2026-09-05
 

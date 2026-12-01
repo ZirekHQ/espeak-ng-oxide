@@ -34,6 +34,7 @@ pub mod phonemes;
 pub mod stress;
 pub mod transpose;
 pub mod compile;
+pub mod compile_files;
 
 pub use flags::{DictFlags1, DictFlags2};
 pub use file::Dictionary;

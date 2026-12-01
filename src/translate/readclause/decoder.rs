@@ -14,6 +14,10 @@ impl Decoder {
         Decoder { chars, pos: 0 }
     }
 
+    pub fn consumed(&self) -> usize {
+        self.pos
+    }
+
     pub fn eof(&self) -> bool {
         self.pos >= self.chars.len()
     }

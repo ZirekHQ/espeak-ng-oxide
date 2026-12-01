@@ -35,6 +35,9 @@ pub struct VoiceEntry {
     pub gender: char,
     /// Age in years from the `age` line; `0` when unspecified.
     pub age: u8,
+    /// The file has a `gender` line.  Without one, [`gender`](Self::gender) holds the
+    /// default of C's voice list.
+    pub has_gender_line: bool,
     /// `intonation <n>` — selects a row of `punct_to_tone`, i.e. which tunes a
     /// clause's punctuation maps to.  Twenty-two shipped languages set it.
     pub intonation: Option<u8>,
@@ -438,6 +441,7 @@ fn parse_voice_file(root: &Path, path: &Path) -> Option<VoiceEntry> {
     let mut languages: Vec<(String, u8)> = Vec::new();
     let mut gender = 'M';
     let mut age = 0u8;
+    let mut has_gender_line = false;
     let mut dictionary = None;
     let mut pitch: Option<(i32, i32)> = None;
     let mut intonation: Option<u8> = None;
@@ -479,6 +483,7 @@ fn parse_voice_file(root: &Path, path: &Path) -> Option<VoiceEntry> {
                 }
             }
             "gender" => {
+                has_gender_line = true;
                 gender = match it.next() {
                     Some("female") => 'F',
                     _ => 'M',
@@ -554,7 +559,7 @@ fn parse_voice_file(root: &Path, path: &Path) -> Option<VoiceEntry> {
         name = file.clone();
     }
     Some(VoiceEntry {
-        priority, language, other_languages, languages, name, file, gender, age,
+        priority, language, other_languages, languages, name, file, gender, age, has_gender_line,
         intonation, stress_length, stress_opt, spelling_stress, pitch, dictionary, stress_rule, words, replace,
         phonemes,
         dict_rules,
