@@ -52,6 +52,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **The crate-wide ban on unchecked indexing and `unwrap`.** The crate no
+  longer denies `clippy::indexing_slicing` or `clippy::unwrap_used`, so nothing
+  guarantees that the library does not panic on some input. The code holds
+  1,707 unchecked indexing sites and 49 `unwrap` calls; `tests/lint/check.py`
+  fails CI if either count rises. Seven modules (`dictionary::file`,
+  `dictionary::transpose`, `phoneme::load`, `phoneme::source`,
+  `phoneme::table`, `translate::cardinal` and `voices`) also no longer deny
+  `clippy::cast_possible_truncation`.
+- **Breaking:** the modules `translate::semivowels`, `synthesize::lang_prosody`
+  and `synthesize::speech_player`.
 - **Breaking:** the SSML text walker `translate::ssml` (`process_markup`,
   `process_markup_with_marks`, `process_markup_opts`, `strip_markup`,
   `document_prosody`, `Segment`, `Mark`, `SayAs`, `Prosody`) and
