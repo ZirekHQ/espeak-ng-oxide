@@ -82,8 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the wrong place, and a changed voice or setting takes effect.
 - **C ABI: start positions and `espeak_Synth_Mark` skip as C does.** Character,
   word and sentence starts count from 1, a mark means a real `<mark>`, and event
-  positions refer to the whole text. After a character start, word numbers and
-  some word starts can still differ from C.
+  positions refer to the whole text. After a character start, word numbers,
+  some word starts and sentence events can still differ from C.
 - **Compiling a dictionary without its rules source fails** and writes nothing
   (**breaking** for `compile_dictionary`, which used to accept it). The output
   is named after the voice's dictionary, so `en-us` writes `en_dict`.
