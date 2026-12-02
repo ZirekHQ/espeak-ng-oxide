@@ -11,7 +11,7 @@ fi
 cd "$(git rev-parse --show-toplevel)"
 
 old_version="$(awk '/^\[workspace\.package\]/{f=1;next} /^\[/{f=0} f && /^version *= /{gsub(/version *= *"|"/,""); print; exit}' Cargo.toml)"
-if [ -z "$old_version" ]; then
+if [[ -z "$old_version" ]]; then
   echo "::error::Couldn't find [workspace.package].version in Cargo.toml" >&2
   exit 1
 fi
