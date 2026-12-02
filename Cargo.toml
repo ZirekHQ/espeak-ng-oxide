@@ -22,7 +22,7 @@ edition     = "2021"
 description = "Pure Rust port of eSpeak NG text-to-speech"
 license     = "GPL-3.0-or-later"
 authors     = ["Eugene Hauptmann"]
-repository  = "https://github.com/eugenehp/espeak-ng-rs"
+repository  = "https://github.com/ZirekHQ/espeak-ng-oxide"
 
 # crates.io rejects anything over 10 MB. `espeak-ng-data/` is the working copy
 # of the data the 125 `espeak-ng-data-*` crates exist to distribute; packaging
