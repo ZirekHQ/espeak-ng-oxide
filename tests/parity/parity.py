@@ -406,12 +406,22 @@ def gates(engines, report):
 
 # --- Commands -------------------------------------------------------------
 
-def run_comparisons(engines, options, summary):
-    summary["known"] = compare_all(engines, known_jobs(), options.jobs)
+def checkpoint(report, name, produce):
+    path = report / f"stage-{name}.json"
+    if path.exists():
+        print(f"stage {name}: reused from {path}", flush=True)
+        return json.loads(path.read_text(encoding="utf-8"))
+    value = produce()
+    path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+    return value
+
+
+def run_comparisons(engines, options, summary, report):
+    summary["known"] = checkpoint(report, "known", lambda: compare_all(engines, known_jobs(), options.jobs))
     print("\nknown cases\n" + table(summary["known"]), flush=True)
     results = list(summary["known"])
     for seed in options.seeds.split(","):
-        batch = compare_all(engines, jobs_for(seed, options), options.jobs)
+        batch = checkpoint(report, f"seed-{seed}", lambda: compare_all(engines, jobs_for(seed, options), options.jobs))
         print(f"\nseed {seed}\n" + table(batch), flush=True)
         results += batch
     summary["total"] = table(results)
@@ -440,16 +450,34 @@ def failed(summary):
                 or any(gate["exit"] for gate in summary.get("gates", [])))
 
 
+RESUME_KEYS = ("base", "new", "seeds", "rows", "lib_rows", "langs")
+
+
+def open_report(options):
+    identity = {key: getattr(options, key) for key in RESUME_KEYS}
+    if not options.resume:
+        report = options.cache / "reports" / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
+        report.mkdir(parents=True)
+        (report / "identity.json").write_text(json.dumps(identity), encoding="utf-8")
+        return report
+    report = options.resume
+    saved = report / "identity.json"
+    if not saved.exists():
+        raise SetupError(f"{report} is not a parity report directory")
+    if json.loads(saved.read_text(encoding="utf-8")) != identity:
+        raise SetupError(f"{report} was made with different --base, --new, --seeds, --rows, --lib-rows or --langs")
+    return report
+
+
 def command_run(options):
     engines = build_engines(options)
-    report = options.cache / "reports" / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
-    report.mkdir(parents=True)
+    report = open_report(options)
     summary = {"arguments": {key: str(value) for key, value in vars(options).items()}}
-    run_comparisons(engines, options, summary)
+    run_comparisons(engines, options, summary, report)
     if options.perf:
-        summary["timings"] = timings(engines)
+        summary["timings"] = checkpoint(report, "timings", lambda: timings(engines))
     if options.gates:
-        summary["gates"] = gates(engines, report)
+        summary["gates"] = checkpoint(report, "gates", lambda: gates(engines, report))
     (report / "report.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     print_findings(summary)
     print(f"\nreport: {report / 'report.json'}\nverdict: {'FINDINGS' if failed(summary) else 'CLEAN'}")
@@ -491,6 +519,8 @@ def add_run_arguments(run):
     run.add_argument("--langs", help="comma-separated voices")
     run.add_argument("--jobs", type=int, default=max(1, os.cpu_count() - 2))
     run.add_argument("--shrink", type=int, default=15, help="regressions to minimise per field")
+    run.add_argument("--resume", type=Path, metavar="REPORT_DIR",
+                     help="continue an interrupted run: reuse its finished stages (known cases, each seed, timings, gates)")
     run.add_argument("--perf", action="store_true", help="time the repetition shapes")
     run.add_argument("--gates", action="store_true", help="run tests, clippy and golden checks on --new")
     run.set_defaults(handler=command_run)
