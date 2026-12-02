@@ -32,8 +32,6 @@ declarations (cbindgen cannot reproduce upstream's typedef and union layout).
   `end_position` is ignored.  After a character start, word numbers, some
   word starts and sentence events can differ from C.  `espeak_Synth_Mark` starts after the
   named `<mark>`.
-- Phoneme tracing and phoneme callbacks do not produce phoneme strings for
-  SSML requests.
 - `espeak_SetParameter` stores values unclamped and returns -1 for the
   parameters C rejects (`espeakPUNCTUATION`, `espeakCAPITALS`, ...), as C does;
   the engine clamps when it uses them.
