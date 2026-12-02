@@ -228,7 +228,8 @@ def compare(engines, row, mode):
     if result == "regression":
         # C seeds breath noise from the clock, so a difference must repeat to count.
         again = {name: run_row(engines[name], row, mode) for name in ENGINES}
-        result = "unstable" if again["C"] != out["C"] else result
+        varies = again["C"] != out["C"] and not crashed(out["new"])
+        result = "unstable" if varies else result
     return {"row": row, "mode": mode, "verdict": result, "out": out}
 
 
@@ -441,7 +442,7 @@ def failed(summary):
 
 def command_run(options):
     engines = build_engines(options)
-    report = options.cache / "reports" / time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"
+    report = options.cache / "reports" / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
     report.mkdir(parents=True)
     summary = {"arguments": {key: str(value) for key, value in vars(options).items()}}
     run_comparisons(engines, options, summary)
