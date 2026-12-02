@@ -10,12 +10,14 @@ Usage:
   python3 scripts/asr_validate.py --rust ./target/release/espeak-ng-rs \
       [--oracle /path/espeak-ng --data /path/espeak-ng-data] [--model base]
 """
+from __future__ import annotations
+
 import argparse, subprocess, tempfile, os, re, sys
 
-def norm(s):
+def norm(s: str) -> list[str]:
     return re.sub(r"[^a-z0-9 ]", " ", s.lower()).split()
 
-def wer(ref, hyp):
+def wer(ref: str, hyp: str) -> float:
     r, h = norm(ref), norm(hyp)
     d = [[0]*(len(h)+1) for _ in range(len(r)+1)]
     for i in range(len(r)+1): d[i][0] = i
@@ -26,12 +28,13 @@ def wer(ref, hyp):
             d[i][j] = min(d[i-1][j]+1, d[i][j-1]+1, d[i-1][j-1]+c)
     return d[len(r)][len(h)] / max(1, len(r))
 
-def synth(cmd_prefix, text, wav, env=None):
+def synth(cmd_prefix: list[str], text: str, wav: str,
+          env: dict[str, str] | None = None) -> bool:
     subprocess.run(cmd_prefix + ["-v","en","-w",wav,text], check=False,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
     return os.path.exists(wav) and os.path.getsize(wav) > 44
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--rust", required=True)
     ap.add_argument("--oracle"); ap.add_argument("--data")
@@ -44,7 +47,7 @@ def main():
     import whisper
     model = whisper.load_model(args.model, device=args.device)
     fp16 = args.device != "cpu"
-    def tr(wav):
+    def tr(wav: str) -> str:
         return model.transcribe(wav, language="en", fp16=fp16)["text"].strip()
 
     sentences = [
