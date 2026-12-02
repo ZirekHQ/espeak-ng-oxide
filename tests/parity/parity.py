@@ -253,9 +253,40 @@ def known_jobs():
     return cli + [(row, "lib") for row in rows.known_lib_rows()]
 
 
-def compare_all(engines, jobs, workers):
-    with ThreadPoolExecutor(workers) as pool:
-        return list(pool.map(lambda job: compare(engines, *job), jobs))
+def job_key(row, mode):
+    return json.dumps([row, mode], sort_keys=True)
+
+
+def read_journal(path):
+    done = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            done[job_key(item["row"], item["mode"])] = item
+    return done
+
+
+def compare_all(engines, jobs, workers, journal):
+    done = read_journal(journal)
+    lock = threading.Lock()
+    torn = journal.exists() and journal.stat().st_size > 0 and not journal.read_bytes().endswith(b"\n")
+    with journal.open("a", encoding="utf-8") as log:
+        log.write("\n" if torn else "")
+
+        def run(job):
+            if job_key(*job) in done:
+                return done[job_key(*job)]
+            result = compare(engines, *job)
+            with lock:
+                log.write(json.dumps(result) + "\n")
+                log.flush()
+            return result
+
+        with ThreadPoolExecutor(workers) as pool:
+            return list(pool.map(run, jobs))
 
 
 def table(results):
@@ -417,11 +448,11 @@ def checkpoint(report, name, produce):
 
 
 def run_comparisons(engines, options, summary, report):
-    summary["known"] = checkpoint(report, "known", lambda: compare_all(engines, known_jobs(), options.jobs))
+    summary["known"] = compare_all(engines, known_jobs(), options.jobs, report / "rows-known.jsonl")
     print("\nknown cases\n" + table(summary["known"]), flush=True)
     results = list(summary["known"])
     for seed in options.seeds.split(","):
-        batch = checkpoint(report, f"seed-{seed}", lambda: compare_all(engines, jobs_for(seed, options), options.jobs))
+        batch = compare_all(engines, jobs_for(seed, options), options.jobs, report / f"rows-seed-{seed}.jsonl")
         print(f"\nseed {seed}\n" + table(batch), flush=True)
         results += batch
     summary["total"] = table(results)
@@ -450,29 +481,62 @@ def failed(summary):
                 or any(gate["exit"] for gate in summary.get("gates", [])))
 
 
-RESUME_KEYS = ("base", "new", "seeds", "rows", "lib_rows", "langs")
+SAVED = ("base", "new", "repo", "espeak_repo", "c_build", "c_src",
+         "seeds", "rows", "lib_rows", "langs", "shrink", "perf", "gates")
+PATHS = ("repo", "c_build", "c_src")
 
 
-def open_report(options):
-    identity = {key: getattr(options, key) for key in RESUME_KEYS}
-    if not options.resume:
-        report = options.cache / "reports" / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
-        report.mkdir(parents=True)
-        (report / "identity.json").write_text(json.dumps(identity), encoding="utf-8")
-        return report
-    report = options.resume
-    saved = report / "identity.json"
-    if not saved.exists():
-        raise SetupError(f"{report} is not a parity report directory")
-    if json.loads(saved.read_text(encoding="utf-8")) != identity:
-        raise SetupError(f"{report} was made with different --base, --new, --seeds, --rows, --lib-rows or --langs")
+def find_report(options):
+    named = options.cache / "reports" / options.resume
+    if named.is_dir():
+        return named
+    if Path(options.resume).is_dir():
+        return Path(options.resume)
+    raise SetupError(f"no run '{options.resume}' under {options.cache / 'reports'}; list them with: parity.py runs")
+
+
+def restore(options):
+    report = find_report(options)
+    path = report / "run.json"
+    if not path.exists():
+        raise SetupError(f"{report} holds no saved run")
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    for key in SAVED:
+        value = Path(saved[key]) if key in PATHS and saved[key] else saved[key]
+        given = getattr(options, key)
+        if given != options.defaults[key] and given != value:
+            raise SetupError(f"--{key.replace('_', '-')} conflicts with run {report.name}; "
+                             "drop it or start a new run")
+        setattr(options, key, value)
     return report
 
 
+def start(options):
+    if options.resume:
+        return restore(options)
+    if not (options.base and options.new):
+        raise SetupError("--base and --new are required unless --resume is given")
+    report = options.cache / "reports" / f"{time.strftime('%Y%m%d-%H%M%S')}-{os.getpid()}"
+    report.mkdir(parents=True)
+    saved = {key: str(getattr(options, key)) if key in PATHS and getattr(options, key) else getattr(options, key)
+             for key in SAVED}
+    (report / "run.json").write_text(json.dumps(saved), encoding="utf-8")
+    return report
+
+
+def command_runs(options):
+    for report in sorted((options.cache / "reports").glob("*/run.json")):
+        saved = json.loads(report.read_text(encoding="utf-8"))
+        state = "done" if (report.parent / "report.json").exists() else "unfinished"
+        print(f"{report.parent.name}  {state:<10}  {saved['base']} -> {saved['new']}  seeds {saved['seeds']}")
+    return 0
+
+
 def command_run(options):
+    report = start(options)
+    print(f"run {report.name}; to continue it: parity.py run --resume {report.name}", flush=True)
     engines = build_engines(options)
-    report = open_report(options)
-    summary = {"arguments": {key: str(value) for key, value in vars(options).items()}}
+    summary = {"arguments": {key: str(value) for key, value in vars(options).items() if key != "defaults"}}
     run_comparisons(engines, options, summary, report)
     if options.perf:
         summary["timings"] = checkpoint(report, "timings", lambda: timings(engines))
@@ -485,6 +549,8 @@ def command_run(options):
 
 
 def command_one(options):
+    if not (options.base and options.new):
+        raise SetupError("--base and --new are required")
     engines = build_engines(options)
     text = options.text.encode("latin-1", "backslashreplace").decode("unicode_escape")
     row = {"lang": options.lang, "args": options.arg, "text": text,
@@ -498,8 +564,8 @@ def command_one(options):
 
 def parse_arguments():
     shared = argparse.ArgumentParser(add_help=False)
-    shared.add_argument("--base", required=True, help="git ref or source directory")
-    shared.add_argument("--new", required=True, help="git ref or source directory")
+    shared.add_argument("--base", help="git ref or source directory")
+    shared.add_argument("--new", help="git ref or source directory")
     shared.add_argument("--repo", type=Path, default=HERE.parents[1], help="repository that resolves refs")
     shared.add_argument("--cache", type=Path, default=Path.home() / ".cache/espeak-parity")
     shared.add_argument("--espeak-repo", default=os.environ.get("ESPEAK_C_REPO"), help="clone of C espeak-ng")
@@ -507,9 +573,15 @@ def parse_arguments():
     shared.add_argument("--c-src", type=Path, help="source tree of --c-build")
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    add_run_arguments(commands.add_parser("run", parents=[shared]))
+    run = commands.add_parser("run", parents=[shared])
+    add_run_arguments(run)
     add_one_arguments(commands.add_parser("one", parents=[shared]))
-    return parser.parse_args()
+    listing = commands.add_parser("runs", help="list saved runs")
+    listing.add_argument("--cache", type=Path, default=shared.get_default("cache"))
+    listing.set_defaults(handler=command_runs)
+    options = parser.parse_args()
+    options.defaults = vars(run.parse_args([]))
+    return options
 
 
 def add_run_arguments(run):
@@ -519,8 +591,9 @@ def add_run_arguments(run):
     run.add_argument("--langs", help="comma-separated voices")
     run.add_argument("--jobs", type=int, default=max(1, os.cpu_count() - 2))
     run.add_argument("--shrink", type=int, default=15, help="regressions to minimise per field")
-    run.add_argument("--resume", type=Path, metavar="REPORT_DIR",
-                     help="continue an interrupted run: reuse its finished stages (known cases, each seed, timings, gates)")
+    run.add_argument("--resume", metavar="RUN_ID",
+                     help="continue a saved run by id (see 'runs'), reusing its finished rows and stages; "
+                          "its saved arguments apply")
     run.add_argument("--perf", action="store_true", help="time the repetition shapes")
     run.add_argument("--gates", action="store_true", help="run tests, clippy and golden checks on --new")
     run.set_defaults(handler=command_run)

@@ -27,11 +27,14 @@ Both paths check every regular file in the `src/` tree of `f0fb11a8` first. Late
 | `--rows`, `--lib-rows` | Command line and library rows per seed (6000 each). |
 | `--langs en,cmn` | Restrict the voices. |
 | `--shrink 15` | Regressions to reduce to a minimal text, per field. |
-| `--resume <report dir>` | Continue an interrupted run. Finished stages (known cases, each seed, timings, gates) are reused; the unfinished stage restarts. The run must use the same `--base`, `--new`, `--seeds`, `--rows`, `--lib-rows` and `--langs`. A moved ref or edited directory is not detected. |
+| `--resume <id>` | Continue a saved run by its id, with the arguments it was started with. Finished rows, timings and gates are reused; only unfinished rows rerun. An argument that conflicts with the saved one is refused. A moved ref or an edited directory is not detected. |
 | `--perf` | Time each shape in `rows.py` at 40,000 and 160,000 repeats (`-x` only). |
 | `--gates` | Tests, clippy, golden checks on `--new`, and no ceiling above `--base`. Only keys present in both versions are compared, so a renamed or newly added ceiling key is not checked. |
 
-Exit status: 0 clean, 1 findings, 2 setup failure. The report is `~/.cache/espeak-parity/reports/<time>/report.json`.
+Exit status: 0 clean, 1 findings, 2 setup failure. Each run is saved under an id in `~/.cache/espeak-parity/reports/<id>/` with its arguments and one line per finished row; the result is `report.json` there. The id is printed at the start.
+
+    python3 -I tests/parity/parity.py runs                     # id, state, base -> new
+    python3 -I tests/parity/parity.py run --resume <id>        # finish an interrupted run, or rebuild a finished report
 
 ## Reading the result
 
