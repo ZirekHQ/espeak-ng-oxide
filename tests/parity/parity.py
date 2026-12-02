@@ -486,6 +486,39 @@ SAVED = ("base", "new", "repo", "espeak_repo", "c_build", "c_src",
 PATHS = ("repo", "c_build", "c_src")
 
 
+def tree_digest(source):
+    listing = subprocess.run(["git", "-C", str(source), "ls-files", "-co", "--exclude-standard", "-z"],
+                             capture_output=True)
+    if listing.returncode == 0:
+        names = sorted(name for name in listing.stdout.decode("utf-8", "replace").split("\0") if name)
+    else:
+        names = sorted(str(path.relative_to(source)) for path in source.rglob("*")
+                       if path.is_file() and not {"target", ".git"} & set(path.parts))
+    digest = hashlib.sha256()
+    for name in names:
+        path = source / name
+        if path.is_file():
+            digest.update(name.encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def pin(spec, options):
+    if Path(spec).is_dir():
+        return ["tree", tree_digest(Path(spec))]
+    commit = sh(["git", "-C", options.repo, "rev-parse", "--verify", f"{spec}^{{commit}}"]).decode().strip()
+    return ["commit", commit]
+
+
+def apply_pins(options, report, pins):
+    for name in ("base", "new"):
+        kind, value = pins[name]
+        spec = getattr(options, name)
+        if kind == "commit":
+            setattr(options, name, value)
+        elif tree_digest(Path(spec)) != value:
+            raise SetupError(f"{spec} changed since run {report.name} started; start a new run")
+
+
 def find_report(options):
     named = options.cache / "reports" / options.resume
     if named.is_dir():
@@ -508,6 +541,9 @@ def restore(options):
             raise SetupError(f"--{key.replace('_', '-')} conflicts with run {report.name}; "
                              "drop it or start a new run")
         setattr(options, key, value)
+    if "pins" not in saved:
+        raise SetupError(f"run {report.name} has no pins; start a new run")
+    apply_pins(options, report, saved["pins"])
     return report
 
 
@@ -520,6 +556,7 @@ def start(options):
     report.mkdir(parents=True)
     saved = {key: str(getattr(options, key)) if key in PATHS and getattr(options, key) else getattr(options, key)
              for key in SAVED}
+    saved["pins"] = {name: pin(getattr(options, name), options) for name in ("base", "new")}
     (report / "run.json").write_text(json.dumps(saved), encoding="utf-8")
     return report
 
