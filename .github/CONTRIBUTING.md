@@ -23,6 +23,7 @@ Run the gates CI runs:
     python3 -I tests/lint/check.py          # panic-lint ratchet
     cargo test --release --no-fail-fast -p espeak-ng-oxide
     cargo test --locked --release -p espeak-ng-oxide-capi
+    zizmor .                                # after workflow changes
 
 Behaviour changes also run the golden ratchets (`tests/golden/README.md`):
 
