@@ -228,7 +228,7 @@ def compare(engines, row, mode):
     if result == "regression":
         # C seeds breath noise from the clock, so a difference must repeat to count.
         again = {name: run_row(engines[name], row, mode) for name in ENGINES}
-        result = result if again == out else "unstable"
+        result = "unstable" if again["C"] != out["C"] else result
     return {"row": row, "mode": mode, "verdict": result, "out": out}
 
 
@@ -379,7 +379,9 @@ def raised_ceilings(engines):
     found = []
     for name in ("golden/ceilings.json", "golden/wav_ceilings.json", "lint/ceilings.json"):
         paths = [engines[build].source / "tests" / name for build in ("base", "new")]
-        if all(path.exists() for path in paths):
+        if paths[0].exists() and not paths[1].exists():
+            found.append(f"{name}: removed")
+        elif all(path.exists() for path in paths):
             old, new = (json.loads(path.read_text()) for path in paths)
             found += raised(old, new, name)
     return found
@@ -439,7 +441,7 @@ def failed(summary):
 
 def command_run(options):
     engines = build_engines(options)
-    report = options.cache / "reports" / time.strftime("%Y%m%d-%H%M%S")
+    report = options.cache / "reports" / time.strftime("%Y%m%d-%H%M%S") + f"-{os.getpid()}"
     report.mkdir(parents=True)
     summary = {"arguments": {key: str(value) for key, value in vars(options).items()}}
     run_comparisons(engines, options, summary)

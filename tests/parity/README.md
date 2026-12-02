@@ -28,7 +28,7 @@ Both paths check every regular file in the `src/` tree of `f0fb11a8` first. Late
 | `--langs en,cmn` | Restrict the voices. |
 | `--shrink 15` | Regressions to reduce to a minimal text, per field. |
 | `--perf` | Time each shape in `rows.py` at 40,000 and 160,000 repeats (`-x` only). |
-| `--gates` | Tests, clippy, golden checks on `--new`, and no ceiling above `--base`. |
+| `--gates` | Tests, clippy, golden checks on `--new`, and no ceiling above `--base`. Only keys present in both versions are compared, so a renamed or newly added ceiling key is not checked. |
 
 Exit status: 0 clean, 1 findings, 2 setup failure. The report is `~/.cache/espeak-parity/reports/<time>/report.json`.
 
