@@ -27,7 +27,6 @@ import argparse
 import os
 import re
 import subprocess
-import sys
 from collections import Counter
 
 EXTRA_LANGS = ['en', 'de', 'fr', 'es', 'it', 'nl', 'ru', 'hu', 'pl', 'tr', 'cs', 'sv',
@@ -146,4 +145,4 @@ def main() -> None:
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    main()

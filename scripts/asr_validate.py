@@ -34,6 +34,9 @@ def synth(cmd_prefix: list[str], text: str, wav: str,
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
     return os.path.exists(wav) and os.path.getsize(wav) > 44
 
+def fmt_acc(acc: float | None) -> str:
+    return f"{acc:.2f}" if acc is not None else " n/a"
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--rust", required=True)
@@ -64,17 +67,15 @@ def main() -> None:
     print("-"*72)
     for i, s in enumerate(sentences):
         rw = f"{td}/r{i}.wav"
-        rust_acc = ""
+        rust_acc: float | None = None
         if synth([args.rust], s, rw):
             rust_acc = 1 - wer(s, tr(rw)); rs.append(rust_acc)
-        oracle_acc = ""
+        oracle_acc: float | None = None
         if args.oracle:
             ow = f"{td}/o{i}.wav"
             if synth([args.oracle], s, ow, oenv):
                 oracle_acc = 1 - wer(s, tr(ow)); os_.append(oracle_acc)
-        ra = f"{rust_acc:.2f}" if rust_acc!="" else " n/a"
-        oa = f"{oracle_acc:.2f}" if oracle_acc!="" else " n/a"
-        print(f"{s:45s} |   {ra}   |   {oa}")
+        print(f"{s:45s} |   {fmt_acc(rust_acc)}   |   {fmt_acc(oracle_acc)}")
     print("-"*72)
     if rs: print(f"{'MEAN word accuracy':45s} |   {sum(rs)/len(rs):.2f}   |   " +
                  (f"{sum(os_)/len(os_):.2f}" if os_ else " n/a"))
