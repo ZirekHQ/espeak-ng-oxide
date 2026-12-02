@@ -28,3 +28,4 @@ jobs:
         with:
           # SARIF mode exits 0 on findings, so the job would pass them; fork PRs cannot upload it either.
           advanced-security: false
+          annotations: true
