@@ -5,7 +5,7 @@ edition     = "2021"
 description = "eSpeak NG dictionary data for tr_dict"
 license     = "GPL-3.0-or-later"
 authors     = ["Eugene Hauptmann"]
-repository  = "https://github.com/eugenehp/espeak-ng-rs"
+repository  = "https://github.com/ZirekHQ/espeak-ng-oxide"
 
 keywords    = ["espeak", "tts", "tr", "dictionary", "data"]
 categories  = ["multimedia::audio", "accessibility"]
