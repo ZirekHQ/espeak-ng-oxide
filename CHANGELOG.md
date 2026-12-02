@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `Zizmor` workflow audits the GitHub Actions workflows on every PR, forks included, and fails on findings.
 - The workflows pin `dtolnay/rust-toolchain` to `v1`; the previous commit had left the action's history and could be garbage-collected.
 
+### Fixed
+
+- The packaged `espeak-ng.pc` reports the C version the ABI follows (1.53.0, `espeak_Info`) instead of the crate version, so `pkg-config --atleast-version=1.50 espeak-ng` passes; the release workflow checks it (#42).
+- `capi/README.md` and the C API page list only the differences that remain: phoneme trace, `PLAY`/`PHONEME` events, URI and phoneme callbacks, and the unsupported `espeak_ng_*` functions (#52).
+
 ### Changed
 
 - The `homepage` of the root crate and the hand-maintained data crates (`-dict-ru`, `-dicts`, `-phonemes`) points to the documentation site.
