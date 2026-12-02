@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The packaged `espeak-ng.pc` reports the C version the ABI follows (1.53.0, `espeak_Info`) instead of the crate version, so `pkg-config --atleast-version=1.50 espeak-ng` passes; the release workflow checks it (#42).
-- `capi/README.md` and the C API page list only the differences that remain: phoneme trace, `PLAY`/`PHONEME` events, URI and phoneme callbacks, and the unsupported `espeak_ng_*` functions (#52).
+- The C API page notes that `audio_position` can differ from C by a few ms, as `capi/README.md` already does (#52).
 
 ### Changed
 
