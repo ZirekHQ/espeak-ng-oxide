@@ -45,8 +45,7 @@ jobs:
           set -uo pipefail
           args=(publish --yes --max-runtime 19800)
           if [ "$RESUMED" = true ]; then args+=(--assume-drained); fi
-          bash scripts/publish.sh "${args[@]}"
-          rc=$?
+          if bash scripts/publish.sh "${args[@]}"; then rc=0; else rc=$?; fi
           if [ "$rc" -eq 75 ] && [ "$FINAL" != true ]; then
             echo "::notice::Ran out of time with crates left; the next chunk continues"
             exit 0
