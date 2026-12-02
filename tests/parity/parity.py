@@ -510,13 +510,18 @@ def pin(spec, options):
 
 
 def apply_pins(options, report, pins):
+    changed = []
     for name in ("base", "new"):
         kind, value = pins[name]
         spec = getattr(options, name)
         if kind == "commit":
             setattr(options, name, value)
         elif tree_digest(Path(spec)) != value:
-            raise SetupError(f"{spec} changed since run {report.name} started; start a new run")
+            changed.append(spec)
+    if changed and not options.force:
+        raise SetupError(f"{', '.join(changed)} changed since run {report.name} started; "
+                         "start a new run, or pass --force to continue anyway")
+    return changed
 
 
 def find_report(options):
@@ -543,7 +548,12 @@ def restore(options):
         setattr(options, key, value)
     if "pins" not in saved:
         raise SetupError(f"run {report.name} has no pins; start a new run")
-    apply_pins(options, report, saved["pins"])
+    changed = apply_pins(options, report, saved["pins"])
+    if changed:
+        print(f"warning: {', '.join(changed)} changed since the run started; rows finished earlier "
+              "came from the old tree, so the result is not guaranteed", file=sys.stderr, flush=True)
+        path.write_text(json.dumps({**saved, "forced": True}), encoding="utf-8")
+    options.forced = bool(saved.get("forced") or changed)
     return report
 
 
@@ -565,7 +575,8 @@ def command_runs(options):
     for report in sorted((options.cache / "reports").glob("*/run.json")):
         saved = json.loads(report.read_text(encoding="utf-8"))
         state = "done" if (report.parent / "report.json").exists() else "unfinished"
-        print(f"{report.parent.name}  {state:<10}  {saved['base']} -> {saved['new']}  seeds {saved['seeds']}")
+        forced = "  forced" if saved.get("forced") else ""
+        print(f"{report.parent.name}  {state:<10}  {saved['base']} -> {saved['new']}  seeds {saved['seeds']}{forced}")
     return 0
 
 
@@ -581,7 +592,8 @@ def command_run(options):
         summary["gates"] = checkpoint(report, "gates", lambda: gates(engines, report))
     (report / "report.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
     print_findings(summary)
-    print(f"\nreport: {report / 'report.json'}\nverdict: {'FINDINGS' if failed(summary) else 'CLEAN'}")
+    note = " (forced resume, not guaranteed)" if getattr(options, "forced", False) else ""
+    print(f"\nreport: {report / 'report.json'}\nverdict: {'FINDINGS' if failed(summary) else 'CLEAN'}{note}")
     return int(failed(summary))
 
 
@@ -631,6 +643,8 @@ def add_run_arguments(run):
     run.add_argument("--resume", metavar="RUN_ID",
                      help="continue a saved run by id (see 'runs'), reusing its finished rows and stages; "
                           "its saved arguments apply")
+    run.add_argument("--force", action="store_true",
+                     help="with --resume, continue although a source directory changed (result not guaranteed)")
     run.add_argument("--perf", action="store_true", help="time the repetition shapes")
     run.add_argument("--gates", action="store_true", help="run tests, clippy and golden checks on --new")
     run.set_defaults(handler=command_run)

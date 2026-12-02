@@ -27,7 +27,7 @@ Both paths check every regular file in the `src/` tree of `f0fb11a8` first. Late
 | `--rows`, `--lib-rows` | Command line and library rows per seed (6000 each). |
 | `--langs en,cmn` | Restrict the voices. |
 | `--shrink 15` | Regressions to reduce to a minimal text, per field. |
-| `--resume <id>` | Continue a saved run by its id, with the arguments it was started with. Finished rows, timings and gates are reused; only unfinished rows rerun. An argument that conflicts with the saved one is refused. A ref is pinned to its commit when the run starts; a directory edited since then is refused. |
+| `--resume <id>` | Continue a saved run by its id, with the arguments it was started with. Finished rows, timings and gates are reused; only unfinished rows rerun. An argument that conflicts with the saved one is refused. A ref is pinned to its commit when the run starts; a directory edited since then is refused unless you add `--force`. A forced run is marked in `runs`, and its verdict reads "forced resume, not guaranteed", because rows finished before the edit came from the old tree. |
 | `--perf` | Time each shape in `rows.py` at 40,000 and 160,000 repeats (`-x` only). |
 | `--gates` | Tests, clippy, golden checks on `--new`, and no ceiling above `--base`. Only keys present in both versions are compared, so a renamed or newly added ceiling key is not checked. |
 
