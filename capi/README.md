@@ -26,15 +26,14 @@ declarations (cbindgen cannot reproduce upstream's typedef and union layout).
 - Events: `SAMPLERATE`, `SENTENCE`, `WORD`, `MARK`, `END` and the buffer
   layout (60 ms buffers, one flush per clause) follow C.  Word positions come
   from the engine's scan of the input, so they drift where a token expands to
-  several words, and `audio_position` can differ from C by a few ms.  `PLAY`
-  and `PHONEME` events are not produced and `espeak_SetUriCallback` /
-  `espeak_SetPhonemeCallback` only store the callback.  In SSML mode word and
-  sentence events are not produced.
+  several words, and `audio_position` can differ from C by a few ms.  In SSML
+  mode word and sentence events are not produced.
 - `espeak_Synth` honours character, word and sentence start positions;
   `end_position` is ignored.  After a character start, word numbers, some
   word starts and sentence events can differ from C.  `espeak_Synth_Mark` starts after the
   named `<mark>`.
-- `espeak_SetPhonemeTrace` stores the mode but writes nothing.
+- Phoneme tracing and phoneme callbacks do not produce phoneme strings for
+  SSML requests.
 - `espeak_SetParameter` stores values unclamped and returns -1 for the
   parameters C rejects (`espeakPUNCTUATION`, `espeakCAPITALS`, ...), as C does;
   the engine clamps when it uses them.
