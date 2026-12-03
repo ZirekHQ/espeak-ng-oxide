@@ -14782,7 +14782,7 @@ fn splice_list_edits(codes: &mut Vec<PhonemeCode>, edits: Vec<(usize, u8, bool)>
     let mut inserted = Vec::with_capacity(old.len() + edits.len());
     let mut deferred: Option<u8> = None;
     let mut pending = edits.into_iter().peekable();
-    for (j, orig) in old.into_iter().enumerate() {
+    for (j, mut orig) in old.into_iter().enumerate() {
         if !is_lengthen(&orig) {
             if let Some(c) = deferred.take() {
                 codes.push(plain(c));
@@ -14797,8 +14797,9 @@ fn splice_list_edits(codes: &mut Vec<PhonemeCode>, edits: Vec<(usize, u8, bool)>
             codes.push(PhonemeCode { marker: Some(CodeMarker::InsertedBefore), ..Default::default() });
             inserted.push(false);
         }
+        let mut word_start = pre.and_then(|_| orig.source.take());
         for c in pre.into_iter().chain(pre.and(post)) {
-            codes.push(plain(c));
+            codes.push(PhonemeCode { source: word_start.take(), ..plain(c) });
             inserted.push(true);
         }
         codes.push(orig);

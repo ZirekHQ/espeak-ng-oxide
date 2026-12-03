@@ -20,10 +20,10 @@ fn check(cases: &[Case]) {
     assert_reader_rows(&cases.iter().map(row).collect::<Vec<_>>());
 }
 
-/// For rows whose events the reader path does not yet give as C does.
-fn check_without_events(cases: &[Case]) {
-    let rows: Vec<_> = cases.iter().map(|case| Row { events: None, ..row(case) }).collect();
-    assert_reader_rows(&rows);
+/// C `MakePhonemeList` gives the word start to a `pd_INSERTPHONEME`, here the `@-` before `r`.
+#[test]
+fn an_inserted_phoneme_takes_the_word_start() {
+    check(&[("ru", "а рот", "a# @-r'ot\n", "a rˈot\n", 27260, 0x646b_6dec_45a0_6c5e, 0x6338_7b53_945b_9309)]);
 }
 
 #[test]
@@ -64,8 +64,8 @@ fn russian_marks_between_dots_and_dashes() {
     check(&[
         ("ru", "a - b", "(en)'eI(ru)_:_: (en)b'i:(ru)\n", "(en)ˈeɪ(ru) (en)bˈiː(ru)\n", 40206, 0xb02b_b553_def0_6154, 0x2233_da48_1ca7_bf63),
         ("ru", "~ . - . ~", "t;'ilda#_:_: t;'ilda#\n", "tʲˈiɭda tʲˈiɭda\n", 39096, 0x6486_c272_16a6_c35d, 0x65cf_fea1_9120_0aba),
+        ("ru", "+ . - . =", "pl;'u\"s_:_: @-ravn'o\n", "pɭʲˈu\"s ravnˈo\n", 48600, 0xb97f_468f_c1b0_07c3, 0x4aba_5725_4bac_51cf),
     ]);
-    check_without_events(&[("ru", "+ . - . =", "pl;'u\"s_:_: @-ravn'o\n", "pɭʲˈu\"s ravnˈo\n", 48600, 0xb97f_468f_c1b0_07c3, 0)]);
 }
 
 #[test]
@@ -86,8 +86,8 @@ fn polish_marks_between_dots_and_dashes() {
     check(&[
         ("pl", "a - b", "_!a__:_: b'E\n", "a bˈɛ\n", 33842, 0xebc2_b5b8_a702_7e37, 0x3d30_e7b0_57ce_68ff),
         ("pl", "~ . - . ~", "t'ylda_:_: t'ylda\n", "tˈɨlda tˈɨlda\n", 56150, 0x0965_8bd3_ebbf_d823, 0x5abd_8d1f_2b8e_0bed),
+        ("pl", "+ . - . =", "pl'us_:_: R'uvna S;,E\n", "plˈus rˈuvna ɕˌɛ\n", 58874, 0xf646_e490_01b9_6bf4, 0x3272_6461_9747_69a1),
     ]);
-    check_without_events(&[("pl", "+ . - . =", "pl'us_:_: R'uvna S;,E\n", "plˈus rˈuvna ɕˌɛ\n", 58874, 0xf646_e490_01b9_6bf4, 0)]);
 }
 
 #[test]
