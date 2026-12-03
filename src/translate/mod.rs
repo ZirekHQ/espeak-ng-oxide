@@ -1233,6 +1233,9 @@ pub enum Token {
     /// two characters wide in C's buffer (`true`: the zero goes) or wider than the tokens show
     /// (`false`: the zero stays); `apply_time_reading` takes it away.
     MinutePad(bool),
+    /// Follows a `-` that has blanks on both sides but not a space on both: C's
+    /// `TranslateClause` leaves such a dash as text.
+    TextDash,
 }
 
 /// Parsed number token.
@@ -2237,8 +2240,8 @@ pub fn tokenize_opts(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
         };
         if c.is_whitespace() {
             // Collapse runs of whitespace into a single Space token.
-            while chars.peek().map(|c| c.is_whitespace()).unwrap_or(false) {
-                chars.next();
+            while let Some(next) = chars.next_if(|c| c.is_whitespace()) {
+                before = before.map(|last| char_before_next(last, next));
                 blanks += 1;
             }
             blank_run = if matches!(tokens.last(), Some(Token::Space)) { blank_run + blanks } else { blanks };
@@ -2786,6 +2789,9 @@ pub fn tokenize_opts(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
             tokens.push(Token::Word(c.to_string()));
         } else {
             tokens.push(Token::Punctuation(c));
+            if c == '-' && is_text_dash(previous, chars.peek().copied()) {
+                tokens.push(Token::TextDash);
+            }
         }
     }
 
@@ -2793,6 +2799,22 @@ pub fn tokenize_opts(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
         close_text_after_blanked_dot(&mut tokens);
     }
     tokens
+}
+
+/// The last character of a blank run that C's `TranslateClause` sees: `ReadClause` keeps a
+/// newline and skips the blanks after it.
+fn char_before_next(last: char, next: char) -> char {
+    if last == '\n' { last } else { next }
+}
+
+/// `TranslateClause` takes a dash between blanks as a pause only when both are spaces.
+fn is_text_dash(before: Option<char>, after: Option<char>) -> bool {
+    match (before, after) {
+        (Some(before), Some(after)) => {
+            before.is_whitespace() && after.is_whitespace() && (before, after) != (' ', ' ')
+        }
+        _ => false,
+    }
 }
 
 /// The token of a blanked `.` that a blank follows.  It is a plain space after a token of its
@@ -12900,7 +12922,7 @@ impl<'a> CodeBuilder<'a> {
             | Token::Punctuation(_) => self.emit_word(token_ix),
             // A hyphen-joined pair is spoken as one word: no boundary, no
             // space in the output.
-            Token::WordJoin | Token::DotEndsClause | Token::MinutePad(_) => {}
+            Token::WordJoin | Token::DotEndsClause | Token::MinutePad(_) | Token::TextDash => {}
             Token::Space => self.emit_space(token_ix),
             Token::ClauseBoundary(punct) => self.emit_clause_boundary(token_ix, *punct),
         }
@@ -13739,7 +13761,9 @@ fn token_surface(token: &Token, grammar: &NumberGrammar) -> String {
         Token::InlinePhonemes(p) => format!("[[{p}]]"),
         Token::Operator(c) | Token::Punctuation(c) | Token::ClauseBoundary(c) => c.to_string(),
         Token::DigitColon { .. } => ":".to_string(),
-        Token::Space | Token::WordJoin | Token::Embedded(_) | Token::DotEndsClause | Token::MinutePad(_) => String::new(),
+        Token::Space | Token::WordJoin | Token::Embedded(_) | Token::DotEndsClause | Token::MinutePad(_) | Token::TextDash => {
+            String::new()
+        }
     }
 }
 
