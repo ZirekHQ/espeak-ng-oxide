@@ -576,8 +576,16 @@ impl ReaderLang for ClauseLang<'_> {
         self.0.options.number_grammar.lowercase_sentence
     }
 
-    fn ignore_or_replace(&self, _c: u32) -> CharMap {
-        CharMap::Keep
+    /// C `chars_ignore_default`, and `chars_ignore_zwnj_hyphen` for Farsi.
+    fn ignore_or_replace(&self, c: u32) -> CharMap {
+        let farsi = self.translator_name() == translator_name("fa");
+        match c {
+            0xad => CharMap::Ignore,
+            0x640 if farsi => CharMap::Ignore,
+            0x200c if farsi => CharMap::Replace(u32::from('-')),
+            0x200c => CharMap::Ignore,
+            _ => CharMap::Keep,
+        }
     }
 
     fn lookup_special(&self, word: &str) -> Option<String> {

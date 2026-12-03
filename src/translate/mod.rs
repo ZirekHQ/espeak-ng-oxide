@@ -6869,12 +6869,21 @@ fn only_pauses_since_clause_start(codes: &[PhonemeCode]) -> bool {
 fn spaced_dash(tokens: &[Token], ix: usize) -> bool {
     let is_dash = |t: Option<&Token>| matches!(t, Some(Token::Punctuation('-') | Token::Operator('-')));
     let second_of_pair = ix > 0 && is_dash(tokens.get(ix - 1));
-    let pause_pending = tokens[..ix]
-        .iter()
-        .rev()
-        .find(|t| !matches!(t, Token::Space))
-        .is_some_and(|t| matches!(t, Token::Punctuation(p) if is_bracket(*p) || *p == '-'));
-    dash_is_blank(tokens, ix) && !second_of_pair && !pause_pending
+    dash_is_blank(tokens, ix) && !second_of_pair && !pause_pending(tokens, ix)
+}
+
+/// Whether the pause of an earlier bracket or dash still waits for a word.  The last dash of a
+/// run that stays text is a word of its own and takes it.
+fn pause_pending(tokens: &[Token], ix: usize) -> bool {
+    let last = tokens.iter().take(ix).enumerate().rev().find(|(_, t)| !matches!(t, Token::Space));
+    let ends_a_run = |at: usize| {
+        at > 0 && matches!(tokens.get(at - 1), Some(Token::Punctuation('-') | Token::Operator('-')))
+    };
+    last.is_some_and(|(at, token)| match token {
+        Token::Punctuation('-') => dash_is_blank(tokens, at) || !ends_a_run(at),
+        Token::Punctuation(p) => is_bracket(*p),
+        _ => false,
+    })
 }
 
 /// A hyphen C turns into a blank: one between blanks, a doubled one, or the second of a pair.

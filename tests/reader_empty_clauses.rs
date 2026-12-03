@@ -55,9 +55,7 @@ fn russian_marks_before_a_word() {
         ("ru", "~\u{200d}. Ok", "t;'ilda# (en),oUk'eI(ru)\n", "tʲˈiɭda (en)ˌəʊkˈeɪ(ru)\n", 43260, 0xafe0_5493_6dba_b8ce, 0xfcd7_9975_60c3_b219),
         ("ru", "~\u{f0b}. Ok", "t;'ilda# (en),oUk'eI(ru)\n", "tʲˈiɭda (en)ˌəʊkˈeɪ(ru)\n", 43260, 0xafe0_5493_6dba_b8ce, 0x1eb5_3456_eccd_e400),
         ("ru", "~ .- Ok", "t;'ilda# (en),oUk'eI(ru)\n", "tʲˈiɭda (en)ˌəʊkˈeɪ(ru)\n", 43260, 0xafe0_5493_6dba_b8ce, 0xb33a_d184_875b_4952),
-    ]);
-    check_without_events(&[
-        ("ru", "~\u{ad}. Ok", "t;'ilda# (en),oUk'eI(ru)\n", "tʲˈiɭda (en)ˌəʊkˈeɪ(ru)\n", 43260, 0xafe0_5493_6dba_b8ce, 0x1eb5_3456_eccd_e400),
+        ("ru", "~\u{ad}. Ok","t;'ilda# (en),oUk'eI(ru)\n", "tʲˈiɭda (en)ˌəʊkˈeɪ(ru)\n", 43260, 0xafe0_5493_6dba_b8ce, 0x1eb5_3456_eccd_e400),
     ]);
 }
 
@@ -67,9 +65,7 @@ fn russian_marks_between_dots_and_dashes() {
         ("ru", "a - b", "(en)'eI(ru)_:_: (en)b'i:(ru)\n", "(en)ˈeɪ(ru) (en)bˈiː(ru)\n", 40206, 0xb02b_b553_def0_6154, 0x2233_da48_1ca7_bf63),
         ("ru", "~ . - . ~", "t;'ilda#_:_: t;'ilda#\n", "tʲˈiɭda tʲˈiɭda\n", 39096, 0x6486_c272_16a6_c35d, 0x65cf_fea1_9120_0aba),
     ]);
-    check_without_events(&[
-        ("ru", "+ . - . =", "pl;'u\"s_:_: @-ravn'o\n", "pɭʲˈu\"s ravnˈo\n", 48600, 0xb97f_468f_c1b0_07c3, 0x4aba_5725_4bac_51cf),
-    ]);
+    check_without_events(&[("ru", "+ . - . =", "pl;'u\"s_:_: @-ravn'o\n", "pɭʲˈu\"s ravnˈo\n", 48600, 0xb97f_468f_c1b0_07c3, 0)]);
 }
 
 #[test]
@@ -81,9 +77,7 @@ fn polish_marks_before_a_word() {
         ("pl", "~ .) Ok", "t'ylda_:_: Ok'OwO\n", "tˈɨlda ɔkˈɔwɔ\n", 56328, 0x78e3_d882_0443_c287, 0xb97e_c6de_0713_16ef),
         ("pl", "-. Ok", "Ok'OwO\n", "ɔkˈɔwɔ\n", 33620, 0x0dde_06a9_d67f_555a, 0xd148_e135_c3da_2727),
         ("pl", "~\u{f0b}. Ok", "t'ylda Ok'OwO\n", "tˈɨlda ɔkˈɔwɔ\n", 49828, 0x7d5a_a230_b108_ca59, 0x0c71_0690_b841_7c4a),
-    ]);
-    check_without_events(&[
-        ("pl", "~\u{ad}. Ok", "t'ylda Ok'OwO\n", "tˈɨlda ɔkˈɔwɔ\n", 49828, 0x7d5a_a230_b108_ca59, 0x0c71_0690_b841_7c4a),
+        ("pl", "~\u{ad}. Ok","t'ylda Ok'OwO\n", "tˈɨlda ɔkˈɔwɔ\n", 49828, 0x7d5a_a230_b108_ca59, 0x0c71_0690_b841_7c4a),
     ]);
 }
 
@@ -93,9 +87,7 @@ fn polish_marks_between_dots_and_dashes() {
         ("pl", "a - b", "_!a__:_: b'E\n", "a bˈɛ\n", 33842, 0xebc2_b5b8_a702_7e37, 0x3d30_e7b0_57ce_68ff),
         ("pl", "~ . - . ~", "t'ylda_:_: t'ylda\n", "tˈɨlda tˈɨlda\n", 56150, 0x0965_8bd3_ebbf_d823, 0x5abd_8d1f_2b8e_0bed),
     ]);
-    check_without_events(&[
-        ("pl", "+ . - . =", "pl'us_:_: R'uvna S;,E\n", "plˈus rˈuvna ɕˌɛ\n", 58874, 0xf646_e490_01b9_6bf4, 0x3272_6461_9747_69a1),
-    ]);
+    check_without_events(&[("pl", "+ . - . =", "pl'us_:_: R'uvna S;,E\n", "plˈus rˈuvna ɕˌɛ\n", 58874, 0xf646_e490_01b9_6bf4, 0)]);
 }
 
 #[test]
@@ -107,6 +99,29 @@ fn a_lone_separator_ends_with_the_count_c_gives() {
         ("th", "\u{2009}\n\n", "\n", "\n", 308, 0xc10f_a6af_0a66_b7b5, 0x1026_3a91_5326_7bd6),
         ("ja", "\u{1}.\n\n", "\n", "\n", 308, 0xc10f_a6af_0a66_b7b5, 0xc371_5b52_30ed_fb00),
     ]);
+}
+
+#[test]
+fn dash_runs_around_a_dot() {
+    check(&[
+        ("uk", "--- . --- so", "m'i:nus_:_: m'i:nus (en)s'oU(uk)\n", "mˈiːnus mˈiːnus (en)sˈəʊ(uk)\n", 88338, 0x73ad_dbe0_b1ec_649f, 0xb961_de38_f419_941a),
+        ("el", "--- . --- so", "m'i;on_:_: m'i;on (en)s'oU(el)\n", "mˈion mˈion (en)sˈəʊ(el)\n", 58514, 0x1aca_77d0_80e8_67b0, 0x82aa_2b7f_31fc_f15c),
+    ]);
+}
+
+/// Checks the `-x` trace only.
+fn check_trace(voice: &'static str, input: &'static str, x: &'static str) {
+    assert_reader_rows(&[Row { voice, input, x: Some(x), ipa: None, wav: None, events: None }]);
+}
+
+#[test]
+fn a_second_dash_run_keeps_its_pause() {
+    check_trace("en", "a --- --- b", "a#_:_:_:_: b'i:\n");
+}
+
+#[test]
+fn farsi_reads_a_non_joiner_as_a_hyphen_and_drops_tatweel() {
+    check_trace("fa", "می\u{200c}روم سـلام", "miR'avam sal'Am\n");
 }
 
 #[test]

@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-m` and `translate_message` keep `[[ ]]` phoneme input whole, so `[[ma::]]` keeps its lengtheners as C does (#104).
 - Phoneme conditions on the first or second vowel apply to consonants as C does (Malayalam word-final chillu `ൿ` ends in `k`), and a spelled text-mode letter adds its rules reading after its name (`xex` `dd`). Both also change plain-text output (#104).
 - `-m`, start-position speaking and `translate_message` give a clause of nothing but `_` no pause, and count a sentence for a clause holding only a non-ASCII space such as U+2009, as C does (#104).
+- A spaced dash adds no second pause while an earlier bracket or dash pause still waits for a word, so `a --- --- b` pauses as C does. Also changes plain-text output (#104).
+- `-m`, start-position speaking and `translate_message` ignore a soft hyphen and a zero-width non-joiner, as C does; Farsi reads the non-joiner as a hyphen and ignores tatweel (#104).
 
 ### Changed
 
