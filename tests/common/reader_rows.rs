@@ -31,21 +31,28 @@ pub struct Row<'a> {
     pub events: Option<u64>,
 }
 
-/// A differing field and what the port gave.
-type Difference = (&'static str, String);
+impl Row<'_> {
+    fn checks_a_field(&self) -> bool {
+        self.x.is_some() || self.ipa.is_some() || self.wav.is_some() || self.events.is_some()
+    }
+}
+
+/// A differing field, what C gave and what the port gave.
+type Difference = (&'static str, String, String);
 
 /// Panics with every field that differs from C. `set` changes the translator behind `x` and
 /// `ipa`; `tune` changes the engine behind `wav` and `events`.
+///
+/// # Panics
+/// Also when `rows` is empty or a row has no field to check.
 pub fn assert_reader_rows_tuned(rows: &[Row<'_>], set: impl Fn(&mut Translator), tune: impl Fn(&mut EspeakNg)) {
-    if !Path::new(DATA_DIR).join("en_dict").exists() {
-        eprintln!("[SKIP] no data");
-        return;
-    }
+    assert!(!rows.is_empty(), "no rows to check");
+    assert!(rows.iter().all(Row::checks_a_field), "a row has no field to check");
     let bad: Vec<String> = rows
         .iter()
         .flat_map(|row| {
             let differences = text_differences(row, &set).into_iter().chain(audio_differences(row, &tune));
-            differences.map(|(field, got)| format!("{} {field} {:?}: got {got}", row.voice, row.input))
+            differences.map(|(field, want, got)| format!("{} {field} {:?}: C {want}, got {got}", row.voice, row.input))
         })
         .collect();
     assert!(bad.is_empty(), "differs from C:\n{}", bad.join("\n"));
@@ -54,7 +61,7 @@ pub fn assert_reader_rows_tuned(rows: &[Row<'_>], set: impl Fn(&mut Translator),
 fn differing(field: &'static str, want: Option<String>, got: impl FnOnce() -> String) -> Option<Difference> {
     let want = want?;
     let got = got();
-    (got != want).then_some((field, got))
+    (got != want).then_some((field, want, got))
 }
 
 fn stdout(lines: Vec<String>) -> String {

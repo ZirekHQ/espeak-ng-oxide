@@ -42,7 +42,19 @@ fn engine_options_reach_the_audio() {
 }
 
 #[test]
-#[should_panic(expected = "en -x")]
-fn a_wrong_expectation_names_the_voice_and_field() {
+#[should_panic(expected = "no rows to check")]
+fn an_empty_table_is_rejected() {
+    assert_reader_rows(&[]);
+}
+
+#[test]
+#[should_panic(expected = "a row has no field to check")]
+fn a_row_without_fields_is_rejected() {
+    assert_reader_rows(&[Row { voice: "en", input: PARAGRAPHS, ..Row::default() }]);
+}
+
+#[test]
+#[should_panic(expected = r#"en -x "Hello\n\nworld": C "h@l'oU w'3:ld\n", got "h@l'oU\nw'3:ld\n""#)]
+fn a_wrong_expectation_shows_both_values() {
     assert_reader_rows(&[Row { voice: "en", input: PARAGRAPHS, x: Some("h@l'oU w'3:ld\n"), ..Row::default() }]);
 }
