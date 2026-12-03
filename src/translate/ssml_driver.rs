@@ -568,6 +568,10 @@ impl ReaderLang for ClauseLang<'_> {
         self.0.options.number_grammar.ordinals.dot_marks_ordinal
     }
 
+    fn lowercase_sentence(&self) -> bool {
+        self.0.options.number_grammar.lowercase_sentence
+    }
+
     fn ignore_or_replace(&self, _c: u32) -> CharMap {
         CharMap::Keep
     }
