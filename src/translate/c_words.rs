@@ -123,7 +123,7 @@ pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord])
     let starts = codes.iter().filter(|c| c.source.is_some()).count();
     let in_order = starts == cut.len() && cut.iter().any(|w| w.first == 0 || w.sourceix == 0);
     let mut nth = 0;
-    let mut previous: Option<(u32, super::SourceIx)> = None;
+    let mut owner: Option<(u32, super::SourceIx)> = None;
     for (code, switched) in codes.iter_mut().zip(switched) {
         let Some(source) = code.source.as_mut() else { continue };
         let original = source.ix;
@@ -136,10 +136,11 @@ pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord])
         let inside = |w: &&CutWord| (switched || w.tone) && covers(w, source.ix);
         if let Some(word) = found.or_else(|| cut.iter().find(inside)) {
             *source = super::SourceIx { ix: word.sourceix.max(0) as u32, len: word.length.min(31) as u8 };
-        } else if let Some((_, word)) = previous.filter(|&(was, _)| was + 1 == original) {
+        } else if let Some((_, word)) = owner.filter(|&(was, _)| was + 1 == original) {
             *source = next_position(word);
+            continue;
         }
-        previous = Some((original, *source));
+        owner = Some((original, *source));
     }
 }
 

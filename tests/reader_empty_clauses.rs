@@ -87,6 +87,7 @@ fn polish_marks_between_dots_and_dashes() {
         ("pl", "a - b", "_!a__:_: b'E\n", "a bˈɛ\n", 33842, 0xebc2_b5b8_a702_7e37, 0x3d30_e7b0_57ce_68ff),
         ("pl", "~ . - . ~", "t'ylda_:_: t'ylda\n", "tˈɨlda tˈɨlda\n", 56150, 0x0965_8bd3_ebbf_d823, 0x5abd_8d1f_2b8e_0bed),
         ("pl", "+ . - . =", "pl'us_:_: R'uvna S;,E\n", "plˈus rˈuvna ɕˌɛ\n", 58874, 0xf646_e490_01b9_6bf4, 0x3272_6461_9747_69a1),
+        ("pl", "- . itd ok", ",i tag d'alEj Ok'OwO\n", "ˌi taɡ dˈalɛj ɔkˈɔwɔ\n", 61544, 0x3ef0_56a7_e0ee_cc8f, 0x00aa_3a21_3873_9377),
     ]);
 }
 
