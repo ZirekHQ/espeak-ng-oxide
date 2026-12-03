@@ -142,8 +142,8 @@ impl ClauseCodes {
     }
 }
 
-/// Whether C builds a phoneme list for these codes. A clause with no word but a character C
-/// turns into a blank has none, and so no pause.
+/// Whether these codes hold a word, as C's `word_count` counts one. A clause of nothing but
+/// characters C turns into blanks holds none.
 pub(crate) fn has_speech(codes: &[PhonemeCode]) -> bool {
     let blank_mark = |c: &PhonemeCode| matches!(&c.marker, Some(CodeMarker::Punctuation(p)) if crate::translate::is_blank_in_clause(*p));
     codes.iter().any(|c| match &c.marker {

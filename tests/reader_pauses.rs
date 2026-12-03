@@ -1,0 +1,90 @@
+//! Pauses, word gaps and `[[ ]]` input on the clause reader and plain text paths.
+
+use std::path::Path;
+use std::process::Command;
+
+use espeak_ng::engine::EventKind;
+use espeak_ng::EspeakNg;
+
+fn cli(args: &[&str]) -> String {
+    let out = Command::new(env!("CARGO_BIN_EXE_espeak-ng-rs"))
+        .arg(concat!("--path=", env!("CARGO_MANIFEST_DIR")))
+        .args(args)
+        .output()
+        .expect("run espeak-ng-rs");
+    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).expect("utf-8")
+}
+
+/// PCM bytes of the WAV the command line writes for `-m` markup.
+fn markup_pcm_bytes(voice: &str, text: &str, nth: usize) -> u64 {
+    let wav = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("reader_pauses_{nth}.wav"));
+    cli(&["-v", voice, "-m", "-w", wav.to_str().expect("path"), "--", text]);
+    std::fs::metadata(&wav).expect("wav").len() - 44
+}
+
+#[test]
+fn a_markup_clause_of_only_underscores_keeps_its_pause() {
+    let cases: [(&str, &str, u64); 13] = [
+        ("en", "<s>_</s> b", 61506),
+        ("en", "a <break/> _ <break/> b", 47396),
+        ("en", "<p>a</p><p>_</p> b", 105170),
+        ("en", "<s>___</s> <s>b</s>", 71780),
+        ("en", "<s>_ . </s> b", 61506),
+        ("en", "a <s>_</s> b", 71964),
+        ("de", "<s>_</s> b", 62096),
+        ("fa", "<s>_</s> b", 63182),
+        ("ru", "<s>_</s> b", 63182),
+        ("hy", "<s>_</s> b", 60664),
+        ("ar", "<s>_</s> b", 63182),
+        ("en", "_<break time=\"500ms\"/> b", 46908),
+        ("en", "_", 308),
+    ];
+    let bad: Vec<String> = cases
+        .iter()
+        .enumerate()
+        .filter_map(|(nth, &(voice, text, want))| {
+            let got = markup_pcm_bytes(voice, text, nth);
+            (got != want).then(|| format!("{voice} {text:?}: C {want}, got {got}"))
+        })
+        .collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// C ends a clause at the blank line, which the plain path does not do: the dash pause stands
+/// in for it.
+#[test]
+fn a_dash_next_to_a_blank_line_keeps_a_pause_on_the_plain_path() {
+    for text in [
+        "cat -\n\ndog",
+        "cat\n\n- dog",
+        "cat -\r\n\r\ndog",
+        "cat -\n \ndog",
+        "cat -\n\n\n- dog",
+    ] {
+        assert_eq!(cli(&["-v", "en", "-q", "-x", "--", text]), "k'at_:_: d'0g\n", "{text:?}");
+    }
+    assert_eq!(cli(&["-v", "en", "-q", "-x", "--", "cat -\u{2029}dog"]), "k'at d'0g\n");
+}
+
+fn end_event_at_phoneme_input(engine: &mut EspeakNg) -> bool {
+    engine.set_markup(true);
+    let synthesis = engine.synth_markup_clauses("[[ma::]] b", None).expect("synth");
+    synthesis.events.iter().any(|e| matches!(e.kind, EventKind::End(_)) && e.text_position == 6)
+}
+
+#[test]
+fn double_brackets_are_not_phoneme_input_unless_asked_for() {
+    let mut engine = EspeakNg::builder().voice("en").data_dir(Path::new("espeak-ng-data")).build().expect("engine");
+    assert!(end_event_at_phoneme_input(&mut engine));
+    engine.set_phoneme_input(true);
+    assert!(!end_event_at_phoneme_input(&mut engine));
+}
+
+#[test]
+fn a_spelled_word_before_a_closing_mark_keeps_its_space() {
+    for text in ["ab)", "ab\"", "ab >", "ab). cd", "ab\"). cd", "ab) . cd", "ab\". cd", "ab), cd"] {
+        let out = cli(&["-v", "mto", "-m", "-q", "-x", "--", text]);
+        assert_eq!(out.lines().next(), Some("'a b'e"), "{text:?}");
+    }
+}

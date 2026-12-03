@@ -121,7 +121,10 @@ impl super::Translator {
 pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord]) {
     let switched: Vec<bool> = (0..codes.len()).map(|i| opens_switch(&codes[i..])).collect();
     let starts = codes.iter().filter(|c| c.source.is_some()).count();
-    let in_order = starts == cut.len() && cut.iter().any(|w| w.first == 0 || w.sourceix == 0);
+    let later_piece = |ix: u32| cut.iter().any(|w| covers(w, ix) && ix > w.first as u32);
+    let in_order = starts == cut.len()
+        && cut.iter().any(|w| w.first == 0 || w.sourceix == 0)
+        && !codes.iter().filter_map(|c| c.source).any(|s| later_piece(s.ix));
     let mut nth = 0;
     let mut owner: Option<(u32, super::SourceIx)> = None;
     for (code, switched) in codes.iter_mut().zip(switched) {

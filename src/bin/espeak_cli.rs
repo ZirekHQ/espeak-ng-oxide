@@ -681,6 +681,8 @@ fn apply_runtime_params(engine: &mut EspeakNg, cli: &Cli) {
     // `-m` / `--markup`: interpret SSML in synthesis (currently the `<audio>`
     // sound-icon tag).
     engine.set_markup(cli.markup);
+    // `espeak-ng.c` always passes `espeakPHONEMES`.
+    engine.set_phoneme_input(true);
 }
 
 /// `DecodePhonemes` — phoneme codes to mnemonics, for the `-X` trace.
@@ -884,6 +886,7 @@ fn phoneme_lines(cli: &Cli, text: &str) -> std::io::Result<Vec<String>> {
     // that knows where one phoneme's name ends.
     translator.options.ipa_tie = cli.tie;
     translator.options.ipa_separator = cli.sep;
+    translator.set_phoneme_input(true);
 
     if cli.markup {
         return markup_phoneme_lines(cli, &translator, text);

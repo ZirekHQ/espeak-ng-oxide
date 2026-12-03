@@ -424,10 +424,10 @@ impl<'a> Renderer<'a> {
         self.events.iter().filter(|e| e.marker.kind == kind).map(|e| e.sample).collect()
     }
 
-    /// `TranslateClause`'s pause: a clause with no words only makes up the
+    /// `TranslateClause`'s pause: a clause of blank text only makes up the
     /// previous pause, and the last clause of the text without words, or with
     /// no end pause wanted, keeps just 10 ms.
-    fn clause_pause(&mut self, pause: i32, empty: bool, last: bool) -> i32 {
+    fn clause_pause(&mut self, pause: i32, empty: bool, wordless: bool, last: bool) -> i32 {
         let pause = if empty {
             let made_up = (pause - self.max_clause_pause).max(0);
             self.max_clause_pause += made_up;
@@ -436,7 +436,7 @@ impl<'a> Renderer<'a> {
             self.max_clause_pause = pause;
             pause
         };
-        if last && (empty || self.no_final_pause) { 10 } else { pause }
+        if last && (wordless || self.no_final_pause) { 10 } else { pause }
     }
 
     /// The sound-icon table (`soundicon_tab`): 16-bit clips `EMBED_I` plays by index.
@@ -514,7 +514,7 @@ impl<'a> Renderer<'a> {
     /// `SpeakNextClause` while `skipping_text`: the clause is translated and its lengths
     /// set, but nothing reaches the generator.
     pub fn unspoken_clause(&mut self, clause: &ClauseCodes, start_sentence: bool) {
-        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, false, clause.eof);
+        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, false, false, clause.eof);
         let list = self.lengthed_list(clause, start_sentence, post_pause).list;
         Self::remember_slots(&mut self.globals.lock().slots, &list);
     }
@@ -535,7 +535,8 @@ impl<'a> Renderer<'a> {
             .codes
             .iter()
             .all(|c| c.marker.is_none() && (c.code == 0 || c.code == crate::phoneme::PHON_END_WORD));
-        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, empty, clause.eof);
+        let wordless = empty || !phlist::has_speech(&clause.codes);
+        let post_pause = self.clause_pause(clause.terminator.pause_ms() as i32, empty, wordless, clause.eof);
         let mut c = self.lengthed_list(clause, start_sentence, post_pause);
         let phdata = active_table(self.phdata, &self.switched, self.active.as_deref());
         self.dump(&c.list);

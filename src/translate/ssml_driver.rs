@@ -253,15 +253,12 @@ impl SsmlDocument<'_> {
     }
 
     fn synth_clause(&self, clause: &TranslatedClause) -> ClauseCodes {
-        let mut spoken: Vec<PhonemeCode> = clause
+        let spoken: Vec<PhonemeCode> = clause
             .codes
             .iter()
             .filter(|c| !(c.code == 0 && c.is_boundary && c.marker.is_none()))
             .cloned()
             .collect();
-        if !crate::synthesize::cgen::phlist::has_speech(&spoken) {
-            spoken.clear();
-        }
         ClauseCodes {
             codes: spoken,
             terminator: clause.terminator,
@@ -325,7 +322,7 @@ impl Translator {
         let env = self.ssml_env(&catalog, load_sound, uri_callback);
         let mut state = self.opening_state(&voices, &catalog, &settings);
         state.skip_marker = start::skip_marker(reading.start);
-        let options = ReaderOptions { ssml: reading.ssml, phoneme_input: true, ..self.reader_options() };
+        let options = ReaderOptions { ssml: reading.ssml, phoneme_input: self.phoneme_input, ..self.reader_options() };
         let mut reader = ClauseReader::new(text, options, SsmlTags::new(state, env));
         start::arm(reading.start, &mut reader);
         let mut doc = SsmlDocument::empty(self);

@@ -4,9 +4,12 @@
 mod reader_rows;
 #[path = "common/reader_rows_default.rs"]
 mod reader_rows_default;
+#[path = "common/reader_rows_text.rs"]
+mod reader_rows_text;
 
 use reader_rows::Row;
 use reader_rows_default::assert_reader_rows;
+use reader_rows_text::assert_reader_rows_with;
 
 /// Voice, input, `--ipa` and `-x`.
 type Case = (&'static str, &'static str, &'static str, &'static str);
@@ -34,5 +37,7 @@ fn a_spelled_text_mode_letter_adds_its_rules_reading() {
 
 #[test]
 fn phoneme_input_keeps_its_lengtheners() {
-    check(&[("de", "[[ma::]]", "mˈaː\n", "m'a:\n"), ("de", "[[m::a]]", "mːˈa\n", "m:'a\n")]);
+    let row = |input, ipa, x| Row { voice: "de", input, ipa: Some(ipa), x: Some(x), ..Row::default() };
+    let rows = [row("[[ma::]]", "mˈaː\n", "m'a:\n"), row("[[m::a]]", "mːˈa\n", "m:'a\n")];
+    assert_reader_rows_with(&rows, |translator| translator.set_phoneme_input(true));
 }

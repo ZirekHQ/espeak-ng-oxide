@@ -2248,7 +2248,7 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
         if c.is_whitespace() {
             // Collapse runs of whitespace into a single Space token.
             while let Some(next) = chars.next_if(|c| c.is_whitespace()) {
-                before = before.map(|last| char_before_next(last, next));
+                before = before.and_then(|last| char_before_next(last, next));
                 blanks += 1;
             }
             blank_run = if matches!(tokens.last(), Some(Token::Space)) { blank_run + blanks } else { blanks };
@@ -2796,7 +2796,7 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
             tokens.push(Token::Word(c.to_string()));
         } else {
             tokens.push(Token::Punctuation(c));
-            if mark_text_dashes && c == '-' && is_text_dash(previous, chars.peek().copied()) {
+            if mark_text_dashes && c == '-' && is_text_dash(previous, chars.chars.clone()) {
                 tokens.push(Token::DotEndsClause);
             }
         }
@@ -2809,19 +2809,21 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
 }
 
 /// The last character of a blank run that C's `TranslateClause` sees: `ReadClause` keeps a
-/// newline and skips the blanks after it.
-fn char_before_next(last: char, next: char) -> char {
-    if last == '\n' { last } else { next }
+/// newline and skips the blanks after it. `None` after a blank line, where C starts a clause.
+fn char_before_next(last: char, next: char) -> Option<char> {
+    match (last, next) {
+        ('\n', '\n') => None,
+        ('\n', _) => Some(last),
+        _ => Some(next),
+    }
 }
 
-/// `TranslateClause` takes a dash between blanks as a pause only when both are spaces.
-fn is_text_dash(before: Option<char>, after: Option<char>) -> bool {
-    match (before, after) {
-        (Some(before), Some(after)) => {
-            before.is_whitespace() && after.is_whitespace() && (before, after) != (' ', ' ')
-        }
-        _ => false,
-    }
+/// `TranslateClause` takes a dash between blanks as a pause only when both are spaces. A
+/// blank line after the dash ends C's clause, which the plain path leaves to that pause.
+fn is_text_dash(before: Option<char>, mut rest: impl Iterator<Item = char> + Clone) -> bool {
+    let (Some(before), Some(after)) = (before, rest.clone().next()) else { return false };
+    let blank_line = rest.by_ref().take_while(|c| c.is_whitespace()).try_fold(' ', char_before_next).is_none();
+    before.is_whitespace() && after.is_whitespace() && (before, after) != (' ', ' ') && !blank_line
 }
 
 /// The token of a blanked `.` that a blank follows.  It is a plain space after a token of its
@@ -11566,6 +11568,7 @@ pub struct Translator {
     /// Resolved espeak-ng data directory.
     data_dir: PathBuf,
     loaded: std::sync::Mutex<Option<std::sync::Arc<LoadedData>>>,
+    phoneme_input: bool,
 }
 
 /// The dictionary and selected phoneme table for one language, loaded once per
@@ -11604,7 +11607,13 @@ impl Translator {
         if let Some(bits) = crate::voices::voice_apostrophe(&dir, base) {
             options.number_grammar.apostrophe = bits as u8;
         }
-        Ok(Translator { options, data_dir: dir, loaded: std::sync::Mutex::new(None) })
+        Ok(Translator { options, data_dir: dir, loaded: std::sync::Mutex::new(None), phoneme_input: false })
+    }
+
+    /// Makes [`translate_message`](Self::translate_message) and the SSML calls read `[[ ]]`
+    /// as phoneme input, as C's `espeakPHONEMES` does. Off for a new translator.
+    pub fn set_phoneme_input(&mut self, on: bool) {
+        self.phoneme_input = on;
     }
 
     fn loaded_data(&self) -> Result<std::sync::Arc<LoadedData>> {
