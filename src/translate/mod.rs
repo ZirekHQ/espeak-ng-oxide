@@ -1233,9 +1233,6 @@ pub enum Token {
     /// two characters wide in C's buffer (`true`: the zero goes) or wider than the tokens show
     /// (`false`: the zero stays); `apply_time_reading` takes it away.
     MinutePad(bool),
-    /// Follows a `-` that has blanks on both sides but not a space on both: C's
-    /// `TranslateClause` leaves such a dash as text.
-    TextDash,
 }
 
 /// Parsed number token.
@@ -2193,6 +2190,16 @@ fn split_overlong_clauses(tokens: Vec<Token>) -> Vec<Token> {
 }
 
 pub fn tokenize_opts(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
+    tokenize_with(text, grammar, false)
+}
+
+/// [`tokenize_opts`] for translation. A [`Token::DotEndsClause`] also follows each `-` that
+/// C's `TranslateClause` leaves as text: one with blanks on both sides but not a space on both.
+pub(crate) fn tokenize_marked(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
+    tokenize_with(text, grammar, true)
+}
+
+fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) -> Vec<Token> {
     let text = normalize_number_symbols_except(text, &grammar.listed_symbols);
     let text = ellipsis_for_dot_runs(text.as_ref());
     let text = dots_blanked_before_hyphens(text.as_ref());
@@ -2789,8 +2796,8 @@ pub fn tokenize_opts(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
             tokens.push(Token::Word(c.to_string()));
         } else {
             tokens.push(Token::Punctuation(c));
-            if c == '-' && is_text_dash(previous, chars.peek().copied()) {
-                tokens.push(Token::TextDash);
+            if mark_text_dashes && c == '-' && is_text_dash(previous, chars.peek().copied()) {
+                tokens.push(Token::DotEndsClause);
             }
         }
     }
@@ -6160,7 +6167,7 @@ fn word_to_phonemes_inner(
                 // spoken (`th 👍` stopped after two syllables of four words).
                 // Anything the tokenizer doesn't turn into a word or a number
                 // falls back to the whitespace pieces.
-                let tokens = tokenize_opts(replacement, &lang_opts.number_grammar);
+                let tokens = tokenize_marked(replacement, &lang_opts.number_grammar);
                 let mut parts: Vec<String> = Vec::new();
                 let mut usable = true;
                 for t in &tokens {
@@ -9211,8 +9218,17 @@ fn suppress_abbreviation_periods(tokens: &mut Vec<Token>) {
             next_word = Some(i);
         }
     }
-    tokens.retain(|t| !matches!(t, Token::DotEndsClause));
+    drop_dot_markers(tokens);
+}
 
+/// Removes the [`Token::DotEndsClause`] markers of dots; the one after a dash stays.
+fn drop_dot_markers(tokens: &mut Vec<Token>) {
+    let mut after_dash = false;
+    tokens.retain(|t| {
+        let keep = after_dash || !matches!(t, Token::DotEndsClause);
+        after_dash = matches!(t, Token::Punctuation('-') | Token::Operator('-'));
+        keep
+    });
 }
 
 /// The rule context of a colon word: the end of the digit string before it and the one
@@ -12181,7 +12197,7 @@ impl Translator {
             Some(c) if matches!(mode, TokenizeMode::Clause { .. }) => {
                 say_as::tokenize_clause(&text, &number_grammar, &mut c.say_as)
             }
-            _ => tokenize_opts(&text, &number_grammar),
+            _ => tokenize_marked(&text, &number_grammar),
         };
         let mut tokens = split_overlong_clauses(mode.apply(raw));
         tokens = merge_full_stop_into_tag_boundary(tokens);
@@ -12922,7 +12938,7 @@ impl<'a> CodeBuilder<'a> {
             | Token::Punctuation(_) => self.emit_word(token_ix),
             // A hyphen-joined pair is spoken as one word: no boundary, no
             // space in the output.
-            Token::WordJoin | Token::DotEndsClause | Token::MinutePad(_) | Token::TextDash => {}
+            Token::WordJoin | Token::DotEndsClause | Token::MinutePad(_) => {}
             Token::Space => self.emit_space(token_ix),
             Token::ClauseBoundary(punct) => self.emit_clause_boundary(token_ix, *punct),
         }
@@ -13761,9 +13777,7 @@ fn token_surface(token: &Token, grammar: &NumberGrammar) -> String {
         Token::InlinePhonemes(p) => format!("[[{p}]]"),
         Token::Operator(c) | Token::Punctuation(c) | Token::ClauseBoundary(c) => c.to_string(),
         Token::DigitColon { .. } => ":".to_string(),
-        Token::Space | Token::WordJoin | Token::Embedded(_) | Token::DotEndsClause | Token::MinutePad(_) | Token::TextDash => {
-            String::new()
-        }
+        Token::Space | Token::WordJoin | Token::Embedded(_) | Token::DotEndsClause | Token::MinutePad(_) => String::new(),
     }
 }
 
