@@ -62,7 +62,8 @@ impl MessageCounts {
     /// `TranslateClause`'s bookkeeping around one clause.  A clause of blanks is no sentence
     /// and hands its sentence start on to the next clause.
     fn clause(&mut self, source: &SourceClause, terminator: Terminator, codes: &[PhonemeCode], words: u32) -> ClauseCounters {
-        let blank = source.text.chars().all(char::is_whitespace);
+        // `isspace2`
+        let blank = source.text.bytes().all(|b| (1..=b' ').contains(&b));
         let opens = self.new_sentence && !blank;
         self.sentences += u32::from(opens);
         let counters = ClauseCounters {
@@ -252,12 +253,15 @@ impl SsmlDocument<'_> {
     }
 
     fn synth_clause(&self, clause: &TranslatedClause) -> ClauseCodes {
-        let spoken: Vec<PhonemeCode> = clause
+        let mut spoken: Vec<PhonemeCode> = clause
             .codes
             .iter()
             .filter(|c| !(c.code == 0 && c.is_boundary && c.marker.is_none()))
             .cloned()
             .collect();
+        if !crate::synthesize::cgen::phlist::has_speech(&spoken) {
+            spoken.clear();
+        }
         ClauseCodes {
             codes: spoken,
             terminator: clause.terminator,
