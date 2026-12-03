@@ -321,7 +321,7 @@ impl Translator {
         let env = self.ssml_env(&catalog, load_sound, uri_callback);
         let mut state = self.opening_state(&voices, &catalog, &settings);
         state.skip_marker = start::skip_marker(reading.start);
-        let options = ReaderOptions { ssml: reading.ssml, ..self.reader_options() };
+        let options = ReaderOptions { ssml: reading.ssml, phoneme_input: true, ..self.reader_options() };
         let mut reader = ClauseReader::new(text, options, SsmlTags::new(state, env));
         start::arm(reading.start, &mut reader);
         let mut doc = SsmlDocument::empty(self);

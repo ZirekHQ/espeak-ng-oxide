@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The packaged `espeak-ng.pc` reports the C version the ABI follows (1.53.0, `espeak_Info`) instead of the crate version, so `pkg-config --atleast-version=1.50 espeak-ng` passes; the release workflow checks it (#42).
 - The C API page notes that `audio_position` can differ from C by a few ms, as `capi/README.md` already does (#52).
 - `-m` and `translate_next_clause` (`espeak_TextToPhonemes`) end a clause at a dot before a lower-case word in the languages C does (`ka`, `mto`, `xex`) instead of reading on or naming the dot. Plain-text event positions in those languages follow the same clauses (#104).
+- `-m` and `translate_next_clause` keep `[[ ]]` phoneme input whole, so `[[ma::]]` keeps its lengtheners as C does (#104).
+- Phoneme conditions on the first or second vowel apply to consonants as C does (Malayalam word-final chillu `ൿ` ends in `k`), and a spelled text-mode letter adds its rules reading after its name (`xex` `dd`). Both also change plain-text output (#104).
 
 ### Changed
 

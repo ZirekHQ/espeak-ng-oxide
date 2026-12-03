@@ -8638,16 +8638,45 @@ fn letter_word_phonemes(
             && r.phonemes.first().is_none_or(|&b| b == 0)
             && !r.flags2.contains(crate::dictionary::FLAG_ACCENT)
     });
+    let appends_rules = replacement_has_no_entry(entry.as_ref(), dict, options);
     let Some(r) = entry.filter(&usable) else {
         // C `LookupLetter` reads the rules' result with no dictionary flags: a `$u` entry with no
         // phonemes of its own (es `u`) must not unstress the letter's name.
         let word = if flags_only { format!("_{lower}") } else { lower.to_string() };
-        return word_to_phonemes_pos(&word, dict, phdata, stress_opts, options, expect);
+        let mut named = word_to_phonemes_pos(&word, dict, phdata, stress_opts, options, expect);
+        if appends_rules {
+            append_rules_reading(&mut named.phonemes, &rules_phonemes(lower, dict, options), phdata, stress_opts);
+        }
+        return named;
     };
     let mut phonemes: Vec<u8> = r.phonemes.iter().copied().take_while(|&b| b != 0).collect();
     phonemes.push(0);
     set_word_stress(&mut phonemes, phdata, stress_opts, Some(0), -1, 0);
     WordResult { phonemes, dict_flags: r.flags1.0, found_in_list: true, prefix: None, skip_words: 0, late_suffix: Vec::new() }
+}
+
+/// C `Lookup` of a replacement-text entry returns the flags of the replacement's own
+/// translation, which are 0 for a replacement without a list entry.
+fn replacement_has_no_entry(
+    entry: Option<&crate::dictionary::LookupResult>,
+    dict: &Dictionary,
+    options: &LangOptions,
+) -> bool {
+    let Some(r) = entry.filter(|r| r.flags1.found() && r.flags1.textmode() != options.reversed_textmode) else {
+        return false;
+    };
+    let replacement = String::from_utf8_lossy(&r.phonemes);
+    let ctx = LookupCtx { dict_condition: options.dict_condition, ..Default::default() };
+    lookup(dict, replacement.trim_end_matches('\0'), &ctx).is_none()
+}
+
+/// C `LookupLetter` takes that 0 for "not found", so `TranslateRules` appends its reading of
+/// the letter to the replacement's phonemes.
+fn append_rules_reading(named: &mut Vec<u8>, rules: &[u8], phdata: &PhonemeData, stress_opts: &StressOpts) {
+    named.retain(|&b| b != 0);
+    named.extend(rules.iter().copied().filter(|&b| b != 0));
+    named.push(0);
+    set_word_stress(named, phdata, stress_opts, Some(0), -1, 0);
 }
 
 /// `langopts.accents & 1`: Afrikaans, Croatian, Bosnian, Serbian and Swedish
@@ -14219,9 +14248,8 @@ pub(crate) fn word_starts(codes: &[PhonemeCode], real: &[usize]) -> Vec<bool> {
     out
 }
 
-/// Each vowel's 1-based position among the vowels of its word — C's
-/// `CountVowelPosition`, which `isFirstVowel`/`isSecondVowel` test.  Non-vowels
-/// get `0`.
+/// For each phoneme, the number of vowels of its word up to and including it: C's
+/// `CountVowelPosition`, which `isFirstVowel`/`isSecondVowel` test on any phoneme.
 pub(crate) fn vowel_positions(codes: &[PhonemeCode], phdata: &PhonemeData) -> Vec<u8> {
     let mut out = vec![0u8; codes.len()];
     let mut n = 0u8;
@@ -14232,8 +14260,8 @@ pub(crate) fn vowel_positions(codes: &[PhonemeCode], phdata: &PhonemeData) -> Ve
         }
         if matches!(phdata.get(c.code), Some(p) if p.typ == 2 /* phVOWEL */) {
             n = n.saturating_add(1);
-            out[i] = n;
         }
+        out[i] = n;
     }
     out
 }
