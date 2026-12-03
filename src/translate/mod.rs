@@ -6872,18 +6872,30 @@ fn spaced_dash(tokens: &[Token], ix: usize) -> bool {
     dash_is_blank(tokens, ix) && !second_of_pair && !pause_pending(tokens, ix)
 }
 
-/// Whether the pause of an earlier bracket or dash still waits for a word.  The last dash of a
-/// run that stays text is a word of its own and takes it.
+/// Whether the pause of an earlier bracket or dash still waits for a word.
 fn pause_pending(tokens: &[Token], ix: usize) -> bool {
     let last = tokens.iter().take(ix).enumerate().rev().find(|(_, t)| !matches!(t, Token::Space));
-    let ends_a_run = |at: usize| {
-        at > 0 && matches!(tokens.get(at - 1), Some(Token::Punctuation('-') | Token::Operator('-')))
-    };
     last.is_some_and(|(at, token)| match token {
-        Token::Punctuation('-') => dash_is_blank(tokens, at) || !ends_a_run(at),
+        Token::Punctuation('-') | Token::Operator('-') => {
+            dash_leaves_a_pause(tokens, at) || glued_to_bracket(tokens, at)
+        }
         Token::Punctuation(p) => is_bracket(*p),
         _ => false,
     })
+}
+
+/// A bracket's pause goes to the word after its own, which a dash glued to it is part of.
+fn glued_to_bracket(tokens: &[Token], at: usize) -> bool {
+    at > 0 && matches!(tokens.get(at - 1), Some(Token::Punctuation(p)) if is_bracket(*p))
+}
+
+/// `TranslateClause` consumes a run of dashes in pairs, each one a pause, as is a dash alone
+/// between blanks.  The last dash of a longer odd run stays text, a word that takes the pause.
+fn dash_leaves_a_pause(tokens: &[Token], at: usize) -> bool {
+    let is_dash = |t: &Token| matches!(t, Token::Punctuation('-') | Token::Operator('-'));
+    let before = tokens.iter().take(at).rev().take_while(|t| is_dash(t)).count();
+    let paired = before % 2 == 1 || tokens.get(at + 1).is_some_and(is_dash);
+    paired || (before == 0 && dash_is_blank(tokens, at))
 }
 
 /// A hyphen C turns into a blank: one between blanks, a doubled one, or the second of a pair.

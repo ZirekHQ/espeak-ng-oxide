@@ -117,6 +117,23 @@ fn check_trace(voice: &'static str, input: &'static str, x: &'static str) {
 #[test]
 fn a_second_dash_run_keeps_its_pause() {
     check_trace("en", "a --- --- b", "a#_:_:_:_: b'i:\n");
+    check_trace("en", "a --- ---- b", "a#_:_:_:_: b'i:\n");
+}
+
+#[test]
+fn a_pause_still_pending_takes_in_the_next_dash_run() {
+    check_trace("en", "a ---- ---- b", "a#_:_: b'i:\n");
+    check_trace("en", "a ---- - b", "a#_:_: b'i:\n");
+    check_trace("en", "a ---- --- b", "a#_:_: b'i:\n");
+    check_trace("en", "a ---- -- b", "a#_:_: b'i:\n");
+    check_trace("en", "a ------ - b", "a#_:_: b'i:\n");
+}
+
+#[test]
+fn a_dash_inside_a_bracket_word_leaves_the_bracket_pause_pending() {
+    check_trace("en", "a (- -- b", "a#_:_: b'i:\n");
+    check_trace("en", "a (- --) b", "a#_:_:_:_: b'i:\n");
+    check_trace("en", "a (- --( b", "a#_:_:_:_: b'i:\n");
 }
 
 #[test]
