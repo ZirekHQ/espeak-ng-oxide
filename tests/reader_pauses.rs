@@ -122,6 +122,23 @@ fn a_silent_mark_gives_no_word_its_position() {
 }
 
 #[test]
+fn a_word_cut_after_a_number_keeps_its_own_length() {
+    for (voice, text, expected) in [
+        ("en", "T50\n\no", &[(1, 1), (2, 2), (6, 1)][..]),
+        ("xex", "3rd.", &[(1, 1), (2, 2)][..]),
+    ] {
+        let engine = EspeakNg::builder().voice(voice).data_dir(Path::new("espeak-ng-data")).build().expect("engine");
+        let (_, _, events) = engine.synth_with_events(text).expect("synth");
+        let words: Vec<(u32, u32)> = events
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::Word(_)))
+            .map(|e| (e.text_position, e.length))
+            .collect();
+        assert_eq!(words, expected, "{voice} {text:?}");
+    }
+}
+
+#[test]
 fn symbols_around_an_embedded_command_keep_their_word_positions() {
     let mut engine = EspeakNg::builder().voice("fa").data_dir(Path::new("espeak-ng-data")).build().expect("engine");
     engine.set_punctuation_list(Some(vec!['。', '、']));
