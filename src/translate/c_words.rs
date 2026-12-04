@@ -47,6 +47,8 @@ pub(crate) struct CutWord {
     /// The word ends in a tone number the reader kept with its syllable (`有3`): the word is
     /// translated as several, and each reports the whole cut word.
     pub tone: bool,
+    /// The letters in the word's text, each of which a spelled word says on its own.
+    pub letters: usize,
 }
 
 /// The word being cut: where it starts in `sbuf` and its position, length and first
@@ -121,10 +123,9 @@ impl super::Translator {
 pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord]) {
     let switched: Vec<bool> = (0..codes.len()).map(|i| opens_switch(&codes[i..])).collect();
     let starts = codes.iter().filter(|c| c.source.is_some()).count();
-    let later_piece = |ix: u32| cut.iter().any(|w| covers(w, ix) && ix > w.first as u32);
     let in_order = starts == cut.len()
         && cut.iter().any(|w| w.first == 0 || w.sourceix == 0)
-        && !codes.iter().filter_map(|c| c.source).any(|s| later_piece(s.ix));
+        && !codes.iter().filter_map(|c| c.source).any(|s| cut.iter().any(|w| later_letter(w, s.ix)));
     let mut nth = 0;
     let mut owner: Option<(u32, super::SourceIx)> = None;
     for (code, switched) in codes.iter_mut().zip(switched) {
@@ -145,6 +146,13 @@ pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord])
         }
         owner = Some((original, *source));
     }
+}
+
+/// Whether `ix` is a letter of the word past its first, where a spelled word's later
+/// letters start.
+fn later_letter(word: &CutWord, ix: u32) -> bool {
+    let first = word.first.max(0) as u32;
+    first > 0 && ix > first && ix < first + word.letters as u32
 }
 
 /// Whether the word that starts at the first of `codes` is read through another language's
@@ -329,7 +337,7 @@ impl Cut<'_> {
             self.step(&mut scan);
         }
         if self.words.is_empty() && self.embedded_count > 0 {
-            self.words.push(CutWord { sourceix: 0, length: 0, first: 0, tone: false });
+            self.words.push(CutWord { sourceix: 0, length: 0, first: 0, tone: false, letters: 0 });
         }
     }
 
@@ -683,7 +691,9 @@ impl Cut<'_> {
 
     fn push_word(&mut self, s: &mut Scan) {
         self.embedded_count = 0;
+        let letters = s.sbuf.iter().skip(s.cur.start).filter(|&&c| alpha(c)).count();
         self.words.push(CutWord {
+            letters,
             sourceix: s.cur.sourceix,
             length: s.cur.length,
             first: s.cur.first.unwrap_or(0),

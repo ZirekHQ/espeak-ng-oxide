@@ -82,6 +82,20 @@ fn double_brackets_are_not_phoneme_input_unless_asked_for() {
 }
 
 #[test]
+fn symbols_around_an_embedded_command_keep_their_word_positions() {
+    let mut engine = EspeakNg::builder().voice("fa").data_dir(Path::new("espeak-ng-data")).build().expect("engine");
+    engine.set_punctuation_list(Some(vec!['。', '、']));
+    let synthesis = engine.synth_markup_clauses("+\u{1}Y<", None).expect("synth");
+    let words: Vec<(u32, u32)> = synthesis
+        .events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::Word(_)))
+        .map(|e| (e.text_position, e.length))
+        .collect();
+    assert_eq!(words, [(1, 3), (1, 3)]);
+}
+
+#[test]
 fn a_spelled_word_before_a_closing_mark_keeps_its_space() {
     for text in ["ab)", "ab\"", "ab >", "ab). cd", "ab\"). cd", "ab) . cd", "ab\". cd", "ab), cd"] {
         let out = cli(&["-v", "mto", "-m", "-q", "-x", "--", text]);
