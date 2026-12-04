@@ -5,7 +5,7 @@ Pure Rust port of eSpeak NG. C `espeak-ng` is the oracle; match its output byte 
 # Rust Standards
 - Return `Result`; no `.unwrap()`/`.expect()`/panics on reachable paths outside `#[cfg(test)]`. `tests/lint/check.py` ratchets this; never raise `tests/lint/ceilings.json`.
 - The library is `#![forbid(unsafe_code)]` unless the `c-oracle` feature is on. Unsafe belongs to `capi/` and the oracle only. Every `unsafe fn` has a `# Safety` doc; every `unsafe {}` has a `// SAFETY:` comment.
-- Keep the C function boundaries when porting from the reference; name the C function in the commit or test. This beats any general function-size rule: split a ported function only behind a before/after `tests/parity/parity.py` run with no regression.
+- Keep the C function boundaries when porting from the reference; name the C function in the commit or test. This beats any general function-size rule: split a ported function only when `tests/parity/parity.py run --base <pre-split commit> --new <post-split commit>` reports no regression. A base of `origin/main` misses a fix that the split undoes.
 - Port state lifetimes, not only values: for each setting, match which C call sets, resets or carries it across voice selection, SSML `<voice>`, successive `espeak_Synth` calls and a callback stop. Getters return only what a caller set.
 - C ABI `# Safety` docs state how long a pointer must stay valid after the call returns (e.g. the `FILE *` kept by `espeak_SetPhonemeTrace`).
 - Scripts and workflows capture exit statuses explicitly: call functions inside a conditional, record `$?` before `set -e` aborts, and apply time budgets to every retry and sleep.
