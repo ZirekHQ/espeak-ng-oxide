@@ -8792,7 +8792,7 @@ fn letter_word_phonemes(
     };
     let usable = |r: &crate::dictionary::LookupResult| {
         r.flags1.found()
-            && !r.flags1.textmode()
+            && r.flags1.textmode() == options.reversed_textmode
             && !r.flags2.contains(crate::dictionary::FLAG_ACCENT)
             && r.phonemes.first().is_some_and(|&b| b != 0 && b != crate::phoneme::PHON_SWITCH)
     };
@@ -11722,7 +11722,8 @@ impl Translator {
         Ok(Translator { options, data_dir: dir, loaded: std::sync::Mutex::new(None), phoneme_input: false })
     }
 
-    /// Makes [`translate_message`](Self::translate_message) and the SSML calls read `[[ ]]`
+    /// Makes [`translate_message`](Self::translate_message),
+    /// [`translate_next_clause`](Self::translate_next_clause) and the SSML calls read `[[ ]]`
     /// as phoneme input, as C's `espeakPHONEMES` does. Off for a new translator.
     pub fn set_phoneme_input(&mut self, on: bool) {
         self.phoneme_input = on;
@@ -14428,23 +14429,18 @@ pub(crate) fn word_starts(codes: &[PhonemeCode], real: &[usize]) -> Vec<bool> {
     out
 }
 
-/// For each phoneme after a word start, the number of vowels of its word up to and including it;
-/// word boundaries and word-end codes get 0. This is C's `CountVowelPosition`, which
-/// `isFirstVowel`/`isSecondVowel` test on any phoneme.
-pub(crate) fn vowel_positions(codes: &[PhonemeCode], phdata: &PhonemeData) -> Vec<u8> {
-    let mut out = vec![0u8; codes.len()];
-    let mut n = 0u8;
-    for (i, c) in codes.iter().enumerate() {
-        if c.is_boundary || c.code == crate::phoneme::PHON_END_WORD {
-            n = 0;
-            continue;
-        }
-        if matches!(phdata.get(c.code), Some(p) if p.typ == 2 /* phVOWEL */) {
-            n = n.saturating_add(1);
-        }
-        out[i] = n;
-    }
-    out
+/// The number of vowels from the start of the word up to and including code `at`, not counting
+/// `deleted` codes. This is C's `CountVowelPosition`, which `isFirstVowel`/`isSecondVowel` test on
+/// any phoneme, reading the phonemes as earlier programs have changed them.
+fn count_vowel_position(codes: &[PhonemeCode], phdata: &PhonemeData, deleted: &[usize], at: usize) -> u8 {
+    let word = codes
+        .iter()
+        .enumerate()
+        .take(at + 1)
+        .rev()
+        .take_while(|(_, c)| !c.is_boundary && c.code != crate::phoneme::PHON_END_WORD);
+    let count = word.filter(|(i, c)| !deleted.contains(i) && is_vowel_code(phdata, c.code)).count();
+    u8::try_from(count).unwrap_or(u8::MAX)
 }
 
 /// Per-syllable stress levels for a clause's code list.
@@ -15044,7 +15040,6 @@ fn resolve_virtual_phonemes_in_codes(
         reduce,
         level,
         wordstress,
-        vowel_pos: vowel_positions(codes, phdata),
         starts: word_starts(codes, &real),
         real,
     };
@@ -15132,7 +15127,6 @@ struct VirtualScan<'a> {
     reduce: u32,
     level: Vec<u8>,
     wordstress: Vec<u8>,
-    vowel_pos: Vec<u8>,
     real: Vec<usize>,
     starts: Vec<bool>,
 }
@@ -15208,7 +15202,7 @@ impl VirtualScan<'_> {
             prev_stress: prev_n.map_or(NO_STRESS_LEVEL, |k| self.level[real[k]]),
             next2_stress: self.level_at(n + 2),
             wordstress: self.wordstress[i],
-            vowel_position: self.vowel_pos[i],
+            vowel_position: count_vowel_position(codes, self.phdata, deleted, i),
             reduce: self.reduce,
             translation_given: self.from_dict.get(i).copied().unwrap_or(false),
             this_wordstart: self.starts[n],
@@ -15892,6 +15886,19 @@ mod tests {
         let phdata = match make_phdata() { Some(d) => d, None => return };
         let (ipa, _) = phonemes_to_ipa(&[4, 50, 129, 47], &phdata, PendingStress::None, false);
         assert_eq!(ipa, "nˌɒt");
+    }
+
+    /// C `CountVowelPosition` reads the phoneme list as earlier programs have left it.
+    #[test]
+    fn count_vowel_position_skips_changed_and_deleted_vowels() {
+        let phdata = match make_phdata() { Some(d) => d, None => return };
+        let (b, vowel) = (72, 137);
+        let code = |code| PhonemeCode { code, ..Default::default() };
+        let mut codes = vec![code(b), code(vowel), code(b), code(vowel)];
+        assert_eq!(count_vowel_position(&codes, &phdata, &[], 3), 2);
+        assert_eq!(count_vowel_position(&codes, &phdata, &[1], 3), 1);
+        codes[1].code = b;
+        assert_eq!(count_vowel_position(&codes, &phdata, &[], 3), 1);
     }
 
     #[test]
