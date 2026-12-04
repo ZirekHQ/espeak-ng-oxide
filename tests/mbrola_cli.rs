@@ -183,6 +183,7 @@ fn mbrola_voice_falls_back_to_the_builtin_synthesizer() {
         .arg(&wav)
         .arg("hello")
         .env("ESPEAK_DATA_PATH", data_dir())
+        .env("XDG_DATA_DIRS", dir.join("no-system-voices"))
         .output()
         .expect("run -v mb-en1");
     assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
