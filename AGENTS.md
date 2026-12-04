@@ -6,6 +6,9 @@ Pure Rust port of eSpeak NG. C `espeak-ng` is the oracle; match its output byte 
 - Return `Result`; no `.unwrap()`/`.expect()`/panics on reachable paths outside `#[cfg(test)]`. `tests/lint/check.py` ratchets this; never raise `tests/lint/ceilings.json`.
 - The library is `#![forbid(unsafe_code)]` unless the `c-oracle` feature is on. Unsafe belongs to `capi/` and the oracle only. Every `unsafe fn` has a `# Safety` doc; every `unsafe {}` has a `// SAFETY:` comment.
 - Keep the C function boundaries when porting from the reference; name the C function in the commit or test. This beats any general function-size rule: split a ported function only behind a before/after `tests/parity/parity.py` run with no regression.
+- Port state lifetimes, not only values: for each setting, match which C call sets, resets or carries it across voice selection, SSML `<voice>`, successive `espeak_Synth` calls and a callback stop. Getters return only what a caller set.
+- C ABI `# Safety` docs state how long a pointer must stay valid after the call returns (e.g. the `FILE *` kept by `espeak_SetPhonemeTrace`).
+- Scripts and workflows capture exit statuses explicitly: call functions inside a conditional, record `$?` before `set -e` aborts, and apply time budgets to every retry and sleep.
 - No comments by default; no commented-out code.
 
 # Layout
@@ -23,11 +26,13 @@ Pure Rust port of eSpeak NG. C `espeak-ng` is the oracle; match its output byte 
 - `cargo test --release --no-fail-fast -p espeak-ng-oxide` and `cargo test --locked --release -p espeak-ng-oxide-capi`
 - Behaviour changes: `python3 -I tests/golden/check.py` and `tests/golden/wav_events.py` (see `tests/golden/README.md`). Ceilings only go down.
 - Behaviour changes also run `python3 -I tests/parity/parity.py run --base origin/main --new HEAD --gates` (see `tests/parity/README.md`); use `--new .` for uncommitted changes. Any `regression` fails the change.
+- Behaviour tests compare rendered output (sample counts or bytes) with the C oracle across call sequences, not getters. They fail on synthesis errors or empty output and share no engine state with other tests.
 - Never edit a test to make it pass.
 
 # Docs
 - Keep docs current in the same change as the code: `README.md`, `PUBLISHING.md`, `CHANGELOG.md`, `AGENTS.md`, `.github/CONTRIBUTING.md` and doc comments. Renamed crates, features, flags, commands or workflows are updated everywhere they appear.
 - The site source is `docs/` (Antora component `espeak-ng-oxide`, published at zirekhq.github.io). Pages that change with a feature, flag or command live in `docs/modules/ROOT/pages/`; pushes to `main` touching `docs/**` rebuild the site.
+- Check every docs claim against C, a fixture or a real command run: CLI flags, required arguments, events in SSML mode, and anything that overwrites the data directory.
 - Verify docs after editing: `cargo test --doc -p espeak-ng-oxide`, and grep for stale names and dead links.
 
 # Git
