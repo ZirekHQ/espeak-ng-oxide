@@ -1447,12 +1447,15 @@ fn apply_plain_long(cli: &mut Cli, name: &str, arg: Option<&str>) {
     }
 }
 
-/// An empty `--punct=` list announces nothing; `U+0000` never occurs in text.
+/// C `main` reads at most 99 bytes of the list, so a non-ASCII mark never matches.
+/// A list that matches nothing holds `U+0000`, which never occurs in text.
 fn punct_list(arg: Option<&str>) -> Vec<char> {
-    match arg {
-        None => Vec::new(),
-        Some("") => vec!['\0'],
-        Some(chars) => chars.chars().collect(),
+    let Some(chars) = arg else { return Vec::new() };
+    let listed: Vec<char> = chars.bytes().take(99).filter(u8::is_ascii).map(char::from).collect();
+    if listed.is_empty() {
+        vec!['\0']
+    } else {
+        listed
     }
 }
 
