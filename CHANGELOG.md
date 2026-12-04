@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-m`, start-position speaking and `translate_message` keep only 10 ms after a text that ends in a clause of nothing but `_`, and count a sentence for a clause holding only a non-ASCII space such as U+2009, as C does (#104).
 - A spaced or doubled dash adds no second pause while an earlier bracket or dash pause still waits for a word, so `a --- --- b`, `a ---- ---- b` and `a (- -- b` pause as C does. Also changes plain-text output (#104).
 - A dash between blanks pauses only when a space is on both sides, so `a -\n b`, `a -\tb` and `a ---\n- b` pause as C does. Blanks after a newline count as that newline. A dash next to a blank line keeps its pause in plain text, where C ends a clause instead. Also changes plain-text output (#104).
-- `-m`, start-position speaking and `translate_message` report word and sentence events as C does for a word that opens with an inserted phoneme (`ru` `рот`, `=`) and for the later parts of a multi-word entry after leading marks (`pl` `- . =`) (#104).
+- `-m`, start-position speaking and `translate_message` report word and sentence events as C does for a word that opens with an inserted phoneme (`ru` `рот`, `=`) and for the later parts of some multi-word entries after leading marks, such as `pl` `- . =` (#104).
 
 ### Changed
 
