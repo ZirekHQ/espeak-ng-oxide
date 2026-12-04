@@ -1786,7 +1786,7 @@ fn normalize_number_symbols_except<'a>(text: &'a str, keep: &[char]) -> std::bor
         })
     }
 
-    let keeps = |c: char| keep.contains(&c) || is_fullwidth_clause_mark(c);
+    let keeps = |c: char| keep.contains(&c) || is_fullwidth_clause_mark(c) || folds_to_a_bracket(c);
     let changed = |c: char| !keeps(c)
         && (mapping(c).is_some()
             || native_digit_to_ascii(c).is_some()
@@ -1801,8 +1801,6 @@ fn normalize_number_symbols_except<'a>(text: &'a str, keep: &[char]) -> std::bor
     for c in text.chars() {
         if keeps(c) {
             out.push(c);
-        } else if folds_to_a_bracket(c) {
-            out.push(' ');
         } else if let Some(s) = mapping(c) {
             out.push_str(s);
         } else if let Some(d) = native_digit_to_ascii(c) {
@@ -1832,7 +1830,7 @@ fn normalize_number_symbols_except<'a>(text: &'a str, keep: &[char]) -> std::bor
 }
 
 /// A fullwidth or presentation form of a bracket, which C `IsBracket` does not know:
-/// it separates words without a pause.
+/// so it must not be folded into one.
 fn folds_to_a_bracket(c: char) -> bool {
     let folded = fullwidth_to_ascii(c).or_else(|| compat::compatibility_expansion(c).and_then(|e| e.parse().ok()));
     !is_bracket(c) && folded.is_some_and(is_bracket)
@@ -7551,7 +7549,8 @@ fn clause_spoken_flags(tokens: &[Token], entries: &[TranslateEntry]) -> (Vec<boo
     let mut seen = false;
     for i in 0..tokens.len() {
         before.push(seen);
-        seen = !boundary(i) && (seen || spoken(i));
+        let silent_word = matches!(tokens.get(i), Some(&Token::Punctuation(p)) if folds_to_a_bracket(p));
+        seen = !boundary(i) && (seen || spoken(i) || silent_word);
     }
     let mut after = vec![false; tokens.len()];
     let mut ahead = false;

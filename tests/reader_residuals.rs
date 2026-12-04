@@ -23,3 +23,13 @@ fn a_fullwidth_bracket_does_not_pause() {
         ("fi", "a\n\n\u{2014}\u{ff09}b", "'a:\n_:_:b'e:\n"),
     ]);
 }
+
+// To C such a bracket is still a word, so a dash after one at clause start pauses.
+#[test]
+fn a_dash_after_a_fullwidth_bracket_pauses() {
+    rows(&[
+        ("en", "\u{ff08}--I", "_:_:'aI\n"),
+        ("en", "\u{ff08} - I", "_:_:'aI\n"),
+        ("en", "-\u{ff08}--I", "_:_:'aI\n"),
+    ]);
+}
