@@ -9,7 +9,7 @@ mod reader_rows_default;
 use reader_rows::Row;
 use reader_rows_default::assert_reader_rows;
 
-/// Voice, input, `-x`, `--ipa`, PCM bytes, PCM hash and event hash.
+/// One input with the C output it must match.
 type Case = (&'static str, &'static str, &'static str, &'static str, usize, u64, u64);
 
 fn row(&(voice, input, x, ipa, bytes, pcm, events): &Case) -> Row<'static> {

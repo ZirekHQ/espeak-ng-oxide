@@ -502,7 +502,7 @@ impl EspeakNg {
         self.markup = on;
     }
 
-    /// `espeakPHONEMES`: clause-by-clause synthesis reads `[[ ]]` as phoneme input.  Off by
+    /// `espeakPHONEMES`: clause-by-clause synthesis reads `[[ ]]` as phoneme input. Off by
     /// default.
     pub fn set_phoneme_input(&mut self, on: bool) {
         self.phoneme_input = on;
@@ -1465,9 +1465,9 @@ impl EspeakNg {
             self.voice_spec.effective_lang(),
             Some(&self.data_dir),
         )?;
+        t.set_phoneme_input(self.phoneme_input);
         // Carry the runtime text options through to the audio path so `-g`,
         // `-k` and `--punct` affect synthesis, not just `-x`/`--ipa`.
-        t.set_phoneme_input(self.phoneme_input);
         t.options.word_gap = self.word_gap;
         t.options.capitals = self.capitals;
         t.options.punct = self.punct.clone();

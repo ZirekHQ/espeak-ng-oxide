@@ -62,7 +62,7 @@ impl MessageCounts {
     /// `TranslateClause`'s bookkeeping around one clause.  A clause of blanks is no sentence
     /// and hands its sentence start on to the next clause.
     fn clause(&mut self, source: &SourceClause, terminator: Terminator, codes: &[PhonemeCode], words: u32) -> ClauseCounters {
-        // `isspace2`
+        // C's `isspace2`, unlike `char::is_whitespace`, takes only bytes up to the space.
         let blank = source.text.bytes().all(|b| (1..=b' ').contains(&b));
         let opens = self.new_sentence && !blank;
         self.sentences += u32::from(opens);

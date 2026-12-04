@@ -424,9 +424,9 @@ impl<'a> Renderer<'a> {
         self.events.iter().filter(|e| e.marker.kind == kind).map(|e| e.sample).collect()
     }
 
-    /// `TranslateClause`'s pause: a clause of blank text only makes up the
-    /// previous pause, and the last clause of the text without words, or with
-    /// no end pause wanted, keeps just 10 ms.
+    /// `TranslateClause`'s pause: an `empty` clause only makes up the
+    /// previous pause, and the `last` clause, when `wordless` or with no end
+    /// pause wanted, keeps just 10 ms.
     fn clause_pause(&mut self, pause: i32, empty: bool, wordless: bool, last: bool) -> i32 {
         let pause = if empty {
             let made_up = (pause - self.max_clause_pause).max(0);

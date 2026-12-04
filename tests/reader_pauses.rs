@@ -16,7 +16,8 @@ fn cli(args: &[&str]) -> String {
     String::from_utf8(out.stdout).expect("utf-8")
 }
 
-/// PCM bytes of the WAV the command line writes for `-m` markup.
+/// Byte count of the PCM data, after the 44-byte header, in the WAV the command line writes for
+/// `-m` markup.
 fn markup_pcm_bytes(voice: &str, text: &str, nth: usize) -> u64 {
     let wav = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("reader_pauses_{nth}.wav"));
     cli(&["-v", voice, "-m", "-w", wav.to_str().expect("path"), "--", text]);

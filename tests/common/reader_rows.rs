@@ -1,4 +1,4 @@
-// Rows compared with C on the clause reader path.
+//! Rows compared with C on the clause reader path.
 
 use std::path::Path;
 

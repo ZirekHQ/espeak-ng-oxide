@@ -1,5 +1,3 @@
-// Needs `mod reader_rows` beside it in the test crate.
-
 use espeak_ng::Translator;
 
 use super::reader_rows::{assert_reader_rows_tuned, Row};

@@ -11,7 +11,7 @@ use reader_rows::Row;
 use reader_rows_default::assert_reader_rows;
 use reader_rows_text::assert_reader_rows_with;
 
-/// Voice, input, `--ipa` and `-x`.
+/// One input with the C output it must match.
 type Case = (&'static str, &'static str, &'static str, &'static str);
 
 fn check(cases: &[Case]) {

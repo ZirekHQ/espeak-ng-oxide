@@ -2194,7 +2194,8 @@ pub fn tokenize_opts(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
 }
 
 /// [`tokenize_opts`] for translation. A [`Token::DotEndsClause`] also follows each `-` that
-/// C's `TranslateClause` leaves as text: one with blanks on both sides but not a space on both.
+/// C's `TranslateClause` leaves as text: one with blanks on both sides, not a space on both, and
+/// no blank line after it.
 pub(crate) fn tokenize_marked(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
     tokenize_with(text, grammar, true)
 }
@@ -2818,8 +2819,8 @@ fn char_before_next(last: char, next: char) -> Option<char> {
     }
 }
 
-/// `TranslateClause` takes a dash between blanks as a pause only when both are spaces. A
-/// blank line after the dash ends C's clause, which the plain path leaves to that pause.
+/// Whether C leaves the dash between `before` and `rest` as text: `TranslateClause` pauses a dash
+/// between blanks only when both are spaces. A blank line after the dash does not count.
 fn is_text_dash(before: Option<char>, mut rest: impl Iterator<Item = char> + Clone) -> bool {
     let (Some(before), Some(after)) = (before, rest.clone().next()) else { return false };
     let blank_line = rest.by_ref().take_while(|c| c.is_whitespace()).try_fold(' ', char_before_next).is_none();
@@ -6915,13 +6916,14 @@ fn pause_pending(tokens: &[Token], ix: usize) -> bool {
     })
 }
 
-/// A bracket's pause goes to the word after its own, which a dash glued to it is part of.
+/// Whether the token at `at` follows a bracket directly. A dash there is part of the bracket's
+/// word, so the bracket's pause goes to a later word.
 fn glued_to_bracket(tokens: &[Token], at: usize) -> bool {
     at > 0 && matches!(tokens.get(at - 1), Some(Token::Punctuation(p)) if is_bracket(*p))
 }
 
 /// `TranslateClause` consumes a run of dashes in pairs, each one a pause, as is a dash alone
-/// between blanks.  The last dash of a longer odd run stays text, a word that takes the pause.
+/// between blanks. The last dash of a longer odd run stays text, a word that takes the pause.
 fn dash_leaves_a_pause(tokens: &[Token], at: usize) -> bool {
     let is_dash = |t: &Token| matches!(t, Token::Punctuation('-') | Token::Operator('-'));
     let before = tokens.iter().take(at).rev().take_while(|t| is_dash(t)).count();
@@ -8707,8 +8709,8 @@ fn letter_word_phonemes(
     WordResult { phonemes, dict_flags: r.flags1.0, found_in_list: true, prefix: None, skip_words: 0, late_suffix: Vec::new() }
 }
 
-/// C `Lookup` of a replacement-text entry returns the flags of the replacement's own
-/// translation, which are 0 for a replacement without a list entry.
+/// Whether the replacement text of an entry has no dictionary entry of its own, in which case
+/// C's `Lookup` returns flags 0.
 fn replacement_has_no_entry(
     entry: Option<&crate::dictionary::LookupResult>,
     dict: &Dictionary,
@@ -14316,8 +14318,9 @@ pub(crate) fn word_starts(codes: &[PhonemeCode], real: &[usize]) -> Vec<bool> {
     out
 }
 
-/// For each phoneme, the number of vowels of its word up to and including it: C's
-/// `CountVowelPosition`, which `isFirstVowel`/`isSecondVowel` test on any phoneme.
+/// For each phoneme after a word start, the number of vowels of its word up to and including it;
+/// word boundaries and word-end codes get 0. This is C's `CountVowelPosition`, which
+/// `isFirstVowel`/`isSecondVowel` test on any phoneme.
 pub(crate) fn vowel_positions(codes: &[PhonemeCode], phdata: &PhonemeData) -> Vec<u8> {
     let mut out = vec![0u8; codes.len()];
     let mut n = 0u8;
