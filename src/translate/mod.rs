@@ -2201,7 +2201,7 @@ pub(crate) fn tokenize_marked(text: &str, grammar: &NumberGrammar) -> Vec<Token>
 
 fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) -> Vec<Token> {
     let text = normalize_number_symbols_except(text, &grammar.listed_symbols);
-    let text = ellipsis_for_dot_runs(text.as_ref(), grammar.clause_text);
+    let text = ellipsis_for_dot_runs(text.as_ref());
     let text = dots_blanked_before_hyphens(text.as_ref());
     let text = text.as_ref();
     let mut tokens = Vec::new();
@@ -2211,8 +2211,7 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
 
     while let Some(c) = chars.next() {
         let previous = before.replace(c);
-        // A clause text has been through `ReadClause`, which already dropped these marks.
-        if !grammar.clause_text && clause_punctuation_class(c).is_some() {
+        if clause_punctuation_class(c).is_some() {
             while chars.next_if(|&n| clause_punctuation_class(n).is_some()).is_some() {}
         }
         // `\x01[±]<value><letter>` — keep it as a token so the change applies
@@ -2339,12 +2338,7 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
             // full stop is always followed by whitespace or end of text.  (An
             // English "3.14" never reaches here — its '.' is the decimal
             // separator, consumed by the number tokenizer above.)
-            // The reader ends a clause at a bracket, so one it left behind a dot was not
-            // next to it in the input.
-            let held = grammar.clause_text
-                && previous.is_some_and(char::is_alphabetic)
-                && chars.peek().is_some_and(|&n| is_bracket(n));
-            let glued = held || chars.peek().is_some_and(|&n| dot_stays_before(n)) || apostrophe_s_follows(chars.clone());
+            let glued = chars.peek().is_some_and(|&n| dot_stays_before(n)) || apostrophe_s_follows(chars.clone());
             if c == '.' && glued {
                 tokens.push(Token::Punctuation('.'));
                 continue;
@@ -2372,16 +2366,10 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
                 continue;
             }
             if c == '.' && chars.peek() == Some(&'.') {
-                // Dots a reader clause text still holds side by side are each read, unless
-                // the first marks an ordinal.
-                let held = grammar.clause_text
-                    && !(grammar.ordinals.dot_marks_ordinal && previous.is_some_and(|p| p.is_ascii_digit()));
-                if held || apart && chars.any_alnum() && dot_stays_in_clause(chars.clone().skip(1), grammar.lowercase_sentence) {
+                if apart && chars.any_alnum() && dot_stays_in_clause(chars.clone().skip(1), grammar.lowercase_sentence) {
                     tokens.push(Token::Punctuation('.'));
                 }
-                if !grammar.clause_text {
-                    tokens.push(Token::Space);
-                }
+                tokens.push(Token::Space);
                 continue;
             }
             if matches!(c, '?' | '!') {
@@ -7383,10 +7371,9 @@ where
     after.next().filter(|&c| ucd_lower::is_plain_lower(c)).map(|_| blanks.contains(&'\n'))
 }
 
-/// Three or more dots in a row read as one ellipsis (C `ReadClause`).  The reader has done
-/// this for a clause text, whose remaining dots were set apart by ignored characters.
-fn ellipsis_for_dot_runs(text: &str, clause_text: bool) -> std::borrow::Cow<'_, str> {
-    if clause_text || !text.contains("...") {
+/// Three or more dots in a row read as one ellipsis (C `ReadClause`).
+fn ellipsis_for_dot_runs(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains("...") {
         return std::borrow::Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());

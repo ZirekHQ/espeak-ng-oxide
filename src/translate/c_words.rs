@@ -120,7 +120,8 @@ impl super::Translator {
 /// for the word it lies inside when C translated that one word in several pieces.
 pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord]) {
     let switched: Vec<bool> = (0..codes.len()).map(|i| opens_switch(&codes[i..])).collect();
-    let in_order = starts_follow_cut(codes, cut);
+    let starts = codes.iter().filter(|c| c.source.is_some()).count();
+    let in_order = starts == cut.len() && cut.iter().any(|w| w.first == 0 || w.sourceix == 0);
     let mut nth = 0;
     let mut owner: Option<(super::SourceIx, super::SourceIx)> = None;
     for (code, switched) in codes.iter_mut().zip(switched) {
@@ -141,21 +142,6 @@ pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord])
         }
         owner = Some((original, *source));
     }
-}
-
-/// Whether the word starts pair one for one with the cut words, as they must when a word has
-/// no position to be found by.  A start paired with a word placed elsewhere, but sitting at the
-/// first character of a later word, shows that an earlier word was silent and the counts only
-/// happen to agree.
-fn starts_follow_cut(codes: &[super::PhonemeCode], cut: &[CutWord]) -> bool {
-    let starts = || codes.iter().filter_map(|c| c.source);
-    let opens_later_word = |(nth, source): (usize, super::SourceIx)| {
-        let opens = |w: &CutWord| w.first > 0 && w.first as u32 == source.ix;
-        cut.get(nth).is_some_and(|w| w.first > 0 && !opens(w)) && cut.iter().skip(nth + 1).any(opens)
-    };
-    starts().count() == cut.len()
-        && cut.iter().any(|w| w.first == 0 || w.sourceix == 0)
-        && !starts().enumerate().any(opens_later_word)
 }
 
 /// Whether the word that starts at the first of `codes` is read through another language's

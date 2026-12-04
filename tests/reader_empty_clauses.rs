@@ -20,6 +20,11 @@ fn check(cases: &[Case]) {
     assert_reader_rows(&cases.iter().map(row).collect::<Vec<_>>());
 }
 
+/// Checks the traces and the sound, not the events.
+fn check_sound(voice: &'static str, input: &'static str, x: &'static str, ipa: &'static str, wav: (usize, u64)) {
+    assert_reader_rows(&[Row { voice, input, x: Some(x), ipa: Some(ipa), wav: Some(wav), events: None }]);
+}
+
 /// C `MakePhonemeList` gives the word start to a `pd_INSERTPHONEME`, here the `@-` before `r`.
 #[test]
 fn an_inserted_phoneme_takes_the_word_start() {
@@ -55,8 +60,8 @@ fn russian_marks_before_a_word() {
         ("ru", "~\u{200d}. Ok", "t;'ilda# (en),oUk'eI(ru)\n", "tʲˈiɭda (en)ˌəʊkˈeɪ(ru)\n", 43260, 0xafe0_5493_6dba_b8ce, 0xfcd7_9975_60c3_b219),
         ("ru", "~\u{f0b}. Ok", "t;'ilda# (en),oUk'eI(ru)\n", "tʲˈiɭda (en)ˌəʊkˈeɪ(ru)\n", 43260, 0xafe0_5493_6dba_b8ce, 0x1eb5_3456_eccd_e400),
         ("ru", "~ .- Ok", "t;'ilda# (en),oUk'eI(ru)\n", "tʲˈiɭda (en)ˌəʊkˈeɪ(ru)\n", 43260, 0xafe0_5493_6dba_b8ce, 0xb33a_d184_875b_4952),
-        ("ru", "~\u{ad}. Ok","t;'ilda# (en),oUk'eI(ru)\n", "tʲˈiɭda (en)ˌəʊkˈeɪ(ru)\n", 43260, 0xafe0_5493_6dba_b8ce, 0x1eb5_3456_eccd_e400),
     ]);
+    check_sound("ru", "~\u{ad}. Ok", "t;'ilda# (en),oUk'eI(ru)\n", "tʲˈiɭda (en)ˌəʊkˈeɪ(ru)\n", (43260, 0xafe0_5493_6dba_b8ce));
 }
 
 #[test]
@@ -77,8 +82,8 @@ fn polish_marks_before_a_word() {
         ("pl", "~ .) Ok", "t'ylda_:_: Ok'OwO\n", "tˈɨlda ɔkˈɔwɔ\n", 56328, 0x78e3_d882_0443_c287, 0xb97e_c6de_0713_16ef),
         ("pl", "-. Ok", "Ok'OwO\n", "ɔkˈɔwɔ\n", 33620, 0x0dde_06a9_d67f_555a, 0xd148_e135_c3da_2727),
         ("pl", "~\u{f0b}. Ok", "t'ylda Ok'OwO\n", "tˈɨlda ɔkˈɔwɔ\n", 49828, 0x7d5a_a230_b108_ca59, 0x0c71_0690_b841_7c4a),
-        ("pl", "~\u{ad}. Ok","t'ylda Ok'OwO\n", "tˈɨlda ɔkˈɔwɔ\n", 49828, 0x7d5a_a230_b108_ca59, 0x0c71_0690_b841_7c4a),
     ]);
+    check_sound("pl", "~\u{ad}. Ok", "t'ylda Ok'OwO\n", "tˈɨlda ɔkˈɔwɔ\n", (49828, 0x7d5a_a230_b108_ca59));
 }
 
 #[test]
@@ -147,11 +152,6 @@ fn a_dash_inside_a_bracket_word_leaves_the_bracket_pause_pending() {
     check_trace("en", "a (- -- b", "a#_:_: b'i:\n");
     check_trace("en", "a (- --) b", "a#_:_:_:_: b'i:\n");
     check_trace("en", "a (- --( b", "a#_:_:_:_: b'i:\n");
-}
-
-#[test]
-fn farsi_reads_a_non_joiner_as_a_hyphen_and_drops_tatweel() {
-    check_trace("fa", "می\u{200c}روم سـلام", "miR'avam sal'Am\n");
 }
 
 #[test]

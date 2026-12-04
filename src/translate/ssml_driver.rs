@@ -104,8 +104,7 @@ pub(crate) const VOICE_CLAUSE_END: char = '\u{E003}';
 
 fn single_clause(mut tokens: Vec<Token>) -> Vec<Token> {
     let last = tokens.iter().rposition(|t| !matches!(t, Token::Space));
-    // `ReadClause` strips its terminator, so these marks left at the end are text.
-    let closing = last.filter(|&i| matches!(tokens[i], Token::ClauseBoundary(c) if !";!?,:".contains(c)));
+    let closing = last.filter(|&i| matches!(tokens[i], Token::ClauseBoundary(_)));
     let kept_dots: Vec<bool> = (0..tokens.len()).map(|i| super::follows_colon_digits(&tokens, i)).collect();
     for (i, t) in tokens.iter_mut().enumerate() {
         match *t {
@@ -574,16 +573,8 @@ impl ReaderLang for ClauseLang<'_> {
         self.0.options.number_grammar.lowercase_sentence
     }
 
-    /// C `chars_ignore_default`, and `chars_ignore_zwnj_hyphen` for Farsi.
-    fn ignore_or_replace(&self, c: u32) -> CharMap {
-        let farsi = self.translator_name() == translator_name("fa");
-        match c {
-            0xad => CharMap::Ignore,
-            0x640 if farsi => CharMap::Ignore,
-            0x200c if farsi => CharMap::Replace(u32::from('-')),
-            0x200c => CharMap::Ignore,
-            _ => CharMap::Keep,
-        }
+    fn ignore_or_replace(&self, _c: u32) -> CharMap {
+        CharMap::Keep
     }
 
     fn lookup_special(&self, word: &str) -> Option<String> {
