@@ -29,7 +29,7 @@ espeak-ng-rs --path=/path/to/espeak-ng-data --ipa -v de "schön"
 | `-s`, `-p`, `-P`, `-a` | Speed, pitch, pitch range, amplitude.
 | `--compile=<voice>` | Compile pronunciation rules and dictionary for `<voice>` from the data directory into `<dictionary>_dict`.
 | `--compile-debug=<voice>` | Like `--compile=<voice>`.
-| `--compile-phonemes[=<source>]` | Rebuild only the binary phoneme table (`phontab`); `phonindex` and `phondata` are not regenerated. **Warning:** this currently writes an unusable `phontab` and breaks the data directory — do not run it on a data directory in use.
+| `--compile-phonemes[=<source>]` | Rebuild only the binary phoneme table (`phontab`); `phonindex` and `phondata` are not regenerated. See the warning under <<_editing_pronunciation_rules,Editing pronunciation rules>>.
 | `--compile-intonations` | Unsupported (exits with an error).
 | `--` | End of options.
 |===
