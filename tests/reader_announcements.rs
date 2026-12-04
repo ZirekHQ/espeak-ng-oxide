@@ -34,6 +34,21 @@ fn a_name_from_english_is_read_when_the_language_has_none() {
 }
 
 #[test]
+fn a_mark_with_no_name_in_any_language_is_silent() {
+    all_punctuation(&[Row { voice: "da", input: "\u{ff09} ja", x: Some("j'?&\n"), ipa: Some("j\u{2c8}a\n"), ..Row::default() }]);
+}
+
+// C `EncodePhonemes`: no mnemonic starts with `(`, so one ends the word's phonemes.
+#[test]
+fn a_parenthesis_ends_its_phoneme_word() {
+    assert_reader_rows_tuned(
+        &[Row { voice: "en", input: "[[h@(l'oU w'3:ld]]", x: Some("h@ w'3:ld\n"), ..Row::default() }],
+        |t| t.set_phoneme_input(true),
+        |_| {},
+    );
+}
+
+#[test]
 fn an_announced_mark_is_not_read_again() {
     all_punctuation(&[
         Row { voice: "pl", input: "\"", x: Some("tsudz'yswuf\n"), ..Row::default() },

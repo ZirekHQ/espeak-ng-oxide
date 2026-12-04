@@ -6927,7 +6927,8 @@ impl TranslateEntry {
 /// Mirrors espeak's `EncodePhonemes` / `LookupPhonemeString`: the mnemonic
 /// string is scanned left-to-right, greedily matching the **longest** phoneme
 /// mnemonic (1–4 characters) present in the currently-selected phoneme table.
-/// Whitespace separates mnemonics; unrecognised characters are skipped.
+/// Whitespace separates words.  A `(` that starts no mnemonic ends its word's
+/// phonemes; other unrecognised characters are skipped.
 ///
 /// Stress marks such as `'` and `,` are ordinary phonemes in the table, so
 /// they are matched here and rendered as stress by the IPA stage.
@@ -6973,10 +6974,18 @@ pub(crate) fn parse_inline_phonemes(content: &str, phdata: &PhonemeData) -> Vec<
             }
         }
         if !matched {
-            i += 1; // skip an unrecognised character
+            i = after_unmatched(bytes, i);
         }
     }
     codes
+}
+
+fn after_unmatched(bytes: &[u8], at: usize) -> usize {
+    if bytes.get(at) != Some(&b'(') {
+        return at + 1;
+    }
+    let rest = bytes.get(at..).unwrap_or_default();
+    at + rest.iter().position(u8::is_ascii_whitespace).unwrap_or(rest.len())
 }
 
 /// Technical symbols that eSpeak NG speaks as their name by default (i.e.
