@@ -1228,6 +1228,8 @@ pub enum Token {
     /// Follows a `.` boundary that C ends the clause at although a lower-case word comes next
     /// (a newline between them); `suppress_abbreviation_periods` keeps that boundary and drops
     /// this marker.
+    /// In translation it also follows a `-` that C leaves as text, where it stays:
+    /// `dash_is_blank` then sees no space after the dash, so the dash does not pause.
     DotEndsClause,
     /// Precedes the two-digit hour with a leading zero of a time whose one-digit minute is
     /// two characters wide in C's buffer (`true`: the zero goes) or wider than the tokens show
@@ -6176,7 +6178,7 @@ fn word_to_phonemes_inner(
                 // spoken (`th 👍` stopped after two syllables of four words).
                 // Anything the tokenizer doesn't turn into a word or a number
                 // falls back to the whitespace pieces.
-                let tokens = tokenize_marked(replacement, &lang_opts.number_grammar);
+                let tokens = tokenize_opts(replacement, &lang_opts.number_grammar);
                 let mut parts: Vec<String> = Vec::new();
                 let mut usable = true;
                 for t in &tokens {
