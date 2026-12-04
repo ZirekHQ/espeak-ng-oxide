@@ -92,6 +92,19 @@ fn an_ignored_character_keeps_the_name_of_the_mark_after_it() {
 }
 
 #[test]
+fn dots_set_apart_by_an_ignored_character_are_not_one_run() {
+    let cases = [
+        ("ab.\u{ad}.cd", "'ab d'0t d'0t s,i:d'i:\n"),
+        ("ab.\u{200c}.cd", "'ab d'0t d'0t s,i:d'i:\n"),
+        ("ab.\u{ad})cd", "'ab d'0t_:_: s,i:d'i:\n"),
+        ("ab..cd", "'ab d'0t s,i:d'i:\n"),
+    ];
+    for (text, expected) in cases {
+        assert_eq!(cli(&["-v", "en", "-m", "-q", "-x", "--", text]), expected, "{text:?}");
+    }
+}
+
+#[test]
 fn a_silent_mark_gives_no_word_its_position() {
     let mut engine = EspeakNg::builder().voice("ka").data_dir(Path::new("espeak-ng-data")).build().expect("engine");
     engine.set_punctuation_list(Some(vec!['。', '、']));
