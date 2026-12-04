@@ -1801,6 +1801,8 @@ fn normalize_number_symbols_except<'a>(text: &'a str, keep: &[char]) -> std::bor
     for c in text.chars() {
         if keeps(c) {
             out.push(c);
+        } else if folds_to_a_bracket(c) {
+            out.push(' ');
         } else if let Some(s) = mapping(c) {
             out.push_str(s);
         } else if let Some(d) = native_digit_to_ascii(c) {
@@ -1827,6 +1829,13 @@ fn normalize_number_symbols_except<'a>(text: &'a str, keep: &[char]) -> std::bor
         }
     }
     std::borrow::Cow::Owned(out)
+}
+
+/// A fullwidth or presentation form of a bracket, which C `IsBracket` does not know:
+/// it separates words without a pause.
+fn folds_to_a_bracket(c: char) -> bool {
+    let folded = fullwidth_to_ascii(c).or_else(|| compat::compatibility_expansion(c).and_then(|e| e.parse().ok()));
+    !is_bracket(c) && folded.is_some_and(is_bracket)
 }
 
 /// The numeric value of a circled/parenthesised digit (`①`=1, `⑩`=10, `⑴`=1) or a
