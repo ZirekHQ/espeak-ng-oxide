@@ -502,8 +502,7 @@ impl EspeakNg {
         self.markup = on;
     }
 
-    /// `espeakPHONEMES`: clause-by-clause synthesis reads `[[ ]]` as phoneme input. Off by
-    /// default.
+    /// `espeakPHONEMES`: read `[[ ]]` as phoneme input rather than text. Off by default.
     pub fn set_phoneme_input(&mut self, on: bool) {
         self.phoneme_input = on;
     }

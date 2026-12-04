@@ -354,6 +354,7 @@ fn speak_mbrola(
     let table = MbrolaTable::parse(&bytes).map_err(ioerr)?;
 
     let mut translator = Translator::new(&mb.language, Some(data_dir)).map_err(ioerr)?;
+    translator.set_phoneme_input(true);
     if let Some(g) = cli.word_gap {
         translator.options.word_gap = g as i32;
     }
@@ -731,6 +732,7 @@ fn trace_clauses(cli: &Cli, text: &str) -> std::io::Result<Vec<String>> {
     let ioerr = |e: espeak_ng::Error| std::io::Error::other(format!("{e}"));
     let data_dir = resolved_data_dir(cli.path_override.as_deref());
     let mut translator = Translator::new(&cli.voice, Some(&data_dir)).map_err(ioerr)?;
+    translator.set_phoneme_input(true);
     apply_voice_apostrophe(cli, &mut translator);
     let mut phdata = PhonemeData::load(&data_dir).map_err(ioerr)?;
     espeak_ng::translate::select_phoneme_table(
@@ -831,6 +833,7 @@ fn pho_output(cli: &Cli, text: &str) -> std::io::Result<()> {
     };
 
     let mut translator = Translator::new(&lang, Some(&data_dir)).map_err(ioerr)?;
+    translator.set_phoneme_input(true);
     apply_voice_apostrophe(cli, &mut translator);
     if let Some(g) = cli.word_gap {
         translator.options.word_gap = g as i32;

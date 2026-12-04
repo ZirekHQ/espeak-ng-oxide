@@ -522,7 +522,8 @@ impl<'a> SsmlDocument<'a> {
         let dir = &self.base.data_dir;
         let tr = lang.and_then(|l| Translator::new(&l, Some(dir)).ok());
         match tr {
-            Some(tr) => {
+            Some(mut tr) => {
+                tr.set_phoneme_input(self.base.phoneme_input);
                 self.others.push((id.to_string(), tr));
                 self.others.len()
             }
@@ -604,6 +605,6 @@ impl Translator {
         let codes: Vec<PhonemeCode> =
             phonemes.iter().filter(|&&b| b != 0).map(|&b| PhonemeCode { code: b, ..Default::default() }).collect();
         let text = crate::phoneme_text::format_mnemonics(&codes, &loaded.phdata, None, None, &self.data_dir, &self.options.lang);
-        Some(format!("[[{}]]", text.trim()))
+        Some(format!("[{}{}]]", super::PHONEME_TEXT_MARK, text.trim()))
     }
 }

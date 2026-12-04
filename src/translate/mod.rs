@@ -583,6 +583,8 @@ pub struct NumberGrammar {
     /// The text is one clause the clause reader already cut: a dot left in it is text, not a
     /// clause end.
     pub clause_text: bool,
+    /// C's `option_phoneme_input`: `[[ ]]` in the text is phonemes.
+    pub phoneme_input: bool,
     /// C's `langopts.lowercase_sentence`: a dot before a lower-case word still ends the clause.
     pub lowercase_sentence: bool,
     /// Longest run of 5 to 32 digits read as a cardinal; longer runs up to 32
@@ -1048,6 +1050,7 @@ impl Default for NumberGrammar {
             elide_tens_vowel: false,
             thousands_variant: SlavicThousands::None,
             clause_text: false,
+            phoneme_input: false,
             lowercase_sentence: false,
             max_digits: 14,
             break_numbers: BREAK_THOUSANDS,
@@ -2191,6 +2194,10 @@ fn split_overlong_clauses(tokens: Vec<Token>) -> Vec<Token> {
     out
 }
 
+/// Follows `[` in phoneme text the library writes itself, read as phonemes whatever
+/// [`NumberGrammar::phoneme_input`] says.
+pub(crate) const PHONEME_TEXT_MARK: char = '\u{2}';
+
 pub fn tokenize_opts(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
     tokenize_with(text, grammar, false)
 }
@@ -2261,7 +2268,7 @@ impl Tokenizer<'_, '_> {
         let Some((c, blanks)) = self.embedded(c, previous) else { return };
         if c.is_whitespace() {
             self.blank(blanks);
-        } else if c == '[' && self.chars.peek() == Some(&'[') {
+        } else if c == '[' && self.opens_phonemes() {
             self.inline_phonemes();
         } else if c == self.grammar.decimal_separator && self.chars.peek().is_some_and(char::is_ascii_digit) {
             self.bare_fraction(c);
@@ -2336,9 +2343,15 @@ impl Tokenizer<'_, '_> {
         self.tokens.push(Token::Space);
     }
 
+    /// C `TranslateClause`: the second character of a phoneme input opener follows.
+    fn opens_phonemes(&mut self) -> bool {
+        let next = self.chars.peek().copied();
+        next == Some(PHONEME_TEXT_MARK) || next == Some('[') && self.grammar.phoneme_input
+    }
+
     /// Inline phonemes: `[[ mnemonics ]]`, read verbatim to the closing `]]`.
     fn inline_phonemes(&mut self) {
-        self.chars.next(); // consume second '['
+        self.chars.next();
         let mut content = String::new();
         while let Some(nc) = self.chars.next() {
             if nc == ']' && self.chars.next_if(|&n| n == ']').is_some() {
@@ -11722,9 +11735,8 @@ impl Translator {
         Ok(Translator { options, data_dir: dir, loaded: std::sync::Mutex::new(None), phoneme_input: false })
     }
 
-    /// Makes [`translate_message`](Self::translate_message),
-    /// [`translate_next_clause`](Self::translate_next_clause) and the SSML calls read `[[ ]]`
-    /// as phoneme input, as C's `espeakPHONEMES` does. Off for a new translator.
+    /// Makes translation read `[[ ]]` as phoneme input, as C's `espeakPHONEMES` does. Off for
+    /// a new translator, which reads the brackets as text.
     pub fn set_phoneme_input(&mut self, on: bool) {
         self.phoneme_input = on;
     }
@@ -12312,6 +12324,7 @@ impl Translator {
         let text = schwa_for_article_apostrophe(&text, lang);
         let number_grammar = NumberGrammar {
             clause_text: matches!(mode, TokenizeMode::Clause { .. }),
+            phoneme_input: self.phoneme_input,
             ..with_dict_ordinal_suffixes(&self.options.number_grammar, &text, dict)
         };
         let say_as_start = carry.as_deref().map_or(0, |c| c.say_as.mode);

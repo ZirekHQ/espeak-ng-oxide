@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation site at <https://zirekhq.github.io>, built from `docs/` (Antora component `espeak-ng-oxide`). The `Notify docs site` workflow rebuilds it on `docs/**` changes and on release; `espeak-ng-oxide` logo.
 - The `Zizmor` workflow audits the GitHub Actions workflows on every PR, forks included, and fails on findings.
 - The workflows pin `dtolnay/rust-toolchain` to `v1`; the previous commit had left the action's history and could be garbage-collected.
-- `set_phoneme_input` on `EspeakNg` and `Translator` makes the clause reader take `[[ ]]` as phoneme input (#104).
+- `set_phoneme_input` on `EspeakNg` and `Translator` makes translation take `[[ ]]` as phoneme input (#104).
 
 ### Fixed
 
@@ -38,7 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The packaged `espeak-ng.pc` reports the C version the ABI follows (1.53.0, `espeak_Info`) instead of the crate version, so `pkg-config --atleast-version=1.50 espeak-ng` passes; the release workflow checks it (#42).
 - The C API page notes that `audio_position` can differ from C by a few ms, as `capi/README.md` already does (#52).
 - `-m` and `translate_next_clause` (`espeak_TextToPhonemes`) end a clause at a dot before a lower-case word in the languages C does (`ka`, `mto`, `xex`) instead of reading on or naming the dot. Plain-text event positions in those languages follow the same clauses (#104).
-- The clause reader takes `[[ ]]` as phoneme input only when asked to, as C's `espeakPHONEMES` does: the command line asks, the C ABI follows the flag, and library callers use `set_phoneme_input` on `EspeakNg` or `Translator` (off by default). With it, `[[ma::]]` keeps its lengtheners, also in `translate_next_clause` (#104).
+- With phoneme input on, `[[ma::]]` keeps its lengtheners, also in `translate_next_clause` (#104).
 - A hanzi spelled out with SSML `say-as` on `cmn` and `yue` no longer has its pinyin or jyutping replacement text decoded as phoneme codes; a few, such as `雄` and `兒` on `cmn`, still differ from C. Phoneme programs that test for the first or second vowel count the phonemes as earlier programs left them, as C does (#104).
 - Phoneme conditions on the first or second vowel apply to consonants as C does (Malayalam word-final chillu `ൿ` ends in `k`), and a spelled text-mode letter adds its rules reading after its name (`xex` `dd`). Both also change plain-text output (#104).
 - `-m`, start-position speaking and `translate_message` keep only 10 ms after a text that ends in a clause of nothing but `_`, and count a sentence for a clause holding only a non-ASCII space such as U+2009, as C does (#104).
@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** `[[ ]]` is text unless phoneme input is switched on, as in C without `espeakPHONEMES`. Rust callers that pass phoneme input, including to `Translator::text_to_ipa` and `translate_to_codes`, now call `set_phoneme_input(true)`; the free functions `tokenize` and `tokenize_opts` read the brackets as text unless `NumberGrammar::phoneme_input` is set. The C ABI follows the `espeakPHONEMES` flag of the last synthesis call, in `espeak_TextToPhonemes` and the phoneme trace too. The command line still switches it on (#104).
 - `--max-runtime` holds back a verify build and the index wait (`VERIFY_MARGIN_SECS`, `INDEX_TIMEOUT`) before it starts a publish. A release chunk reports `remaining`, and `release.yaml` skips the chunks after the one that finished; `tests/publish/budget.sh` runs in CI against stub `cargo` and `curl`.
 - The `homepage` of the root crate and the hand-maintained data crates (`-dict-ru`, `-dicts`, `-phonemes`) points to the documentation site.
 - macOS tests run in the nightly `macOS nightly` workflow instead of on every push and pull request, because hosted macOS runners often never pick up the job (#92).
