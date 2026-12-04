@@ -104,6 +104,28 @@ fn an_announced_bracket_name_keeps_its_word_length() {
     assert_eq!(words, [(1, 2), (2, 1)]);
 }
 
+// A marker that absorbed a comma still has no phonemes, so it takes no position or length from
+// the words that speak.
+#[test]
+fn a_comma_left_beside_a_name_takes_no_word_event() {
+    type Case = (char, &'static str, &'static [(u32, u32)]);
+    let cases: [Case; 2] = [
+        ('(', "(,x", &[(1, 3), (3, 1)]),
+        (')', "a),b", &[(1, 1), (2, 3), (4, 1)]),
+    ];
+    for (punct, text, want) in cases {
+        let Some(mut e) = engine("en") else { return };
+        e.set_punctuation_list(Some(vec![punct]));
+        let (_, _, events) = e.synth_with_events(text).expect("synth");
+        let words: Vec<(u32, u32)> = events
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::Word(_)))
+            .map(|e| (e.text_position, e.length))
+            .collect();
+        assert_eq!(words, want, "{text}");
+    }
+}
+
 // `DecodePhonemes` joins the parts of a two-word name with `||`, so `TranslateClause` cuts one
 // word and the second part is one character on.
 #[test]

@@ -47,7 +47,7 @@ pub(crate) struct CutWord {
     /// The word ends in a tone number the reader kept with its syllable (`有3`): the word is
     /// translated as several, and each reports the whole cut word.
     pub tone: bool,
-    /// The word is only the reader's announced-bracket marker, which has no phonemes.
+    /// The word has no phonemes, so no phoneme code takes its position.
     pub silent: bool,
 }
 
@@ -683,10 +683,9 @@ impl Cut<'_> {
 
     fn push_word(&mut self, s: &mut Scan) {
         self.embedded_count = 0;
-        let marker = u32::from(super::readclause::ANNOUNCED_BRACKET);
         let text = s.sbuf.get(s.cur.start..).unwrap_or_default();
         self.words.push(CutWord {
-            silent: text.contains(&marker) && text.iter().all(|&c| c == marker || c == 0x20),
+            silent: is_silent(text),
             sourceix: s.cur.sourceix,
             length: s.cur.length,
             first: s.cur.first.unwrap_or(0),
@@ -786,6 +785,14 @@ fn is_char(c: u32, ch: char) -> bool {
 
 fn within_word(o: &CutOptions, x: u32) -> bool {
     x == u32::from('\'') || x == 0x2019 || char::from_u32(x).is_some_and(|x| o.word_punct.contains(&x))
+}
+
+/// Whether the word is an announced-bracket marker with at most clause punctuation, which C
+/// translates to no phonemes.
+fn is_silent(word: &[u32]) -> bool {
+    let marker = u32::from(super::readclause::ANNOUNCED_BRACKET);
+    let clause_punct = |c: u32| char::from_u32(c).is_some_and(|c| ".,;:!?".contains(c));
+    word.contains(&marker) && word.iter().all(|&c| c == marker || c == 0 || c == 0x20 || clause_punct(c))
 }
 
 fn is_regional_indicator(x: u32) -> bool {
