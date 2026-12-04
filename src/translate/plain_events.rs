@@ -21,7 +21,8 @@ impl Translator {
         for piece in split_after_sentences(text, TRANSLATE_PIECE_BYTES) {
             let (source, charix) = plain_source(piece, base);
             base += piece.chars().count();
-            codes.extend(self.translate_codes_in_mode(&source, true, None, TokenizeMode::Plain, None, Some(&charix))?);
+            let positions = Some(super::Positions::Charix(&charix));
+            codes.extend(self.translate_codes_in_mode(&source, true, None, TokenizeMode::Plain, None, positions)?);
         }
         Ok(plain_clauses(&codes, text, &self.plain_reads(text)))
     }

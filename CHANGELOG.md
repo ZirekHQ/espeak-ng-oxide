@@ -48,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-m`, start-position speaking and `translate_message` report word and sentence events as C does for a word that opens with an inserted phoneme (`ru` `рот`, `=`) and for the later parts of some multi-word entries after leading marks, such as `pl` `- . =` (#104).
 - A two-word announced name is one word of phoneme text, as C writes it, so its second part is reported one character on (#104).
 - An announced punctuation name keeps its word length after an announced bracket (`>b`), and one with no source position keeps the position of the clause before in phoneme events, as C does (#104).
+- `-m`, start-position speaking and `translate_message` take word event positions and lengths from the words C cuts from the clause (`CalcWordLength`), including words whose letters a voice replaces (`hr`) and spelled words (#104).
+- U+0085 counts as a space, as in C. A few plain-text inputs holding it report some word positions further from C until plain text moves to the same clause path (#104).
 
 ### Changed
 

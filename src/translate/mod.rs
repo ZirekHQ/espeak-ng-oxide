@@ -12209,7 +12209,7 @@ impl Translator {
         text: &str,
         no_tonic: bool,
         carry: &mut ClauseCarry,
-        charix: &[i32],
+        cut: &[c_words::CutWord],
     ) -> Result<Vec<PhonemeCode>> {
         self.translate_codes_in_mode(
             text,
@@ -12217,7 +12217,7 @@ impl Translator {
             None,
             TokenizeMode::Clause { no_tonic },
             Some(carry),
-            Some(charix),
+            Some(Positions::Cut(cut)),
         )
     }
 
@@ -12228,7 +12228,7 @@ impl Translator {
         track: Option<&mut Vec<TokenCodes>>,
         mode: TokenizeMode,
         carry: Option<&mut ClauseCarry>,
-        charix: Option<&[i32]>,
+        positions: Option<Positions<'_>>,
     ) -> Result<Vec<PhonemeCode>> {
         // An unknown voice is a *voice* error, not an unimplemented feature:
         // `-v alex` used to report "not yet implemented: … dict not found",
@@ -12237,10 +12237,10 @@ impl Translator {
         let loaded = self.loaded_data()?;
         let cap_codes = self.capital_codes(&loaded);
         let clause = self.prepare_clause(&loaded, text, mode, carry);
-        let tracking = track.is_some() || charix.is_some();
+        let tracking = track.is_some() || positions.is_some();
         let mut built = CodeBuilder::new(self, &loaded, &clause, cap_codes, allow_switch, tracking).build();
         let marks = if tracking {
-            self.collect_sources(&loaded, &clause, &mut built, mode, charix, text)
+            self.collect_sources(&loaded, &clause, &mut built, mode, positions, text)
         } else {
             SourceMarks::default()
         };
@@ -12509,7 +12509,7 @@ impl Translator {
         clause: &PreparedClause,
         built: &mut BuiltCodes,
         mode: TokenizeMode,
-        charix: Option<&[i32]>,
+        positions: Option<Positions<'_>>,
         source_text: &str,
     ) -> SourceMarks {
         let tokens = &clause.tokens;
@@ -12525,24 +12525,28 @@ impl Translator {
         let first = first_owned_codes(codes, owners, tokens.len());
         let sounding = first_sounding(codes, owners, tokens.len());
         let plain = matches!(mode, TokenizeMode::Plain);
-        let (sources, digit_runs) = match charix {
-            Some(cx) => {
-                let (sources, runs) = token_sources(source_text, tokens, &self.options.number_grammar, cx, plain);
-                (Some(sources), runs)
-            }
-            None => (None, Vec::new()),
-        };
+        let sources = positions.map(|p| token_sources(source_text, tokens, &self.options.number_grammar, p));
         let mut marks = SourceMarks::default();
         if let (true, Some(sources)) = (plain, sources.as_ref()) {
-            marks.clause_ends = clause_end_marks(codes, owners, &boundaries_before, sources);
+            let ends: Vec<Option<SourceIx>> = sources.iter().map(|s| s.source).collect();
+            marks.clause_ends = clause_end_marks(codes, owners, &boundaries_before, &ends);
         }
         for (ix, token) in tokens.iter().enumerate() {
-            let src = sources.as_ref().and_then(|s| s[ix]);
+            let found = sources.as_ref().and_then(|s| s.get(ix));
             let pre_pause = pre_pauses.get(&ix).copied().unwrap_or(0);
-            let runs = digit_runs.get(ix).map_or(&[][..], Vec::as_slice);
+            let runs = found.map_or(&[][..], |s| s.runs.as_slice());
             let spans = number_group_spans(token, runs, &loaded.dict, &clause.number_grammar);
-            if let Some(src) = src {
-                mark_word_starts(codes, owners, ix, src, pre_pause, &spans, plain);
+            if let Some((found, src)) = found.and_then(|f| Some((f, f.source?))) {
+                let group = |offset: u32| match positions {
+                    Some(Positions::Cut(cut)) => group_source(source_text, cut, found.at, offset),
+                    _ => Some(SourceIx {
+                        ix: src.ix + offset,
+                        ..src
+                    }),
+                };
+                let groups: Vec<(usize, Option<SourceIx>)> =
+                    spans.iter().map(|s| (s.words, group(s.offset))).collect();
+                mark_word_starts(codes, owners, ix, src, pre_pause, &groups, plain);
                 if let (true, Some(f)) = (plain, sounding[ix]) {
                     marks.note_word_start(codes, boundaries_before[f], f, src, pre_pause);
                 }
@@ -13586,16 +13590,17 @@ fn locate_surface_with(text: &str, surface: &str, from: usize, skip_blanks: bool
 /// the parts of a number) starts at `source_ix + 1`.  The `pre_pause` pauses before the word's
 /// own phonemes and markers take no source; a pause its own pronunciation starts with does.
 ///
-/// A number C translates group by group (`spans`) restarts at each group: its first word starts
-/// at the group's own position.  With `groups_only` the first word of the token is left to the
-/// caller and only the groups after it are marked.
+/// A number C translates group by group restarts at each group: its first word starts at the
+/// group's own position.  `groups` gives each group's word count and position.  With
+/// `groups_only` the first word of the token is left to the caller and only the groups after it
+/// are marked.
 fn mark_word_starts(
     codes: &mut [PhonemeCode],
     owners: &[usize],
     token: usize,
     src: SourceIx,
     pre_pause: usize,
-    spans: &[GroupSpan],
+    groups: &[(usize, Option<SourceIx>)],
     groups_only: bool,
 ) {
     let sounds = codes.iter().zip(owners).any(|(c, &o)| {
@@ -13604,15 +13609,16 @@ fn mark_word_starts(
     let first_code = codes.iter().zip(owners).find(|(c, &o)| o == token && c.marker.is_none()).map(|(c, _)| c);
     let leading_pause_word = first_code
         .is_some_and(|c| !c.is_boundary && is_pre_pause_code(c.code) && pre_pause == 0 && sounds);
-    let restarts: Vec<(usize, u32)> = spans
+    let restarts: Vec<(usize, SourceIx)> = groups
         .iter()
-        .scan(0, |words, span| {
+        .scan(0, |words, &(count, source)| {
             let at = *words;
-            *words += span.words;
-            Some((if at > 0 && leading_pause_word { at + 1 } else { at }, span.offset))
+            *words += count;
+            Some(source.map(|source| (if at > 0 && leading_pause_word { at + 1 } else { at }, source)))
         })
+        .flatten()
         .collect();
-    let (mut base, mut part, mut word) = (src.ix, 0u16, 0usize);
+    let (mut base, mut part, mut word) = (src, 0u16, 0usize);
     let mut open = true;
     let mut pre = pre_pause;
     for (code, _) in codes.iter_mut().zip(owners).filter(|(_, &o)| o == token) {
@@ -13623,11 +13629,11 @@ fn mark_word_starts(
         } else if is_pre_pause_code(code.code) && (pre > 0 || !sounds) {
             pre = pre.saturating_sub(1);
         } else if open {
-            if let Some(&(_, offset)) = restarts.iter().find(|&&(at, _)| at == word) {
-                (base, part) = (src.ix + offset, 0);
+            if let Some(&(_, source)) = restarts.iter().find(|&&(at, _)| at == word) {
+                (base, part) = (source, 0);
             }
             if !groups_only || (word > 0 && part == 0) {
-                code.source = Some(SourceIx { ix: base + u32::from(part), ..src });
+                code.source = Some(SourceIx { ix: base.ix + u32::from(part), ..base });
             }
             open = false;
             part = 1;
@@ -13673,16 +13679,12 @@ fn is_pre_pause_code(code: u8) -> bool {
     matches!(code, crate::phoneme::PHON_PAUSE | crate::phoneme::PHON_PAUSE_NOLINK)
 }
 
-/// The reader's `charix` (the value of a character sits at the byte after it, `-1` on its
-/// continuation bytes) moved onto the bytes of the characters it describes.
-fn align_charix(text: &str, charix: &[i32]) -> Vec<i32> {
-    let mut out = Vec::with_capacity(text.len());
-    for (i, c) in text.char_indices() {
-        let n = c.len_utf8();
-        out.push(charix.get(i + n).copied().filter(|&v| v > 0).unwrap_or(0));
-        out.extend(std::iter::repeat_n(-1, n - 1));
-    }
-    out
+/// Where word positions come from: plain text's whole-message `charix`, or the words C cut
+/// from one clause.
+#[derive(Clone, Copy)]
+enum Positions<'a> {
+    Charix(&'a [i32]),
+    Cut(&'a [c_words::CutWord]),
 }
 
 /// The source index of each token that starts a word, found by walking the clause text
@@ -13692,30 +13694,39 @@ fn token_sources(
     text: &str,
     tokens: &[Token],
     grammar: &NumberGrammar,
-    charix: &[i32],
-    plain: bool,
-) -> (Vec<Option<SourceIx>>, Vec<Vec<u32>>) {
-    let aligned = if plain { charix.to_vec() } else { align_charix(text, charix) };
+    positions: Positions<'_>,
+) -> Vec<TokenSource> {
     let mut walk = SourceWalk {
         text,
         grammar,
-        charix: aligned.as_slice(),
-        plain,
-        mask: if plain { i32::MAX } else { SOURCE_IX_MASK },
+        positions,
         cursor: 0,
         command: None,
     };
-    tokens.iter().map(|token| walk.source_of(token)).unzip()
+    tokens.iter().map(|token| walk.source_of(token)).collect()
 }
 
-type TokenSource = (Option<SourceIx>, Vec<u32>);
+/// A token's word position, where each of its digit runs starts, and the byte both count from.
+#[derive(Default)]
+struct TokenSource {
+    source: Option<SourceIx>,
+    runs: Vec<u32>,
+    at: usize,
+}
+
+/// The position of the word C cut at `offset` characters past byte `at`, `None` when C cut no
+/// word there.
+fn group_source(text: &str, cut: &[c_words::CutWord], at: usize, offset: u32) -> Option<SourceIx> {
+    let (skipped, _) = text.get(at..)?.char_indices().nth(offset as usize)?;
+    cut.iter()
+        .find(|w| w.start == at + skipped && w.end > w.start)
+        .map(c_words::CutWord::source)
+}
 
 struct SourceWalk<'a> {
     text: &'a str,
     grammar: &'a NumberGrammar,
-    charix: &'a [i32],
-    plain: bool,
-    mask: i32,
+    positions: Positions<'a>,
     cursor: usize,
     /// Where an embedded command that waits for its word begins: plain text reads the command
     /// as part of that word.
@@ -13724,29 +13735,68 @@ struct SourceWalk<'a> {
 
 impl SourceWalk<'_> {
     fn source_of(&mut self, token: &Token) -> TokenSource {
-        if let (true, Token::ClauseBoundary(c)) = (self.plain, token) {
-            return (clause_end_source(self.text, *c, self.charix, &mut self.cursor), Vec::new());
+        if let (Positions::Charix(charix), Token::ClauseBoundary(c)) = (self.positions, token) {
+            let source = clause_end_source(self.text, *c, charix, &mut self.cursor);
+            return TokenSource { source, ..TokenSource::default() };
         }
         if let Token::Embedded(_) = token {
             self.note_command();
-            return (None, Vec::new());
+            return TokenSource::default();
         }
         if matches!(
             token,
             Token::Space | Token::WordJoin | Token::DotEndsClause | Token::ClauseBoundary(_)
         ) {
-            return (None, Vec::new());
+            return TokenSource::default();
         }
         let surface = token_surface(token, self.grammar);
         if surface.is_empty() {
-            return (None, Vec::new());
+            return TokenSource::default();
         }
         let found = self.advance(token, &surface);
-        self.word_source(token, found)
+        match self.positions {
+            Positions::Charix(charix) => self.charix_source(token, found, charix),
+            Positions::Cut(cut) => self.cut_source(token, found, cut),
+        }
+    }
+
+    /// The word C cut that holds the token's first byte.
+    fn cut_source(
+        &self,
+        token: &Token,
+        found: Option<(usize, usize)>,
+        cut: &[c_words::CutWord],
+    ) -> TokenSource {
+        let start = found.map_or(self.cursor, |(start, _)| start);
+        let Some(word) = cut.iter().find(|w| w.end > start) else {
+            return TokenSource::default();
+        };
+        let at = start.max(word.start);
+        TokenSource {
+            source: Some(word.source()),
+            runs: self.digit_runs(token, at),
+            at,
+        }
+    }
+
+    fn digit_runs(&self, token: &Token, from: usize) -> Vec<u32> {
+        match (token, self.text.get(from..)) {
+            (
+                Token::Number(NumberToken::Cardinal(digits) | NumberToken::Grouped(digits)),
+                Some(rest),
+            ) => {
+                let written: Vec<char> = rest.chars().take(2 * digits.len()).collect();
+                digit_run_offsets(&written, digits.len())
+            }
+            _ => Vec::new(),
+        }
     }
 
     fn note_command(&mut self) {
-        let (text, cursor, charix) = (self.text, self.cursor, self.charix);
+        let Positions::Charix(charix) = self.positions else {
+            return;
+        };
+        let (text, cursor) = (self.text, self.cursor);
         let read = |at: &usize| charix.get(*at).is_some_and(|&c| c > 0);
         self.command = self.command.or_else(|| text.get(cursor..)?.find('\u{1}').map(|i| cursor + i).filter(read));
     }
@@ -13763,7 +13813,9 @@ impl SourceWalk<'_> {
         if let Some((_, end)) = found {
             self.cursor = end;
             // The tokenizer reads a run of clause marks as its first one.
-            if let (true, Token::Punctuation(c) | Token::Operator(c)) = (self.plain, token) {
+            if let (Positions::Charix(_), Token::Punctuation(c) | Token::Operator(c)) =
+                (self.positions, token)
+            {
                 if is_clause_punctuation(*c) {
                     self.cursor += text[end..].chars().take_while(|&n| is_clause_punctuation(n)).map(char::len_utf8).sum::<usize>();
                 }
@@ -13772,30 +13824,29 @@ impl SourceWalk<'_> {
         found
     }
 
-    fn word_source(&mut self, token: &Token, found: Option<(usize, usize)>) -> TokenSource {
-        let (text, charix) = (self.text, self.charix);
+    fn charix_source(&mut self, token: &Token, found: Option<(usize, usize)>, charix: &[i32]) -> TokenSource {
+        let text = self.text;
         let waiting = self.command.take().filter(|&at| found.is_some_and(|(start, _)| at < start));
         let start = waiting.or(found.map(|(start, _)| start)).unwrap_or(self.cursor);
-        let Some(source) = word_source_masked(charix, start, self.mask) else { return (None, Vec::new()) };
-        let from = (start..charix.len()).find(|&j| charix[j] > 0).unwrap_or(start);
+        // Plain text keeps the whole-message index until its clauses are split.
+        let Some(source) = word_source_masked(charix, start, i32::MAX) else { return TokenSource::default() };
+        let from = (start..charix.len()).find(|&j| charix.get(j).is_some_and(|&c| c > 0)).unwrap_or(start);
         let own = self.own_length(found, waiting.is_none(), from);
-        let groups = match token {
-            Token::Number(NumberToken::Cardinal(digits) | NumberToken::Grouped(digits)) if waiting.is_none() => {
-                let written: Vec<char> = text[from..].chars().take(2 * digits.len()).collect();
-                digit_run_offsets(&written, digits.len())
-            }
-            _ => Vec::new(),
-        };
+        let runs = if waiting.is_none() { self.digit_runs(token, from) } else { Vec::new() };
         let source = SourceIx { len: source.len.min(own.min(31) as u8), ..source };
         let source = match (token, found) {
             (Token::Punctuation(c) | Token::Operator(c), Some((start, _)))
-                if self.plain && waiting.is_none() && *c != '.' && is_clause_punctuation(*c) =>
+                if waiting.is_none() && *c != '.' && is_clause_punctuation(*c) =>
             {
                 stray_mark_source(&text[start..], source)
             }
             _ => source,
         };
-        (Some(source), groups)
+        TokenSource {
+            source: Some(source),
+            runs,
+            at: from,
+        }
     }
 
     fn own_length(&self, found: Option<(usize, usize)>, not_waiting: bool, from: usize) -> usize {
@@ -16384,8 +16435,9 @@ mod tests {
         let t = Translator::new_default("en").unwrap();
         let text = "hello world";
         let charix = [0, 1, 2, 3, 4, 5, 0, 7, 8, 9, 10, 11];
+        let cut = t.cut_clause_words(text, &charix, 0, 0);
         let codes = t
-            .translate_clause(text, false, &mut ssml_driver::ClauseCarry::default(), &charix)
+            .translate_clause(text, false, &mut ssml_driver::ClauseCarry::default(), &cut)
             .unwrap();
         let sources: Vec<SourceIx> = codes.iter().filter_map(|c| c.source).collect();
         assert_eq!(
@@ -16398,10 +16450,21 @@ mod tests {
     fn clause_word_source_survives_multibyte_text() {
         let t = Translator::new_default("en").unwrap();
         let charix = [0, 1, 2, 3, -1, 4, 0, -1, 6, 7, 8, 9];
+        let cut = t.cut_clause_words("café über", &charix, 0, 0);
         let codes = t
-            .translate_clause("café über", false, &mut ssml_driver::ClauseCarry::default(), &charix)
+            .translate_clause("café über", false, &mut ssml_driver::ClauseCarry::default(), &cut)
             .unwrap();
         let sources: Vec<SourceIx> = codes.iter().filter_map(|c| c.source).collect();
         assert_eq!(sources, [SourceIx { ix: 1, len: 4 }, SourceIx { ix: 6, len: 4 }]);
+    }
+
+    /// C `SubstituteChar` makes `lj` of `љ`: one source character, so a word of length one.
+    #[test]
+    fn a_letter_replaced_by_two_counts_once_in_its_cut_word() {
+        let t = Translator::new_default("hr").unwrap();
+        let charix = [0, -1, 1, -1, -1, 2, -1, -1, 3, -1, -1, 4, -1, -1, 5, -1, -1, 6, -1, -1, 7, 0];
+        let cut = t.cut_clause_words("љनमस्ते ", &charix, 0, 0);
+        let sources: Vec<(i32, usize)> = cut.iter().map(|w| (w.sourceix, w.length)).collect();
+        assert_eq!(sources, [(1, 1), (2, 6)]);
     }
 }
