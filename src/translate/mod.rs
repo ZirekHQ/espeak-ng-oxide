@@ -43,6 +43,7 @@ mod mandarin_sandhi;
 pub(crate) mod letters;
 mod ordinal;
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 
 /// Resolve a `--path` / `ESPEAK_DATA_PATH` value as C's `check_data_path`
@@ -12235,7 +12236,7 @@ impl Translator {
         // which says nothing about the real problem (upstream #2469, where C
         // prints "Unknown phoneme table: ''" and then crashes).
         let loaded = self.loaded_data()?;
-        let cap_codes = self.capital_codes(&loaded);
+        let cap_codes = self.capital_codes(&loaded, mode);
         let clause = self.prepare_clause(&loaded, text, mode, carry);
         let tracking = track.is_some() || positions.is_some();
         let mut built = CodeBuilder::new(self, &loaded, &clause, cap_codes, allow_switch, tracking).build();
@@ -12251,12 +12252,24 @@ impl Translator {
 
     /// The codes put before a capitalised word: a short pause and `phonCAPITAL` for `-k 1`,
     /// the `_cap` word for `-k 2`; empty for every other setting.  `announce_capital` places them.
-    fn capital_codes(&self, loaded: &LoadedData) -> Vec<u8> {
+    fn capital_codes(&self, loaded: &LoadedData, mode: TokenizeMode) -> Vec<u8> {
         match self.options.capitals {
             1 => vec![crate::phoneme::PHON_PAUSE_SHORT, crate::phoneme::PHON_CAPITAL],
-            2 => word_to_phonemes("_cap", &loaded.dict, &loaded.phdata, &loaded.stress_opts, &self.options).phonemes,
+            // A clause from `ReadClause` already names the capital.
+            2 if matches!(mode, TokenizeMode::Plain) => {
+                word_to_phonemes("_cap", &loaded.dict, &loaded.phdata, &loaded.stress_opts, &self.options).phonemes
+            }
             _ => Vec::new(),
         }
+    }
+
+    /// The options that decide which marks the translator names. `ReadClause` has already spoken
+    /// them in a clause it cut, and C `TranslateClause` knows nothing of `--punct`.
+    fn translation_options(&self, mode: TokenizeMode) -> Cow<'_, LangOptions> {
+        if matches!(mode, TokenizeMode::Plain) || self.options.punct.is_none() {
+            return Cow::Borrowed(&self.options);
+        }
+        Cow::Owned(LangOptions { punct: None, ..self.options.clone() })
     }
 
     fn prepare_clause(
@@ -12291,7 +12304,7 @@ impl Translator {
             dict,
             phdata,
             &loaded.stress_opts,
-            &self.options,
+            &self.translation_options(mode),
             &english_word,
             &alts,
             &spelled,
@@ -12340,7 +12353,7 @@ impl Translator {
         split_unrecognised_ordinals(&mut tokens, dict, &number_grammar);
         merge_digit_follow(&mut tokens, dict);
         expand_dotted_phrases(&mut tokens, dict, lang, start_emphasis);
-        tokens = announce_clause_punctuation(tokens, &self.options);
+        tokens = announce_clause_punctuation(tokens, &self.translation_options(mode));
         suppress_abbreviation_periods(&mut tokens);
         join_dot_hyphen(&mut tokens);
         join_spaced_letter_dots(
@@ -12893,8 +12906,32 @@ impl<'a> CodeBuilder<'a> {
         self.from_dict.resize(self.codes.len(), entry.found_in_list);
     }
 
+    /// C `SwitchLanguage`: phoneme input that opens with `_^_<lang>` is read from that
+    /// language's table. Returns whether the token is done.
+    fn switch_phoneme_input(&mut self, token_ix: usize) -> bool {
+        let Some(Token::InlinePhonemes(content)) = self.clause.tokens.get(token_ix) else { return false };
+        let Some((target, rest)) = content.trim().strip_prefix("_^_").and_then(|c| c.split_once(' ')) else {
+            return false;
+        };
+        let body = rest.rsplit_once(" _^_").map_or(rest, |(body, _)| body);
+        let target = target.to_ascii_lowercase();
+        self.prepare_switch_target(token_ix, &target);
+        let Some(loaded) = self.switch_cache.get(&target).and_then(|tr| tr.loaded_data().ok()) else {
+            return false;
+        };
+        let codes = parse_inline_phonemes(body, &loaded.phdata).into_iter().map(|b| match b {
+            crate::phoneme::PHON_END_WORD => end_word_code(),
+            _ => plain_code(b),
+        });
+        self.push_switched(token_ix, &target, codes.collect());
+        true
+    }
+
     /// Returns whether the word was spoken in the target language, so the token is done.
     fn switch_word(&mut self, token_ix: usize) -> bool {
+        if self.switch_phoneme_input(token_ix) {
+            return true;
+        }
         let entry = &self.clause.entries[token_ix];
         let target = switch_target(&entry.phonemes);
         let word = entry.word_lower.as_deref().unwrap_or("");
@@ -13190,7 +13227,9 @@ impl<'a> CodeBuilder<'a> {
         }
         let pauses = if pause_open {
             0
-        } else if c == readclause::ANNOUNCED_BRACKET || punct_covers(&self.tr.options, c) {
+        } else if c == readclause::ANNOUNCED_BRACKET
+            || (!self.clause.number_grammar.clause_text && punct_covers(&self.tr.options, c))
+        {
             announced / 2
         } else {
             plain / 2

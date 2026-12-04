@@ -589,20 +589,37 @@ impl ReaderLang for ClauseLang<'_> {
     /// C `LookupCharName`: with `only`, the character's own list entry and nothing else.
     fn lookup_char_name(&self, c: u32, only: bool) -> String {
         let Some(c) = char::from_u32(c) else { return String::new() };
-        let named = match only {
-            true => self.lookup_special(&c.to_string()),
-            false => self.0.char_name_phonemes(c).and_then(|ph| self.0.phoneme_mode_text(&ph)),
-        };
-        named.unwrap_or_default()
+        if only {
+            return self.lookup_special(&c.to_string()).unwrap_or_default();
+        }
+        let own = self.0.char_name_phonemes(c).filter(|ph| ph.first() != Some(&crate::phoneme::PHON_SWITCH));
+        own.and_then(|ph| self.0.phoneme_mode_text(&ph))
+            .or_else(|| self.0.english_char_name(c))
+            .unwrap_or_else(|| format!("[{}(X1)(X1)(X1)]]", super::PHONEME_TEXT_MARK))
     }
 }
 
 impl Translator {
     /// C `DecodeWithPhonemeMode`: phonemes as text the translator reads back verbatim.
     fn phoneme_mode_text(&self, phonemes: &[u8]) -> Option<String> {
+        let text = self.decoded_name(phonemes)?;
+        Some(format!("[{}{text}]]", super::PHONEME_TEXT_MARK))
+    }
+
+    fn decoded_name(&self, phonemes: &[u8]) -> Option<String> {
         let loaded = self.loaded_data().ok()?;
         let decoded = crate::dictionary::decode_phonemes(phonemes, &loaded.phdata);
-        let text = decoded.strip_prefix("* ").unwrap_or(&decoded);
-        Some(format!("[{}{text}]]", super::PHONEME_TEXT_MARK))
+        Some(decoded.strip_prefix("* ").unwrap_or(&decoded).to_string())
+    }
+
+    /// C `LookupCharName`'s second try: the English name, between switches to English and back.
+    fn english_char_name(&self, c: char) -> Option<String> {
+        let own = super::primary_bcp47_subtag(&self.options.lang);
+        if own == "en" {
+            return None;
+        }
+        let english = Translator::new("en", Some(&self.data_dir)).ok()?;
+        let name = english.decoded_name(&english.char_name_phonemes(c)?)?;
+        Some(format!("[{}_^_en {name} _^_{own}]]", super::PHONEME_TEXT_MARK))
     }
 }
