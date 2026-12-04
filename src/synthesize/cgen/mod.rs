@@ -231,6 +231,7 @@ pub struct Renderer<'a> {
     active: Option<String>,
     pending_wvoice: Option<WVoice>,
     wave_flag: bool,
+    sourceix: u32,
     icon_bytes: Vec<u8>,
     icon_clips: Vec<generate::IconClip>,
     voice: WVoice,
@@ -345,6 +346,7 @@ impl<'a> Renderer<'a> {
             active: None,
             pending_wvoice: None,
             wave_flag: false,
+            sourceix: 0,
             icon_bytes: Vec::new(),
             icon_clips: Vec::new(),
             voice,
@@ -545,8 +547,10 @@ impl<'a> Renderer<'a> {
             .with_icons(&self.icon_clips)
             .with_wave_flag(self.wave_flag)
             .with_counters(clause.counters)
-            .with_phoneme_events(self.phoneme_events);
+            .with_phoneme_events(self.phoneme_events)
+            .with_sourceix(self.sourceix);
         g.generate(&mut c.list);
+        self.sourceix = g.sourceix();
         Self::remember_slots(&mut self.globals.lock().slots, &c.list);
         self.speed = g.speed;
         self.wpm_s2 = g.embedded_s2_value();

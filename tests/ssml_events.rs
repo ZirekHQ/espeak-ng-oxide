@@ -89,6 +89,53 @@ fn multibyte_positions_count_characters() {
     assert!(got[2].starts_with("1 22 4 "), "{got:?}");
 }
 
+// `ReadClause` leaves U+E028 in place of an announced bracket; that word of `TranslateClause`
+// has no phonemes, so the announced name's word event keeps its own length.
+#[test]
+fn an_announced_bracket_name_keeps_its_word_length() {
+    let Some(mut e) = engine("en") else { return };
+    e.set_punctuation_list(Some(Vec::new()));
+    let (_, _, events) = e.synth_with_events(">b").expect("synth");
+    let words: Vec<(u32, u32)> = events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::Word(_)))
+        .map(|e| (e.text_position, e.length))
+        .collect();
+    assert_eq!(words, [(1, 2), (2, 1)]);
+}
+
+// `DecodePhonemes` joins the parts of a two-word name with `||`, so `TranslateClause` cuts one
+// word and the second part is one character on.
+#[test]
+fn the_second_part_of_a_two_word_name_is_one_character_on() {
+    let Some(mut e) = engine("fi") else { return };
+    e.set_punctuation_list(Some(vec!['，', ')']));
+    let (_, _, events) = e.synth_with_events("<voice xml:lang\"de>)").expect("synth");
+    let words: Vec<(u32, u32)> = events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::Word(_)))
+        .map(|e| (e.text_position, e.length))
+        .collect();
+    assert_eq!(words, [(20, 1), (21, 1)]);
+}
+
+// `Generate`'s `sourceix` is static: a name with no `charix` starts no word, and its phonemes
+// keep the position of the clause before.
+#[test]
+fn a_sourceless_name_keeps_the_previous_clause_position() {
+    let Some(mut e) = engine("ms") else { return };
+    e.set_punctuation_list(Some(vec!['.', ',']));
+    e.set_phoneme_events(true, false);
+    let (_, _, events) = e.synth_with_events("<s>x.<").expect("synth");
+    let name: Vec<u32> = events
+        .iter()
+        .skip_while(|e| !matches!(e.kind, EventKind::End(_)))
+        .filter(|e| matches!(&e.kind, EventKind::Phoneme(p) if p == "t" || p == "?"))
+        .map(|e| e.text_position)
+        .collect();
+    assert_eq!(name, [5, 5, 5]);
+}
+
 #[test]
 fn word_numbers_continue_across_a_voice_change() {
     let Some(got) = word_and_sentence("en", "hello <voice xml:lang=\"de\">welt</voice> end") else { return };

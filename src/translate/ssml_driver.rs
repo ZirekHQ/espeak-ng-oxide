@@ -602,9 +602,8 @@ impl Translator {
     /// C `DecodeWithPhonemeMode`: phonemes as text the translator reads back verbatim.
     fn phoneme_mode_text(&self, phonemes: &[u8]) -> Option<String> {
         let loaded = self.loaded_data().ok()?;
-        let codes: Vec<PhonemeCode> =
-            phonemes.iter().filter(|&&b| b != 0).map(|&b| PhonemeCode { code: b, ..Default::default() }).collect();
-        let text = crate::phoneme_text::format_mnemonics(&codes, &loaded.phdata, None, None, &self.data_dir, &self.options.lang);
-        Some(format!("[{}{}]]", super::PHONEME_TEXT_MARK, text.trim()))
+        let decoded = crate::dictionary::decode_phonemes(phonemes, &loaded.phdata);
+        let text = decoded.strip_prefix("* ").unwrap_or(&decoded);
+        Some(format!("[{}{text}]]", super::PHONEME_TEXT_MARK))
     }
 }

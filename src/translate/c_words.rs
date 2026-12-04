@@ -47,6 +47,8 @@ pub(crate) struct CutWord {
     /// The word ends in a tone number the reader kept with its syllable (`有3`): the word is
     /// translated as several, and each reports the whole cut word.
     pub tone: bool,
+    /// The word is only the reader's announced-bracket marker, which has no phonemes.
+    pub silent: bool,
 }
 
 /// The word being cut: where it starts in `sbuf` and its position, length and first
@@ -120,6 +122,7 @@ impl super::Translator {
 /// for the word it lies inside when C translated that one word in several pieces.
 pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord]) {
     let switched: Vec<bool> = (0..codes.len()).map(|i| opens_switch(&codes[i..])).collect();
+    let cut: Vec<CutWord> = cut.iter().copied().filter(|w| !w.silent).collect();
     let starts = codes.iter().filter(|c| c.source.is_some()).count();
     let in_order = starts == cut.len() && cut.iter().any(|w| w.first == 0 || w.sourceix == 0);
     let mut nth = 0;
@@ -326,7 +329,7 @@ impl Cut<'_> {
             self.step(&mut scan);
         }
         if self.words.is_empty() && self.embedded_count > 0 {
-            self.words.push(CutWord { sourceix: 0, length: 0, first: 0, tone: false });
+            self.words.push(CutWord { sourceix: 0, length: 0, first: 0, tone: false, silent: false });
         }
     }
 
@@ -680,7 +683,10 @@ impl Cut<'_> {
 
     fn push_word(&mut self, s: &mut Scan) {
         self.embedded_count = 0;
+        let marker = u32::from(super::readclause::ANNOUNCED_BRACKET);
+        let text = s.sbuf.get(s.cur.start..).unwrap_or_default();
         self.words.push(CutWord {
+            silent: text.contains(&marker) && text.iter().all(|&c| c == marker || c == 0x20),
             sourceix: s.cur.sourceix,
             length: s.cur.length,
             first: s.cur.first.unwrap_or(0),
