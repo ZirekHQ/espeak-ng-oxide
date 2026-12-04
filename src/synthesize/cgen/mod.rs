@@ -183,7 +183,8 @@ pub fn wvoice(voice: &VoiceParams) -> WVoice {
         }
     }
     if voice.echo_amp > 0 {
-        v.echo_delay = i32::try_from(voice.echo_delay_samples.saturating_mul(1000) / 22050).unwrap_or(i32::MAX);
+        let delay_ms = voice.echo_delay_samples as u128 * 1000 / 22050;
+        v.echo_delay = i32::try_from(delay_ms).unwrap_or(i32::MAX);
         v.echo_amp = voice.echo_amp;
     }
     if voice.flutter > 0 {
@@ -735,7 +736,8 @@ mod tests {
         let delay = |echo_delay_samples| {
             wvoice(&VoiceParams { echo_delay_samples, echo_amp: 50, ..VoiceParams::default() }).echo_delay
         };
-        assert_eq!((delay(22_050 * 100), delay(usize::MAX)), (100_000, i32::MAX));
+        let largest = if cfg!(target_pointer_width = "64") { i32::MAX } else { 194_783_097 };
+        assert_eq!((delay(22_050 * 100), delay(usize::MAX)), (100_000, largest));
     }
 
     fn hello_world_events() -> Option<(Vec<RawEvent>, Vec<usize>, Vec<usize>)> {

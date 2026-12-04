@@ -26,13 +26,15 @@ use std::path::Path;
 
 const WAVE_PCM: u16 = 1;
 const WAVE_EXTENSIBLE: u16 = 0xFFFE;
+/// `KSDATAFORMAT_SUBTYPE_PCM` as stored in a `fmt ` chunk.
+const PCM_SUB_FORMAT: [u8; 16] = [1, 0, 0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71];
 
-/// The sample format of a `fmt ` chunk, read from the `SubFormat` GUID when
-/// the chunk is extensible.
+/// The sample format of a `fmt ` chunk. An extensible chunk yields a format
+/// only when its `SubFormat` GUID is the PCM one.
 fn format_tag(fmt: &[u8]) -> Option<u16> {
     let word = |at: usize| fmt.get(at..at + 2).and_then(|b| b.try_into().ok()).map(u16::from_le_bytes);
     match word(0)? {
-        WAVE_EXTENSIBLE => word(24),
+        WAVE_EXTENSIBLE => (fmt.get(24..40)? == PCM_SUB_FORMAT).then_some(WAVE_PCM),
         tag => Some(tag),
     }
 }
@@ -684,16 +686,21 @@ mod tests {
 
     #[test]
     fn parse_wav_checks_the_extensible_sub_format() {
-        let extensible = |sub_format: u16| {
+        let extensible = |sub_format: [u8; 16]| {
             let mut bytes = sine(220.0, 0.1, 22_050, 0.5).to_wav();
             bytes[16] = 40;
             bytes[20..22].copy_from_slice(&WAVE_EXTENSIBLE.to_le_bytes());
             let mut extension = [0u8; 24];
-            extension[8..10].copy_from_slice(&sub_format.to_le_bytes());
+            extension[8..].copy_from_slice(&sub_format);
             bytes.splice(36..36, extension);
             Pcm::parse_wav(&bytes).is_ok()
         };
-        assert_eq!((extensible(WAVE_PCM), extensible(3)), (true, false));
+        let mut float = PCM_SUB_FORMAT;
+        float[0] = 3;
+        let mut foreign = PCM_SUB_FORMAT;
+        foreign[15] = 0;
+        let accepted = (extensible(PCM_SUB_FORMAT), extensible(float), extensible(foreign));
+        assert_eq!(accepted, (true, false, false));
     }
 
     #[test]

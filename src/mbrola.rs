@@ -25,7 +25,7 @@
 //! against the shipped `*_phtrans` tables byte-for-byte.  See GAPS §1.4.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Output, Stdio};
 
 use crate::error::{Error, Result};
 use crate::phoneme::{PH_LIQUID, PH_NASAL, PH_PAUSE, PH_STOP, PH_VOWEL};
@@ -658,8 +658,8 @@ pub fn synthesize(pho: &str, database: &Path) -> Result<PcmBuffer> {
 /// Like [`synthesize`], also returning the database's sample rate in Hz. The
 /// rate is `0` when `mbrola` writes nothing.
 ///
-/// Returns [`Error::Io`] if `mbrola` exits unsuccessfully after writing output,
-/// or its output does not start with a WAV header.
+/// Returns [`Error::Io`] if `mbrola` exits unsuccessfully, or its output does
+/// not start with a WAV header.
 pub fn synthesize_with_rate(pho: &str, database: &Path) -> Result<(PcmBuffer, u32)> {
     parse_wav(&run_mbrola(mbrola_command(database), pho)?)
 }
@@ -696,7 +696,6 @@ fn parse_wav(bytes: &[u8]) -> Result<(PcmBuffer, u32)> {
 }
 
 fn run_mbrola(mut command: Command, pho: &str) -> Result<Vec<u8>> {
-    use std::io::Write;
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -704,14 +703,27 @@ fn run_mbrola(mut command: Command, pho: &str) -> Result<Vec<u8>> {
         .spawn()
         .map_err(|_| Error::MbrolaNotFound)?;
 
-    let mut stdin = child.stdin.take().ok_or(Error::MbrolaNotFound)?;
-    // Feeding stdin while stdout is drained keeps a long script from filling both pipes.
-    let out = std::thread::scope(|scope| {
-        let writer = scope.spawn(move || stdin.write_all(pho.as_bytes()));
+    let stdin = child.stdin.take().ok_or(Error::MbrolaNotFound)?;
+    Ok(feed_and_drain(child, stdin, pho)?.stdout)
+}
+
+/// Writes `pho` to `child` while reading its output, so that a long script
+/// cannot fill both pipes.
+fn feed_and_drain(mut child: Child, mut stdin: ChildStdin, pho: &str) -> std::io::Result<Output> {
+    use std::io::Write;
+    std::thread::scope(|scope| {
+        let feed = move || stdin.write_all(pho.as_bytes());
+        let writer = match std::thread::Builder::new().spawn_scoped(scope, feed) {
+            Ok(writer) => writer,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
+        };
         let out = child.wait_with_output()?;
         let written = writer.join();
-        // A failure with no output is not an error here; the writer result decides below.
-        if !out.status.success() && !out.stdout.is_empty() {
+        if !out.status.success() {
             return Err(failed_run(&out));
         }
         match written {
@@ -721,11 +733,10 @@ fn run_mbrola(mut command: Command, pho: &str) -> Result<Vec<u8>> {
             Ok(_) => Ok(out),
             Err(_) => Err(std::io::Error::other("the mbrola input writer panicked")),
         }
-    })?;
-    Ok(out.stdout)
+    })
 }
 
-fn failed_run(out: &std::process::Output) -> std::io::Error {
+fn failed_run(out: &Output) -> std::io::Error {
     let stderr = String::from_utf8_lossy(&out.stderr);
     let reason = stderr.lines().rfind(|line| !line.trim().is_empty()).unwrap_or_default();
     std::io::Error::other(format!("mbrola failed ({}): {reason}", out.status))
@@ -773,6 +784,7 @@ mod tests {
         match synthesize("_\t50\n", Path::new("/nonexistent/en1")) {
             Err(Error::MbrolaNotFound) => {}
             Ok(pcm) => assert!(pcm.is_empty(), "unexpected audio from a missing database"),
+            Err(Error::Io(e)) if e.to_string().starts_with("mbrola failed") => {}
             Err(e) => panic!("unexpected error: {e:?}"),
         }
     }
@@ -826,11 +838,14 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn an_early_exit_without_audio_is_empty_not_an_error() {
+    fn an_early_exit_without_audio_is_an_error() {
         let mut quitter = Command::new("sh");
         quitter.args(["-c", "exit 1"]);
-        let pcm = run_mbrola(quitter, &"_\t50\n".repeat(1 << 20));
-        assert!(matches!(&pcm, Ok(samples) if samples.is_empty()), "{pcm:?}");
+        let message = match run_mbrola(quitter, &"_\t50\n".repeat(1 << 20)) {
+            Err(e) => e.to_string(),
+            Ok(out) => panic!("a failed run returned {} bytes", out.len()),
+        };
+        assert!(message.contains("exit status: 1"), "{message}");
     }
 
     #[cfg(unix)]

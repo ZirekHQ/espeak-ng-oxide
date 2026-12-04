@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cargo clippy` passes with the `c-oracle` feature.
 - A voice with a long or negative `echo` delay no longer panics (#16). C writes outside its echo buffer here; the port drops a write past the end, wraps, and treats a negative delay as none. A huge `VoiceParams::echo_delay_samples` and large relative embedded-command values no longer overflow.
 - `mbrola::synthesize` feeds the phoneme script while reading audio, so a long script no longer deadlocks.
-- `mbrola` runs with `-e` as in C, so a diphone the database lacks no longer cuts the audio short. A run that fails after writing output is now an error instead of partial audio.
+- `mbrola` runs with `-e` as in C, so a diphone the database lacks no longer cuts the audio short. A failed run is now an error instead of partial or empty audio.
 - MBROLA voices installed system-wide (such as apt's `/usr/share/mbrola/en1/en1`) are found: `mbrola::find_database` follows C's lookup order, including `XDG_DATA_DIRS`, and accepts only non-empty files, falling back last to `<db>` in the current directory. Like C, it no longer looks for `mbrola/<db>/<db>`, `mbrola/voices/<db>` or `voices/mb/<db>` under the eSpeak data directory.
 - `mb-*` voices write audio at the diphone database's sample rate (16 kHz for `en1`) instead of the built-in synthesizer's 22050 Hz, which played it fast and high. New: `mbrola::synthesize_with_rate`.
 - `tokio_synth::synth` returns an error when its task panics or is cancelled, instead of empty audio at 0 Hz.
