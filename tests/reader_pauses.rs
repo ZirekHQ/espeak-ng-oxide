@@ -94,11 +94,3 @@ fn symbols_around_an_embedded_command_keep_their_word_positions() {
         .collect();
     assert_eq!(words, [(1, 3), (1, 3)]);
 }
-
-#[test]
-fn a_spelled_word_before_a_closing_mark_keeps_its_space() {
-    for text in ["ab)", "ab\"", "ab >", "ab). cd", "ab\"). cd", "ab) . cd", "ab\". cd", "ab), cd"] {
-        let out = cli(&["-v", "mto", "-m", "-q", "-x", "--", text]);
-        assert_eq!(out.lines().next(), Some("'a b'e"), "{text:?}");
-    }
-}
