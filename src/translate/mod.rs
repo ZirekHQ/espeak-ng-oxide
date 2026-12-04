@@ -2278,6 +2278,7 @@ impl Tokenizer<'_, '_> {
         } else if self.starts_word(c) {
             self.word(c);
         } else if is_emoji_char(c) && !is_clause_punctuation(c) {
+            // `❓`, `❗` and `‼` are clause punctuation to C: they end a clause unread.
             self.emoji(c);
         } else if lone_foreign_digit(c, previous, self.chars.peek().copied()) {
             self.tokens.push(Token::Word(c.to_string()));
@@ -2390,8 +2391,8 @@ impl Tokenizer<'_, '_> {
             })
     }
 
-    /// The Devanagari danda, the CJK full stop and comma, the ellipsis, the en/em dash and
-    /// the like.
+    /// Non-ASCII clause punctuation: the danda, the CJK full stop and comma, the Armenian,
+    /// Syriac, Ethiopic, Mongolian and Tibetan terminators, the ellipsis, the en/em dash.
     fn wide_clause_mark(&mut self, c: char) {
         // Unspaced (`a–b`) they are dropped instead, which is C's behaviour too.
         let newline = newline_follows(self.chars.clone());
@@ -2438,8 +2439,8 @@ impl Tokenizer<'_, '_> {
         if c == ':' {
             return self.chars.peek().is_some_and(char::is_ascii_digit);
         }
-        // A '.' immediately followed by a letter or digit is not a sentence
-        // end — espeak reads it as the "dot"/"point"/"punkt" symbol
+        // One case: a '.' immediately followed by a letter or digit is not a
+        // sentence end — espeak reads it as the "dot"/"point"/"punkt" symbol
         // ("cat.Dog" → "cat dot dog", "5.and" → "five dot and").
         c == '.'
             && (self.chars.peek().is_some_and(|&n| dot_stays_before(n))
@@ -2514,7 +2515,7 @@ impl Tokenizer<'_, '_> {
             return Some(Token::Punctuation('-'));
         }
         // A unary minus reads as the language's "minus" word.  Gated to a clause start or
-        // just-after-a-space — a hyphen following a word or number ("COVID-19", "5-10")
+        // just-after-a-space or word join — a hyphen following a word or number ("COVID-19", "5-10")
         // is a separator/range, not a sign, and is left to the punctuation path.
         // Keep the hyphen as written and mark it an *operator*: C reads a
         // leading `-` by translating the character as a word — Finnish
@@ -2596,8 +2597,8 @@ impl Tokenizer<'_, '_> {
         let mut lookahead = self.chars.clone();
         let mut suffix = String::new();
         let mut consumed = 0usize;
-        // A hyphen, after a dot where the language writes ordinals with one,
-        // opens a suffix the dictionary lists with the hyphen (`_#-én`).
+        // A hyphen after the digits, or after the ordinal dot, opens a suffix
+        // the dictionary lists with the hyphen (`_#-én`).
         let dotted = self.grammar.ordinals.dot_marks_ordinal && lookahead.peek() == Some(&'.');
         let mut hyphen = lookahead.clone();
         if dotted {
@@ -2751,8 +2752,8 @@ impl Tokenizer<'_, '_> {
         } else if grammar.word_punct.contains(&next) && word_punct_stays(next, self.chars.clone().skip(1)) {
             self.take(word, next)
         } else if next == '\'' && !self.apostrophe_stays() {
-            // C keeps an apostrophe in the word only *between* two
-            // letters (`don't`, `O'Brien`); elsewhere it becomes a space
+            // Unless the language's flag keeps it, C keeps an apostrophe only before
+            // a letter or digit (`don't`, `O'Brien`); elsewhere it becomes a space
             // — so `hello'` is "hello", not a word the dictionary has
             // never seen.  Leave it for the outer loop.
             Some(WordEnd::Here)
@@ -2790,7 +2791,7 @@ impl Tokenizer<'_, '_> {
     }
 
     /// Lojban: keep the word whole; the first capital inserts a primary-stress mark, later
-    /// capitals are just lowercased.
+    /// capitals are kept as written.
     fn take_stressed(&mut self, word: &mut WordRun, next: char) {
         if !word.stress_marked {
             word.text.push('\u{02c8}');
@@ -2875,11 +2876,9 @@ impl Tokenizer<'_, '_> {
         WordEnd::Join
     }
 
-    /// Emoji read via the dict's emoji-name entries: a whole sequence stays one word so it
-    /// matches the multi-codepoint dictionary entry.
+    /// Emoji read via the dict's emoji-name entries: a whole sequence (ZWJ-joined parts, a
+    /// regional-indicator flag pair) stays one word so it matches its dictionary entry.
     fn emoji(&mut self, first: char) {
-        // A few codepoints in the emoji blocks are *clause punctuation* to C
-        // (`❓`, `❗`, `‼`): those end a clause instead of being read.
         let mut emoji = String::from(first);
         let is_regional = |ch: char| (0x1F1E6..=0x1F1FF).contains(&(ch as u32));
         if is_regional(first) {
