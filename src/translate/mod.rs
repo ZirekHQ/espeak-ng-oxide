@@ -13669,7 +13669,8 @@ fn trailing_pause_count(codes: &[PhonemeCode]) -> usize {
 /// The pauses a pronunciation itself ends with (`_:'Ekskl@m,eIS@n_:`): they belong to its own
 /// word, not to the word that follows it.
 fn own_trailing_pauses(phonemes: &[u8]) -> usize {
-    phonemes.iter().rev().skip_while(|&&b| b == 0).take_while(|&&b| is_pre_pause_code(b)).count()
+    let ends_word = |&&b: &&u8| b == 0 || b == crate::phoneme::PHON_END_WORD;
+    phonemes.iter().rev().skip_while(ends_word).take_while(|&&b| is_pre_pause_code(b)).count()
 }
 
 /// The index of the first code of `codes` that is not one of the first `pre_pause` pauses.

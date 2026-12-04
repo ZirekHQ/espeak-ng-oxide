@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `-m`, start-position speaking and `translate_message` take word event positions and lengths from the words C cuts from the clause (`CalcWordLength`), including words whose letters a voice replaces (`hr`) and spelled words (#104).
 - U+0085 counts as a space, as in C. A few plain-text inputs holding it report some word positions further from C until plain text moves to the same clause path (#104).
 - `-m`, start-position speaking and `translate_message` report a word event for every letter of a word spelled out in another language (`mt` `שלום`), not only the first (#104).
+- The same paths keep the word event after a number whose reading ends in a pause (`ja` `3 b`) and for a switched word whose stress mandarin tone sandhi drops (`cmn` `好 x`) (#104).
 
 ### Changed
 

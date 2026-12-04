@@ -32,6 +32,17 @@ fn every_part_of_a_number_gets_a_word_event() {
 }
 
 #[test]
+fn a_switched_word_in_a_tone_language_keeps_its_word_event() {
+    let cases: [Case; 2] = [
+        ("cmn", "好 x", &[(1, 1), (3, 1)]),
+        ("cmn", "12:00:00. x", &[(1, 2), (4, 2), (5, 2), (7, 3), (8, 3), (11, 1)]),
+    ];
+    for (voice, input, expected) in cases {
+        assert_eq!(words(voice, None, input), expected, "{voice} {input:?}");
+    }
+}
+
+#[test]
 fn mixed_words_keep_every_word_event() {
     let cases: [Case; 3] = [
         ("et", "USA—etc॥", &[(1, 0), (5, 3), (6, 3)]),
