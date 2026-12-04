@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A truncated or malformed dictionary rule no longer panics rule matching.
 - A file that `SoundIconTable::load_file` cannot load no longer occupies one of the 80 table slots, as in C `LoadSoundFile2`.
 - Tests that passed without running now fail instead: the C event transcripts and reading events stopped silently at the first error, unit and integration tests that looked only in `/usr/share/espeak-ng-data` now read the repository's data, a voice that failed to load was dropped, and a cancel test could hang.
-- A thousands-separated number of more than 32 digits that starts with 0, and a huge signed SSML `<prosody rate>`, no longer overflow. Debug builds panicked on both; release builds now group such numbers differently.
+- A thousands-separated number of more than 32 digits that starts with 0, and a huge signed SSML `<prosody rate>`, also when a `<break>` follows it, no longer overflow. Debug builds panicked on both; release builds now group such numbers differently.
 - Voice selection wraps the variant list to its first entry, as C `SelectVoice` does, so a request by gender or variant number picks the same voice as C.
 - The packaged `espeak-ng.pc` reports the C version the ABI follows (1.53.0, `espeak_Info`) instead of the crate version, so `pkg-config --atleast-version=1.50 espeak-ng` passes; the release workflow checks it (#42).
 - The C API page notes that `audio_position` can differ from C by a few ms, as `capi/README.md` already does (#52).
