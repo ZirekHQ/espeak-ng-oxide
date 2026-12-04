@@ -50,6 +50,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An announced punctuation name keeps its word length after an announced bracket (`>b`), and one with no source position keeps the position of the clause before in phoneme events, as C does (#104).
 - `-m`, start-position speaking and `translate_message` take word event positions and lengths from the words C cuts from the clause (`CalcWordLength`), including words whose letters a voice replaces (`hr`) and spelled words (#104).
 - U+0085 counts as a space, as in C. A few plain-text inputs holding it report some word positions further from C until plain text moves to the same clause path (#104).
+- `-m`, start-position speaking and `translate_message` report a word event for every letter of a word spelled out in another language (`mt` `שלום`), not only the first (#104).
 
 ### Changed
 

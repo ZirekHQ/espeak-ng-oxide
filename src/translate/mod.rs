@@ -13402,7 +13402,10 @@ impl<'a> CodeBuilder<'a> {
         let clause = self.clause;
         let entry = &clause.entries[token_ix];
         if entry.kind == TranslateEntryKind::Stream {
-            letters::push_stream(&mut self.codes, &entry.phonemes, &self.tr.options.lang, &mut self.stream_tail);
+            let dropped = letters::push_stream(&mut self.codes, &entry.phonemes, &self.tr.options.lang, &mut self.stream_tail);
+            if let Some(at) = dropped {
+                self.forget_code(at);
+            }
         }
         self.push_word_phonemes(token_ix, pause_opens_clause);
         // The pitch raise for a capital is undone after the word,
@@ -13453,6 +13456,16 @@ impl<'a> CodeBuilder<'a> {
             if b != 0 && b != crate::phoneme::PHON_X1 {
                 self.codes.push(plain_code(b));
             }
+        }
+    }
+
+    /// Keeps the lists parallel to `codes` in step with a removed code.
+    fn forget_code(&mut self, at: usize) {
+        if at < self.owners.len() {
+            self.owners.remove(at);
+        }
+        if at < self.from_dict.len() {
+            self.from_dict.remove(at);
         }
     }
 

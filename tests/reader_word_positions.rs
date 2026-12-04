@@ -1,29 +1,9 @@
 // Word events on the clause reader path, compared with C `TranslateClause` and `TranslateWord2`.
 
-use std::path::Path;
+#[path = "common/reader_words.rs"]
+mod reader_words;
 
-use espeak_ng::translate::start::StartAt;
-use espeak_ng::{EspeakNg, EventKind};
-
-/// The position and length of every word event.
-fn words(voice: &str, punct: Option<&str>, input: &str) -> Vec<(u32, u32)> {
-    let data = Path::new("espeak-ng-data");
-    let mut engine = EspeakNg::builder()
-        .voice(voice)
-        .data_dir(data)
-        .build()
-        .expect("engine");
-    engine.set_punctuation_list(punct.map(|list| list.chars().collect()));
-    let synthesis = engine
-        .synth_clauses_from(input, &StartAt::Character(0), None)
-        .expect("synth");
-    synthesis
-        .events
-        .iter()
-        .filter(|ev| matches!(ev.kind, EventKind::Word(_)))
-        .map(|ev| (ev.text_position, ev.length))
-        .collect()
-}
+use reader_words::words;
 
 /// C `SubstituteChar` rewrites `дом` as `dom` before the clause is cut.
 #[test]
