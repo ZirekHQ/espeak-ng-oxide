@@ -15,18 +15,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation site at <https://zirekhq.github.io>, built from `docs/` (Antora component `espeak-ng-oxide`). The `Notify docs site` workflow rebuilds it on `docs/**` changes and on release; `espeak-ng-oxide` logo.
 - The `Zizmor` workflow audits the GitHub Actions workflows on every PR, forks included, and fails on findings.
 - The workflows pin `dtolnay/rust-toolchain` to `v1`; the previous commit had left the action's history and could be garbage-collected.
+- `set_phoneme_input` on `EspeakNg`, `AsyncSynth` and `Translator` makes translation take `[[ ]]` as phoneme input (#104).
 - The command-line page documents `--compile`, `-X` and how to edit and test pronunciation rules (#94).
 
 ### Fixed
 
+- `analysis::Pcm::parse_wav` returns an error for a truncated or short `fmt ` chunk instead of panicking or skipping it, and rejects non-PCM formats, including an extensible `SubFormat`. `Pcm::pitch_track` ends when `hop` or `fmin` is 0; `energy_envelope` and `avg_spectrum` no longer overflow on a huge `hop`.
+- `--compile-phonemes` refuses to replace the `phontab` of a data directory that holds a `phonindex`. It rebuilds the table only, so overwriting an installed one garbled all later synthesis.
+- With the `c-oracle` feature, `text_to_pcm` returns the port's audio instead of the C binary's, so the audio parity tests no longer compare C with C.
+- `cargo clippy` passes with the `c-oracle` feature.
+- A voice with a long or negative `echo` delay no longer panics (#16). C writes outside its echo buffer here; the port drops a write past the end, wraps, and treats a negative delay as none. A huge `VoiceParams::echo_delay_samples` and large relative embedded-command values no longer overflow.
+- `mbrola::synthesize` feeds the phoneme script while reading audio, so a long script no longer deadlocks.
+- `mbrola` runs with `-e` as in C, so a diphone the database lacks no longer cuts the audio short. A failed run is now an error instead of partial or empty audio.
+- MBROLA voices installed system-wide (such as apt's `/usr/share/mbrola/en1/en1`) are found: `mbrola::find_database` follows C's lookup order, including `XDG_DATA_DIRS`, and accepts only non-empty files, falling back last to `<db>` in the current directory. Like C, it no longer looks for `mbrola/<db>/<db>`, `mbrola/voices/<db>` or `voices/mb/<db>` under the eSpeak data directory.
+- `mb-*` voices write audio at the diphone database's sample rate (16 kHz for `en1`) instead of the built-in synthesizer's 22050 Hz, which played it fast and high. New: `mbrola::synthesize_with_rate`.
+- `tokio_synth::synth` returns an error when its task panics or is cancelled, instead of empty audio at 0 Hz.
+- Compiling a dictionary no longer drops the last character of a multi-word replacement ("grinning face" became "grinning fac"). A single-word replacement is now cut at the same length as a longer one, and the cut counts bytes as in C, so it may split a character.
+- A truncated or malformed dictionary rule no longer panics rule matching.
+- A file that `SoundIconTable::load_file` cannot load no longer occupies one of the 80 table slots, as in C `LoadSoundFile2`.
+- Tests that passed without running now fail instead: the C event transcripts and reading events stopped silently at the first error, unit and integration tests that looked only in `/usr/share/espeak-ng-data` now read the repository's data, a voice that failed to load was dropped, and a cancel test could hang.
+- A thousands-separated number of more than 32 digits that starts with 0, and a huge signed SSML `<prosody rate>`, also when a `<break>` follows it, no longer overflow. Debug builds panicked on both; release builds now group such numbers differently.
+- Voice selection wraps the variant list to its first entry, as C `SelectVoice` does, so a request by gender or variant number picks the same voice as C.
 - The packaged `espeak-ng.pc` reports the C version the ABI follows (1.53.0, `espeak_Info`) instead of the crate version, so `pkg-config --atleast-version=1.50 espeak-ng` passes; the release workflow checks it (#42).
 - The C API page notes that `audio_position` can differ from C by a few ms, as `capi/README.md` already does (#52).
+- `-m` and `translate_next_clause` (`espeak_TextToPhonemes`) end a clause at a dot before a lower-case word in the languages C does (`ka`, `mto`, `xex`) instead of reading on or naming the dot. Plain-text event positions in those languages follow the same clauses (#104).
+- Phoneme events raised before a synthesis call's first word keep the source position the previous call on the same engine ended at. C's `Generate` carries it the same way, but across the whole process (#104).
+- With phoneme input on, `[[ma::]]` keeps its lengtheners, also in `translate_next_clause` (#104).
+- A hanzi spelled out with SSML `say-as` on `cmn` and `yue` no longer has its pinyin or jyutping replacement text decoded as phoneme codes; a few, such as `雄` and `兒` on `cmn`, still differ from C. Phoneme programs that test for the first or second vowel count the phonemes as earlier programs left them, as C does (#104).
+- Phoneme conditions on the first or second vowel apply to consonants as C does (Malayalam word-final chillu `ൿ` ends in `k`), and a spelled text-mode letter adds its rules reading after its name (`xex` `dd`). Both also change plain-text output (#104).
+- `-m`, start-position speaking and `translate_message` keep only 10 ms after a text that ends in a clause of nothing but `_`, and count a sentence for a clause holding only a non-ASCII space such as U+2009, as C does (#104).
+- A spaced or doubled dash adds no second pause while an earlier bracket or dash pause still waits for a word, so `a --- --- b`, `a ---- ---- b` and `a (- -- b` pause as C does. Also changes plain-text output (#104).
+- A dash between blanks pauses only when a space is on both sides, so `a -\n b`, `a -\tb` and `a ---\n- b` pause as C does. Blanks after a newline count as that newline. A dash next to a blank line keeps its pause in plain text, where C ends a clause instead. Also changes plain-text output (#104).
+- `-m`, start-position speaking and `translate_message` report word and sentence events as C does for a word that opens with an inserted phoneme (`ru` `рот`, `=`) and for the later parts of some multi-word entries after leading marks, such as `pl` `- . =` (#104).
+- A two-word announced name is one word of phoneme text, as C writes it, so its second part is reported one character on (#104).
+- An announced punctuation name keeps its word length after an announced bracket (`>b`), and one with no source position keeps the position of the clause before in phoneme events, as C does (#104).
 
 ### Changed
 
+- **Breaking:** `[[ ]]` is text unless phoneme input is switched on, as in C without `espeakPHONEMES`. Rust callers that pass phoneme input, including to `Translator::text_to_ipa` and `translate_to_codes`, now call `set_phoneme_input(true)`; the free functions `tokenize` and `tokenize_opts` read the brackets as text unless `NumberGrammar::phoneme_input` is set. The C ABI follows the `espeakPHONEMES` flag of the last synthesis call, in `espeak_TextToPhonemes` and the phoneme trace too. The command line still switches it on (#104).
 - `--max-runtime` holds back a verify build and the index wait (`VERIFY_MARGIN_SECS`, `INDEX_TIMEOUT`) before it starts a publish. A release chunk reports `remaining`, and `release.yaml` skips the chunks after the one that finished; `tests/publish/budget.sh` runs in CI against stub `cargo` and `curl`.
 - The `homepage` of the root crate and the hand-maintained data crates (`-dict-ru`, `-dicts`, `-phonemes`) points to the documentation site.
 - macOS tests run in the nightly `macOS nightly` workflow instead of on every push and pull request, because hosted macOS runners often never pick up the job (#92).
+
+### Removed
+
+- Twenty one-off `debug_*` examples left from early porting; `debug_symbol` and `debug_suffix` stay.
 
 ## [0.3.0] - 2026-12-01
 

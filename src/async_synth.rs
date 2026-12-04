@@ -30,6 +30,7 @@ enum Command {
     Speak(String),
     SetParameter(Parameter, i32),
     SetVoice(String),
+    SetPhonemeInput(bool),
 }
 
 /// One streamed audio chunk handed to the [`AsyncSynth`] callback.  Return
@@ -88,7 +89,10 @@ impl AsyncSynth {
         let worker_shared = Arc::clone(&shared);
         let mut callback = callback;
         let worker = thread::spawn(move || worker_loop(engine, worker_shared, &mut callback));
-        Ok(AsyncSynth { shared, worker: Some(worker) })
+        Ok(AsyncSynth {
+            shared,
+            worker: Some(worker),
+        })
     }
 
     fn enqueue(&self, cmd: Command) {
@@ -109,6 +113,11 @@ impl AsyncSynth {
     /// Enqueue a voice change, applied to all *subsequent* queued utterances.
     pub fn set_voice(&self, name: impl Into<String>) {
         self.enqueue(Command::SetVoice(name.into()));
+    }
+
+    /// Enqueue [`EspeakNg::set_phoneme_input`] for all *subsequent* queued utterances.
+    pub fn set_phoneme_input(&self, on: bool) {
+        self.enqueue(Command::SetPhonemeInput(on));
     }
 
     /// Clear the queue and stop the in-flight utterance's delivery (`espeak_Cancel`).
@@ -172,6 +181,7 @@ fn worker_loop(
         match cmd {
             Command::SetParameter(p, v) => engine.set_parameter(p, v),
             Command::SetVoice(name) => engine.set_voice(&name),
+            Command::SetPhonemeInput(on) => engine.set_phoneme_input(on),
             Command::Speak(text) => {
                 // Render clause by clause: the first chunk goes out as soon as
                 // the first clause is done, instead of after the whole
@@ -233,7 +243,13 @@ fn stream_chunk(
     // An empty final chunk still signals completion (and carries the events).
     if n == 0 {
         if last {
-            return callback(AsyncChunk { text, samples: &[], sample_rate, is_final: true, events });
+            return callback(AsyncChunk {
+                text,
+                samples: &[],
+                sample_rate,
+                is_final: true,
+                events,
+            });
         }
         return false;
     }
@@ -296,14 +312,46 @@ mod tests {
 
         // Two utterances → two "final" chunks; the long one spans several chunks.
         assert_eq!(finals.load(Ordering::SeqCst), 2, "expected 2 final chunks");
-        assert!(chunks.load(Ordering::SeqCst) > 2, "long utterance should stream >1 chunk");
+        assert!(
+            chunks.load(Ordering::SeqCst) > 2,
+            "long utterance should stream >1 chunk"
+        );
         // Concatenated chunks equal a direct synth of both.
         let direct: usize = {
             let e = EspeakNg::new("en").unwrap();
             e.synth("hello world how are you today").unwrap().0.len()
                 + e.synth("goodbye").unwrap().0.len()
         };
-        assert_eq!(total.load(Ordering::SeqCst), direct, "streamed samples must match direct synth");
+        assert_eq!(
+            total.load(Ordering::SeqCst),
+            direct,
+            "streamed samples must match direct synth"
+        );
+    }
+
+    #[test]
+    fn set_phoneme_input_applies_to_later_utterances() {
+        if !have_data() {
+            return;
+        }
+        let total = Arc::new(AtomicUsize::new(0));
+        let t = Arc::clone(&total);
+        let synth = AsyncSynth::new("en", None, move |chunk| {
+            t.fetch_add(chunk.samples.len(), Ordering::SeqCst);
+            false
+        })
+        .unwrap();
+
+        synth.set_phoneme_input(true);
+        synth.speak("[[h@l'oU]]");
+        synth.synchronize();
+
+        let mut direct = EspeakNg::new("en").unwrap();
+        direct.set_phoneme_input(true);
+        assert_eq!(
+            total.load(Ordering::SeqCst),
+            direct.synth("[[h@l'oU]]").unwrap().0.len()
+        );
     }
 
     #[test]
@@ -323,7 +371,10 @@ mod tests {
         }
         synth.synchronize();
         // Returning `true` on the first chunk drops the rest of the queue.
-        assert!(count.load(Ordering::SeqCst) < 10, "callback stop did not drop the queue");
+        assert!(
+            count.load(Ordering::SeqCst) < 10,
+            "callback stop did not drop the queue"
+        );
     }
 
     #[test]
@@ -351,6 +402,9 @@ mod tests {
 
         let utts = per_utt.lock().unwrap();
         assert_eq!(utts.len(), 2, "expected two utterances: {utts:?}");
-        assert!(utts[1] > utts[0], "queued SetParameter(slow) did not lengthen later utterance: {utts:?}");
+        assert!(
+            utts[1] > utts[0],
+            "queued SetParameter(slow) did not lengthen later utterance: {utts:?}"
+        );
     }
 }

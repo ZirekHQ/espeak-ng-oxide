@@ -36,6 +36,8 @@ pub struct Settings {
     pub punct_list: Vec<char>,
     /// C's `option_phoneme_events`: bit 0 reports phoneme events, bit 1 names them in IPA.
     pub phoneme_events: u32,
+    /// C's `option_phoneme_input`: the last synthesis call's `espeakPHONEMES` flag.
+    pub phoneme_input: bool,
 }
 
 pub const PHONEME_EVENTS: u32 = 1;
@@ -51,12 +53,17 @@ impl Settings {
             params: PARAM_DEFAULTS,
             punct_list: Vec::new(),
             phoneme_events: 0,
+            phoneme_input: false,
         }
     }
 
     /// `espeak_ng_SetPhonemeEvents`: `ipa` only counts when `enable` is set.
     pub fn set_phoneme_events(&mut self, enable: bool, ipa: bool) {
-        self.phoneme_events = if enable { PHONEME_EVENTS | (u32::from(ipa) * PHONEME_IPA) } else { 0 };
+        self.phoneme_events = if enable {
+            PHONEME_EVENTS | (u32::from(ipa) * PHONEME_IPA)
+        } else {
+            0
+        };
     }
 
     /// `espeak_Initialize`'s `options`: either bit turns the events on.
@@ -76,7 +83,10 @@ impl Settings {
             _ => value,
         };
         self.params[index] = new_value;
-        matches!(index, PARAM_RATE..=PARAM_RANGE | PARAM_WORDGAP | 9 | PARAM_SSML_BREAK)
+        matches!(
+            index,
+            PARAM_RATE..=PARAM_RANGE | PARAM_WORDGAP | 9 | PARAM_SSML_BREAK
+        )
     }
 
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
@@ -93,7 +103,10 @@ impl Settings {
         engine.set_punctuation_list(self.punct_chars());
         engine.set_voice_pitch(self.voice_file.as_ref().and_then(|v| v.pitch));
         engine.set_voice_file(self.voice_file.clone());
-        engine.set_phoneme_events(self.phoneme_events & PHONEME_EVENTS != 0, self.phoneme_events & PHONEME_IPA != 0);
+        engine.set_phoneme_events(
+            self.phoneme_events & PHONEME_EVENTS != 0,
+            self.phoneme_events & PHONEME_IPA != 0,
+        );
         Ok(engine)
     }
 

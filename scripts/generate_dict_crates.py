@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import shutil
+import subprocess
 from pathlib import Path
 
 
@@ -40,20 +41,29 @@ fn main() {
 
     // Generate the static array
     let mut code = String::new();
-    code.push_str("/// All data files embedded in this crate.\n");
-    code.push_str("///\n");
-    code.push_str("/// Each entry is `(relative_path, file_bytes)`.\n");
-    code.push_str("pub static ALL_FILES: &[(&str, &[u8])] = &[\n");
+    code.push_str(
+        "/// All data files embedded in this crate.\n",
+    );
+    code.push_str(
+        "///\n",
+    );
+    code.push_str(
+        "/// Each entry is `(relative_path, file_bytes)`.\n",
+    );
+    code.push_str(
+        "pub static ALL_FILES: &[(&str, &[u8])] = &[\n",
+    );
     for rel in &entries {
-        let abs_expr = format!(
-            r#"concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/data/{rel}\")"#
-        );
-        code.push_str(&format!("    ({rel:?}, include_bytes!({abs_expr})),\n"));
+        let abs_expr = format!(r#"concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/data/{rel}\")"#);
+        code.push_str(&format!(
+            "    ({rel:?}, include_bytes!({abs_expr})),\n"
+        ));
     }
-    code.push_str("];\n");
+    code.push_str(
+        "];\n",
+    );
 
-    fs::write(format!("{out_dir}/files.rs"), code)
-        .expect("could not write generated files.rs");
+    fs::write(format!("{out_dir}/files.rs"), code).expect("could not write generated files.rs");
 
     println!("cargo:rerun-if-changed=data");
     println!("cargo:rerun-if-changed=build.rs");
@@ -320,6 +330,7 @@ def update_root_files(langs: list[str]) -> None:
     ROOT_CARGO_TOML.write_text(cargo_text, encoding="utf-8")
 
     ROOT_BUNDLED_DATA_RS.write_text(generate_bundled_data_rs(langs), encoding="utf-8")
+    subprocess.run(["rustfmt", "--edition", "2021", str(ROOT_BUNDLED_DATA_RS)], check=True)
 
 
 def main() -> None:

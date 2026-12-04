@@ -55,12 +55,10 @@ pub struct AudioChunk {
 /// ```
 pub async fn synth(engine: Arc<EspeakNg>, text: impl Into<String>) -> Result<(PcmBuffer, u32)> {
     let text = text.into();
-    // `spawn_blocking` can only fail if the runtime is shutting down; surface
-    // that as an empty result rather than panicking in the caller's task.
-    match tokio::task::spawn_blocking(move || engine.with_isolated_state(|| engine.synth(&text))).await {
-        Ok(result) => result,
-        Err(_) => Ok((Vec::new(), 0)),
-    }
+    // A join error means the task panicked or the runtime is shutting down.
+    tokio::task::spawn_blocking(move || engine.with_isolated_state(|| engine.synth(&text)))
+        .await
+        .map_err(std::io::Error::other)?
 }
 
 /// Synthesize `text`, streaming each clause's audio through the returned
@@ -132,13 +130,38 @@ mod tests {
             eprintln!("[SKIP] no en data");
             return;
         }
-        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
         rt.block_on(async {
             let e = engine();
             let (pcm, rate) = synth(Arc::clone(&e), "hello world").await.unwrap();
             assert_eq!(rate, e.sample_rate());
-            assert_eq!(pcm, e.synth("hello world").unwrap().0, "async result must match sync");
+            assert_eq!(
+                pcm,
+                e.synth("hello world").unwrap().0,
+                "async result must match sync"
+            );
         });
+    }
+
+    #[test]
+    fn a_task_the_runtime_cannot_run_is_an_error() {
+        if !have_data() {
+            eprintln!("[SKIP] no en data");
+            return;
+        }
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let handle = rt.handle().clone();
+        drop(rt);
+        let result = handle.block_on(synth(engine(), "hello"));
+        assert!(
+            result.is_err(),
+            "got {:?} samples",
+            result.map(|(pcm, _)| pcm.len())
+        );
     }
 
     /// Concurrent calls on one engine never see each other's carried state: every one renders
@@ -148,11 +171,15 @@ mod tests {
         if !have_data() {
             return;
         }
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(4).build().unwrap();
+        let rt = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(4)
+            .build()
+            .unwrap();
         rt.block_on(async {
             let e = engine();
             let fresh = e.synth("hello there, how are you?").unwrap().0;
-            e.globals().restore(&crate::synthesize::cgen::SynthGlobals::default());
+            e.globals()
+                .restore(&crate::synthesize::cgen::SynthGlobals::default());
             let tasks: Vec<_> = (0..32)
                 .map(|_| tokio::spawn(synth(Arc::clone(&e), "hello there, how are you?")))
                 .collect();
@@ -191,7 +218,11 @@ mod tests {
             assert!(chunks > 1, "a four-clause utterance should stream >1 chunk");
             assert_eq!(finals, 1, "exactly one final chunk");
             assert!(final_events > 0, "events are delivered on the final chunk");
-            assert_eq!(all, e.synth(TEXT).unwrap().0, "streamed audio must match sync");
+            assert_eq!(
+                all,
+                e.synth(TEXT).unwrap().0,
+                "streamed audio must match sync"
+            );
         });
     }
 
