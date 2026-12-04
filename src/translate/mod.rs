@@ -13176,7 +13176,13 @@ impl<'a> CodeBuilder<'a> {
                 .iter()
                 .rposition(|k| k.marker.is_none())
                 .is_some_and(|i| self.codes[i].code == crate::phoneme::PHON_PAUSE);
-        if clause.bracket_carries[token_ix] {
+        // C `TranslateWord2`: a pre-pause takes the embedded flag, so no carrying pause follows.
+        let pre_paused = self
+            .codes
+            .iter()
+            .rfind(|k| k.marker.is_none())
+            .is_some_and(|k| k.code == crate::phoneme::PHON_PAUSE);
+        if clause.bracket_carries[token_ix] && !pre_paused {
             if closed && !only_pauses_since_clause_start(&self.codes) {
                 self.codes.push(end_word_code());
             }
