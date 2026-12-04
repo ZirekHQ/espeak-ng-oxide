@@ -2211,7 +2211,8 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
 
     while let Some(c) = chars.next() {
         let previous = before.replace(c);
-        if clause_punctuation_class(c).is_some() {
+        // A clause text has been through `ReadClause`, which already dropped these marks.
+        if !grammar.clause_text && clause_punctuation_class(c).is_some() {
             while chars.next_if(|&n| clause_punctuation_class(n).is_some()).is_some() {}
         }
         // `\x01[±]<value><letter>` — keep it as a token so the change applies

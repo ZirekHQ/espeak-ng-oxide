@@ -104,7 +104,8 @@ pub(crate) const VOICE_CLAUSE_END: char = '\u{E003}';
 
 fn single_clause(mut tokens: Vec<Token>) -> Vec<Token> {
     let last = tokens.iter().rposition(|t| !matches!(t, Token::Space));
-    let closing = last.filter(|&i| matches!(tokens[i], Token::ClauseBoundary(_)));
+    // `ReadClause` strips its terminator, so these marks left at the end are text.
+    let closing = last.filter(|&i| matches!(tokens[i], Token::ClauseBoundary(c) if !";!?,:".contains(c)));
     let kept_dots: Vec<bool> = (0..tokens.len()).map(|i| super::follows_colon_digits(&tokens, i)).collect();
     for (i, t) in tokens.iter_mut().enumerate() {
         match *t {

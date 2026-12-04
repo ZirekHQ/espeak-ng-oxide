@@ -82,6 +82,33 @@ fn double_brackets_are_not_phoneme_input_unless_asked_for() {
 }
 
 #[test]
+fn an_ignored_character_keeps_the_name_of_the_mark_after_it() {
+    for text in [";\u{ad}!", ";\u{200c}!"] {
+        assert_eq!(cli(&["-v", "en", "-m", "-q", "-x", "--", text]), "_:'Ekskl@m,eIS@n_:\n", "{text:?}");
+    }
+    assert_eq!(cli(&["-v", "en", "-m", "-q", "-x", "--", ";!"]), "\n");
+    assert_eq!(cli(&["-v", "en", "-m", "-q", "-x", "--", "!\u{ad}!"]), "_:'Ekskl@m,eIS@n_:\n");
+    assert_eq!(cli(&["-v", "en", "-m", "-q", "-x", "--", "a ;\u{ad}! b"]), "'a#\nb'i:\n");
+}
+
+#[test]
+fn a_silent_mark_gives_no_word_its_position() {
+    let mut engine = EspeakNg::builder().voice("ka").data_dir(Path::new("espeak-ng-data")).build().expect("engine");
+    engine.set_punctuation_list(Some(vec!['。', '、']));
+    engine.set_markup(true);
+    for (text, first) in [(" ? ] /", 6), ("\u{ad} ? ] /", 7)] {
+        let synthesis = engine.synth_markup_clauses(text, None).expect("synth");
+        let words: Vec<(u32, u32)> = synthesis
+            .events
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::Word(_)))
+            .map(|e| (e.text_position, e.length))
+            .collect();
+        assert_eq!(words, [(first, 1), (first + 1, 1), (first + 1, 1)], "{text:?}");
+    }
+}
+
+#[test]
 fn symbols_around_an_embedded_command_keep_their_word_positions() {
     let mut engine = EspeakNg::builder().voice("fa").data_dir(Path::new("espeak-ng-data")).build().expect("engine");
     engine.set_punctuation_list(Some(vec!['。', '、']));
