@@ -270,11 +270,13 @@ struct Carried {
     /// `SetParameter(espeakVOLUME)` ran (`espeak_Cancel` runs it for every parameter), which
     /// recomputes the generator's amplitude and drops the echo's share of it.
     volume_set: bool,
+    /// `Generate`'s `static int sourceix`, held per engine rather than per process.
+    sourceix: u32,
 }
 
 impl Default for Carried {
     fn default() -> Self {
-        Carried { slots: Vec::new(), wavegen: None, voice_changed: true, volume_set: false }
+        Carried { slots: Vec::new(), wavegen: None, voice_changed: true, volume_set: false, sourceix: 0 }
     }
 }
 
@@ -374,6 +376,7 @@ impl<'a> Renderer<'a> {
         let (stored, voice_changed, volume_set) = {
             let mut carried = self.globals.lock();
             let flags = (std::mem::take(&mut carried.voice_changed), std::mem::take(&mut carried.volume_set));
+            self.sourceix = carried.sourceix;
             (carried.wavegen.take(), flags.0, flags.1)
         };
         if let Some(mut wavegen) = stored {
@@ -391,7 +394,10 @@ impl<'a> Renderer<'a> {
 
     /// Hands the generator back for the next call.
     fn store_globals(self) -> Vec<RawEvent> {
-        self.globals.lock().wavegen = Some(self.wavegen);
+        let mut carried = self.globals.lock();
+        carried.wavegen = Some(self.wavegen);
+        carried.sourceix = self.sourceix;
+        drop(carried);
         self.events
     }
 
@@ -761,6 +767,18 @@ mod tests {
         }
         let (_, words, sentences) = Synthesizer::new(params).synthesize_codes_with_marks(&codes, &phdata).ok()?;
         Some((r.events, words, sentences))
+    }
+
+    #[test]
+    fn the_source_position_carries_to_the_next_call() {
+        let dir = Path::new("espeak-ng-data");
+        let Ok(phdata) = PhonemeData::load(dir) else { return };
+        let params = VoiceParams { lang: "en".into(), data_dir: Some(dir.to_path_buf()), ..VoiceParams::default() };
+        let globals = SynthGlobals::default();
+        let mut first = Renderer::new(&phdata, dir, &params).with_globals(&globals);
+        first.sourceix = 7;
+        first.store_globals();
+        assert_eq!(Renderer::new(&phdata, dir, &params).with_globals(&globals).sourceix, 7);
     }
 
     #[test]
