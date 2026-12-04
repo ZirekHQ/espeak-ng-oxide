@@ -224,8 +224,8 @@ impl<'a> Generator<'a> {
         self
     }
 
-    /// `Generate`'s `static int sourceix`: a clause that opens with a word with no source
-    /// position keeps the one of the clause before.
+    /// Sets the starting value of `Generate`'s `static int sourceix`, which words with no source
+    /// position keep. The caller passes the value of the clause before.
     pub fn with_sourceix(mut self, sourceix: u32) -> Self {
         self.sourceix = sourceix;
         self

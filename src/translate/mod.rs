@@ -2343,7 +2343,8 @@ impl Tokenizer<'_, '_> {
         self.tokens.push(Token::Space);
     }
 
-    /// C `TranslateClause`: the second character of a phoneme input opener follows.
+    /// C `TranslateClause`: whether the next character completes a phoneme input opener. The
+    /// text mark always does, `[` only with phoneme input on.
     fn opens_phonemes(&mut self) -> bool {
         let next = self.chars.peek().copied();
         next == Some(PHONEME_TEXT_MARK) || next == Some('[') && self.grammar.phoneme_input

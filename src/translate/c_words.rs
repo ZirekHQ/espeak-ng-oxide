@@ -787,8 +787,8 @@ fn within_word(o: &CutOptions, x: u32) -> bool {
     x == u32::from('\'') || x == 0x2019 || char::from_u32(x).is_some_and(|x| o.word_punct.contains(&x))
 }
 
-/// Whether the word is an announced-bracket marker with at most clause punctuation, which C
-/// translates to no phonemes.
+/// Whether the word holds an announced-bracket marker and otherwise only clause punctuation,
+/// spaces or NULs, which C translates to no phonemes.
 fn is_silent(word: &[u32]) -> bool {
     let marker = u32::from(super::readclause::ANNOUNCED_BRACKET);
     let clause_punct = |c: u32| char::from_u32(c).is_some_and(|c| ".,;:!?".contains(c));
