@@ -244,9 +244,26 @@ fn a_number_behind_a_clause_opening_silent_character_has_no_word_break() {
     ]);
 }
 
-// C inserts no pause before a word it respells letter by letter after another language gives up.
+// A quote the rules leave unmatched pauses the next word, also when it is in a replacement.
 #[test]
-fn a_word_respelled_after_a_language_switch_drops_the_pause_before_it() {
+fn a_quote_in_a_text_replacement_pauses_the_next_word() {
+    rows(&[
+        ("mt", "km x", "k,i:lom'etrI_:_: 'eSSe\n"),
+        ("mt", "mm x", "m,IlIm'etrI_:_: 'eSSe\n"),
+        ("mt", "km (x", "k,i:lom'etrI_:_:_:_: 'eSSe\n"),
+        ("mt", "km (\u{435}\u{442}", "k,i:lom'etrI_:_: _:(en)sI2r'IlIk_:j'E: _:sI2r'IlIk_:t'E:(mt)\n"),
+        ("mt", "km \u{435}\u{442}", "k,i:lom'etrI _:(en)sI2r'IlIk_:j'E: _:sI2r'IlIk_:t'E:(mt)\n"),
+        ("mt", "km -- \u{435}\u{442}", "k,i:lom'etrI _:(en)sI2r'IlIk_:j'E: _:sI2r'IlIk_:t'E:(mt)\n"),
+        ("mt", "x km", "'eSSe k,i:lom'etrI\n"),
+        ("mt", "km, x", "k,i:lom'etrI\n'eSSe\n"),
+        ("mt", "km 'x", "k,i:lom'etrI_:_: 'eSSe\n"),
+        ("el", "\u{3c3}' (\u{3b1}\u{3c5}\u{3c4}\u{3cc}", "s_:_: aft'o\n"),
+    ]);
+}
+
+// C inserts no pause before a word its rules abandon and respell letter by letter.
+#[test]
+fn a_word_respelled_letter_by_letter_drops_the_pause_before_it() {
     rows(&[
         ("en", "x (\u{438}\u{432}", "'Eks 'I: v'E:\n"),
         ("en", "x \u{2019}\u{438}\u{432}", "'Eks 'I: v'E:\n"),

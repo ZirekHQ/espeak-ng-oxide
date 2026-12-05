@@ -6355,6 +6355,7 @@ fn word_to_phonemes_inner(
                         &lower, dict, phdata, stress_opts, lang_opts,
                         rule_word_flags | FLAG_IN_TEXTMODE, part_expect,
                     );
+                    crate::dictionary::rules::inherit_uncovered_bracket(&lower, word);
                     // The clause-end stress attributes *do* apply, and C
                     // applies them to every word of the replacement rather than
                     // just its last — `÷` reads "divided b'aI", `es ™` "símbolo
@@ -8249,7 +8250,8 @@ fn plural_possessive_quote(tokens: &[Token], token_ix: usize) -> bool {
         && !inside_single_quotes(tokens, token_ix)
 }
 
-/// The word before `token_ix` in its clause holds a quote the rules do not cover.
+/// The word before `token_ix` in its clause, or its replacement, holds a quote the rules do
+/// not cover.
 fn previous_word_has_open_quote(
     tokens: &[Token],
     token_ix: usize,
@@ -8260,11 +8262,25 @@ fn previous_word_has_open_quote(
         .rev()
         .find(|t| !matches!(t, Token::Space | Token::WordJoin));
     match previous {
-        Some(Token::Word(w)) if w.contains('\'') => {
+        Some(Token::Word(w)) => {
             crate::dictionary::rules::word_hit_uncovered_bracket(&lowercase_for_lang(w, &options.lang))
         }
         _ => false,
     }
+}
+
+/// The bracket is a C word of its own after a word with an open quote: an apostrophe is only
+/// a pause, and a `char_plus_apostrophe` word joins the bracket to itself (`σ' (`).
+fn takes_left_over_pause(tokens: &[Token], token_ix: usize, c: char, options: &LangOptions) -> bool {
+    let joins_bracket = tokens[..token_ix]
+        .iter()
+        .rfind(|t| !matches!(t, Token::Space | Token::WordJoin))
+        .is_some_and(|t| {
+            matches!(t, Token::Word(w) if w
+                .strip_suffix('\'')
+                .is_some_and(|letter| is_char_plus_apostrophe(letter, &options.number_grammar)))
+        });
+    is_bracket(c) && c != '\'' && !joins_bracket && previous_word_has_open_quote(tokens, token_ix, options)
 }
 
 /// Whether the dictionary list pronounces `word` (`Mª`, `kg`), seen with the
@@ -13384,7 +13400,13 @@ impl<'a> CodeBuilder<'a> {
         } else {
             0
         };
-        for _ in open_pauses..pauses {
+        // C translates a bracket as a silent word, which takes a pause the word before it left.
+        let left_over = if takes_left_over_pause(tokens, token_ix, c, &self.tr.options) {
+            usize::from(plain / 2)
+        } else {
+            0
+        };
+        for _ in open_pauses..pauses + left_over {
             self.codes.push(plain_code(crate::phoneme::PHON_PAUSE));
         }
         if closed && !only_pauses_since_clause_start(&self.codes) {
@@ -13535,7 +13557,10 @@ impl<'a> CodeBuilder<'a> {
         if self.option_emphasis >= 3 && pre_pause < 1 && (spoken || emphasized_silent) {
             pre_pause = 1;
         }
-        if is_word_token(token) && previous_word_has_open_quote(tokens, token_ix, &self.tr.options) {
+        if is_word_token(token)
+            && entry.word_group != Some(token_ix)
+            && previous_word_has_open_quote(tokens, token_ix, &self.tr.options)
+        {
             pre_pause = pre_pause.max(i32::from(self.tr.options.bracket_pause.0));
         }
         pre_pause
