@@ -40,6 +40,27 @@ fn an_emphasized_letter_read_by_name_does_not_lower_the_word_before() {
     ]);
 }
 
+// C gives every word under emphasis a pre-pause, a symbol read by name included.
+#[test]
+fn an_emphasized_symbol_has_a_pause_before_it() {
+    rows(&[
+        ("en", "cat \u{1}3F+ dog", "k,at_! pl'Vs_! d'0g\n"),
+        ("en", "cat \u{1}3F# dog", "k,at_! h'aS_! d'0g\n"),
+        ("en", "z \u{1}3F$", "z,Ed_! d'0l3\n"),
+    ]);
+}
+
+// A symbol glued to the one before it is part of the same C word and takes no pause of its own.
+#[test]
+fn a_symbol_glued_behind_a_dot_has_no_second_emphasis_pause() {
+    let engine = espeak_ng::EspeakNg::builder()
+        .voice("sk")
+        .data_dir(std::path::Path::new("espeak-ng-data"))
+        .build()
+        .expect("sk data loads");
+    assert_eq!(engine.synth("\u{1}3F.@").expect("synth").0.len(), 19893);
+}
+
 // A bracket's pause opens the clause, so no word break comes between it and a number, whether or
 // not a blank follows the bracket.
 #[test]

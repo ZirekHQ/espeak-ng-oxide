@@ -13403,7 +13403,12 @@ impl<'a> CodeBuilder<'a> {
             pre_pause = 4;
             self.prepause_timeout = 3;
         }
-        if self.option_emphasis >= 3 && pre_pause < 1 && (is_word_token(token) || emphasized_dot) {
+        let opens_word = matches!(
+            token_ix.checked_sub(1).and_then(|i| tokens.get(i)),
+            None | Some(Token::Space | Token::Embedded(_))
+        );
+        let spoken = is_word_token(token) || (opens_word && entry.kind == TranslateEntryKind::Word);
+        if self.option_emphasis >= 3 && pre_pause < 1 && (spoken || emphasized_dot) {
             pre_pause = 1;
         }
         if is_word_token(token) && previous_word_has_open_quote(tokens, token_ix, &self.tr.options) {
