@@ -11724,6 +11724,8 @@ pub struct Translator {
     data_dir: PathBuf,
     loaded: std::sync::Mutex<Option<std::sync::Arc<LoadedData>>>,
     phoneme_input: bool,
+    /// For a switched translator: C's `FLAG_EMPHASIZED` on the word it re-reads.
+    switched_emphasized: bool,
 }
 
 /// The dictionary and selected phoneme table for one language, loaded once per
@@ -11762,7 +11764,7 @@ impl Translator {
         if let Some(bits) = crate::voices::voice_apostrophe(&dir, base) {
             options.number_grammar.apostrophe = bits as u8;
         }
-        Ok(Translator { options, data_dir: dir, loaded: std::sync::Mutex::new(None), phoneme_input: false })
+        Ok(Translator { options, data_dir: dir, loaded: std::sync::Mutex::new(None), phoneme_input: false, switched_emphasized: false })
     }
 
     /// Makes translation read `[[ ]]` as phoneme input, as C's `espeakPHONEMES` does. Off for
@@ -12326,7 +12328,10 @@ impl Translator {
                 .as_ref()
                 .and_then(|(en, dict)| en.symbol_switch_word(dict, c, by_name))
         };
-        let (emphasized, end_emphasis) = emphasized_tokens(&tokens, start_emphasis);
+        let (mut emphasized, end_emphasis) = emphasized_tokens(&tokens, start_emphasis);
+        if self.switched_emphasized {
+            emphasized.fill(true);
+        }
         let (mut entries, swallowed, replaced) = build_translate_entries(
             &tokens,
             dict,
@@ -12993,7 +12998,9 @@ impl<'a> CodeBuilder<'a> {
             Token::Number(n) => Some(n.surface().to_string()),
             _ => None,
         });
+        let emphasized = self.option_emphasis >= 3;
         if let Some(tr) = self.switch_cache.get_mut(target) {
+            tr.switched_emphasized = emphasized;
             tr.options.switched_last = last_in_clause;
             tr.options.switched_after = digits_before;
         }
@@ -13061,7 +13068,8 @@ impl<'a> CodeBuilder<'a> {
         if !name.is_empty() && self.open_switch.take().is_some() {
             self.codes.push(switch_marker(&self.tr.options.lang));
         }
-        self.open_switch_group(token_ix, target, name, hyphen_joined);
+        let pause_opens_clause = self.option_emphasis >= 3 && self.pre_pause(token_ix);
+        self.open_switch_group(token_ix, target, name, hyphen_joined || pause_opens_clause);
         // Drop the inner clause boundary; this is one word inside the outer clause.
         self.codes.extend(sw.into_iter().filter(|c| !(c.is_boundary && c.code == 0)));
         let before_stream = (token_ix + 1..clause.tokens.len())
@@ -13074,7 +13082,8 @@ impl<'a> CodeBuilder<'a> {
         self.from_dict.resize(self.codes.len(), false);
     }
 
-    fn open_switch_group(&mut self, token_ix: usize, target: &str, name: &[u8], hyphen_joined: bool) {
+    /// `joined`: no word break goes in front of the group.
+    fn open_switch_group(&mut self, token_ix: usize, target: &str, name: &[u8], joined: bool) {
         let word_open = self
             .codes
             .iter()
@@ -13083,7 +13092,7 @@ impl<'a> CodeBuilder<'a> {
             && !only_pauses_since_clause_start(&self.codes);
         let follows_stream = previous_entry_kind(&self.prev_spoken_at, &self.clause.entries, token_ix)
             == Some(&TranslateEntryKind::Stream);
-        if word_open && self.open_switch.is_none() && !hyphen_joined && !follows_stream {
+        if word_open && self.open_switch.is_none() && !joined && !follows_stream {
             self.codes.push(end_word_code());
         }
         self.codes.extend(name.iter().map(|&b| plain_code(b)));
@@ -13405,7 +13414,7 @@ impl<'a> CodeBuilder<'a> {
         }
         let opens_word = matches!(
             token_ix.checked_sub(1).and_then(|i| tokens.get(i)),
-            None | Some(Token::Space | Token::Embedded(_))
+            None | Some(Token::Space | Token::Embedded(_) | Token::Word(_) | Token::Number(_) | Token::Digits(_))
         );
         let spoken = is_word_token(token) || (opens_word && entry.kind == TranslateEntryKind::Word);
         if self.option_emphasis >= 3 && pre_pause < 1 && (spoken || emphasized_dot) {

@@ -50,6 +50,16 @@ fn an_emphasized_symbol_has_a_pause_before_it() {
     ]);
 }
 
+// A symbol glued behind a word or a number opens a C word of its own.
+#[test]
+fn an_emphasized_symbol_glued_behind_a_word_has_a_pause_before_it() {
+    rows(&[
+        ("en", "\u{1}3Fcat+", "_!k'at_! pl'Vs\n"),
+        ("en", "\u{1}3F5#", "_!f'aIv_! h'aS\n"),
+        ("en", "\u{1}3Fcat++", "_!k'at_! pl'Vspl'Vs\n"),
+    ]);
+}
+
 // A symbol glued to the one before it is part of the same C word and takes no pause of its own.
 #[test]
 fn a_symbol_glued_behind_a_dot_has_no_second_emphasis_pause() {
@@ -59,6 +69,17 @@ fn a_symbol_glued_behind_a_dot_has_no_second_emphasis_pause() {
         .build()
         .expect("sk data loads");
     assert_eq!(engine.synth("\u{1}3F.@").expect("synth").0.len(), 19893);
+}
+
+// C emphasizes a word before it translates it, so a word read in another language takes the
+// emphasis stress and the pause too.
+#[test]
+fn an_emphasized_word_of_another_language_keeps_its_emphasis() {
+    rows(&[
+        ("id", "\u{1}3F\u{62d}\u{628}", "_!(ar)H'ub:(id)\n"),
+        ("id", "\u{1}3F\u{62d}\u{628} *", "_!(ar)H'ub:(id)_! b'intaN\n"),
+        ("en", "x \u{1}3F\u{62d}\u{628} \u{1}1F dog", ",Eks_! (ar)H'ub:(en) d'0g\n"),
+    ]);
 }
 
 // A bracket's pause opens the clause, so no word break comes between it and a number, whether or
