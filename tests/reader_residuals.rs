@@ -254,6 +254,7 @@ fn a_word_respelled_after_a_language_switch_drops_the_pause_before_it() {
         ("en", "\u{ff1b}\u{2019}\u{438}\u{432}", "'I: v'E:\n"),
         ("mt", "\u{ff1b}\u{2019}\u{438}\u{432}", "_:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
         ("en", "x (\u{438}", "'Eks_:_: 'I:\n"),
+        ("ms", ")\u{1}@\u{fb01}e", "_:_:a k'EOng k,odeh'uR2uf_|'Ef_|b'i:_|k'osoN_|s'atu_: 'i:\n"),
     ]);
 }
 
