@@ -588,12 +588,10 @@ fn tie_phoneme_name(name: &str, tie: char) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_data;
 
     fn data() -> Option<PhonemeData> {
-        let dir = std::path::Path::new("espeak-ng-data");
-        dir.join("phontab")
-            .exists()
-            .then(|| PhonemeData::load(dir).ok())?
+        test_data::load(PhonemeData::load)
     }
 
     /// The mnemonic fallback keeps a vowel's `-` (French `@-` → `ə-`) and drops
