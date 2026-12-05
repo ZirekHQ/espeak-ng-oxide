@@ -5,7 +5,8 @@
 // to master and the accompanying engine fixes landed.  Every expectation here
 // was checked against a locally built upstream binary of the same revision.
 //
-// Skips when `espeak-ng-data` is absent.
+// Skips when `espeak-ng-data` is absent.  The tests that read `ESPEAK_DATA_PATH`
+// also skip when it is unset.
 
 mod repo_data;
 

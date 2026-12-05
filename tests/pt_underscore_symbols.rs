@@ -2,7 +2,7 @@
 // is silent in running text; the name is for spelling the character.
 //
 // Values from a locally built upstream `espeak-ng` (`f0fb11a8`).
-// Skips when the pt voice data is absent.
+// Skips when `espeak-ng-data` is absent.
 
 mod repo_data;
 

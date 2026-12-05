@@ -12,9 +12,10 @@
 mod repo_data;
 
 use espeak_ng::analysis::{Pcm, PitchOptions};
+use espeak_ng::EspeakNg;
 
 fn synth_voice(voice: &str, text: &str) -> Option<Pcm> {
-    let (samples, rate) = repo_data::load(|_| espeak_ng::text_to_pcm(voice, text))?;
+    let (samples, rate) = repo_data::load(|dir| EspeakNg::with_data_dir(voice, dir)?.synth(text))?;
     assert!(!samples.is_empty(), "{voice}: no audio for {text:?}");
     Some(Pcm::from_samples(samples, rate))
 }
