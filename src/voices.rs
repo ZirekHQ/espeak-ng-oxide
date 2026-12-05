@@ -1215,7 +1215,9 @@ mod tests {
     #[test]
     fn every_entry_has_language_and_name() {
         let Some(d) = test_data::dir() else { return };
-        for v in list_voices(&d) {
+        let voices = list_voices(&d);
+        assert!(!voices.is_empty(), "no voices in {}", d.display());
+        for v in voices {
             assert!(!v.language.is_empty(), "empty language in {}", v.file);
             assert!(!v.name.is_empty(), "empty name in {}", v.file);
         }

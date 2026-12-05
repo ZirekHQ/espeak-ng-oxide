@@ -18039,7 +18039,9 @@ mod tests {
     fn translator_new_strips_variant() {
         // `en+f3` must resolve the `en` language data, not a nonexistent
         // `en+f3` dict — the variant is acoustic-only.
-        let t = Translator::new_default("en+f3").unwrap();
+        let Some(t) = test_data::translator("en+f3") else {
+            return;
+        };
         assert_eq!(t.options.lang, "en");
     }
 
@@ -18051,8 +18053,10 @@ mod tests {
     }
 
     #[test]
-    fn translator_new_default_normalizes_voice_tag() {
-        let t = Translator::new_default("en_US").unwrap();
+    fn translator_new_normalizes_voice_tag() {
+        let Some(t) = test_data::translator("en_US") else {
+            return;
+        };
         assert_eq!(t.options.lang, "en-us");
     }
 

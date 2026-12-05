@@ -614,9 +614,7 @@ mod tests {
     #[test]
     fn program_ipa_beats_the_mnemonic() {
         let Some(mut phdata) = data() else { return };
-        if phdata.select_table_by_name("es").is_err() {
-            return;
-        }
+        phdata.select_table_by_name("es").expect("es phoneme table");
         let code = (0..255u8).find(|&c| phdata.get(c).is_some_and(|p| p.mnemonic_str() == "i;"));
         let Some(code) = code else { return };
         assert_eq!(
