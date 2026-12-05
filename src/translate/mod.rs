@@ -1706,7 +1706,10 @@ fn portuguese_number_word(token: &NumberToken) -> Option<String> {
 fn normalize_apostrophes(text: &str) -> std::borrow::Cow<'_, str> {
     const SMART: [char; 4] = ['\u{2019}', '\u{00B4}', '\u{2032}', '\u{0092}'];
     let chars: Vec<char> = text.chars().collect();
-    let apostrophe = |i: usize| SMART.contains(&chars[i]) || lost_smart_quote(&chars, i);
+    let command_ends = embedded_command_ends(&chars);
+    let after_command = |i: usize| i.checked_sub(1).is_some_and(|p| command_ends.contains(&p));
+    let apostrophe =
+        |i: usize| SMART.contains(&chars[i]) || lost_smart_quote(&chars, i) && !after_command(i);
     if !(0..chars.len()).any(apostrophe) {
         return std::borrow::Cow::Borrowed(text);
     }
