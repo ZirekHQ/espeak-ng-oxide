@@ -12998,7 +12998,7 @@ impl<'a> CodeBuilder<'a> {
             Token::Number(n) => Some(n.surface().to_string()),
             _ => None,
         });
-        let emphasized = self.option_emphasis >= 3;
+        let emphasized = self.option_emphasis >= 3 && tokens.get(token_ix).is_some_and(is_word_token);
         if let Some(tr) = self.switch_cache.get_mut(target) {
             tr.switched_emphasized = emphasized;
             tr.options.switched_last = last_in_clause;

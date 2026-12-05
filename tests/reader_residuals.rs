@@ -78,6 +78,16 @@ fn an_emphasis_pause_separates_two_words_of_the_same_other_language() {
     ]);
 }
 
+// C reads a symbol another language names without the emphasis stress, so the word before it
+// keeps its own.
+#[test]
+fn an_emphasized_symbol_named_by_another_language_does_not_lower_the_word_before() {
+    rows(&[
+        ("am", "5\u{1}3F~", "?'ammyst_! (en)t'Ild@(am)\n"),
+        ("am", "1.5\u{1}3F#", "?'and _n'@t`yb ?'ammyst_! (en)h'aS(am)\n"),
+    ]);
+}
+
 // C `CalcPitches` returns before the emphasis lowering for a tone language.
 #[test]
 fn a_tone_language_does_not_lower_the_word_before_an_emphasized_one() {
