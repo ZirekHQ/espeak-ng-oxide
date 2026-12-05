@@ -707,9 +707,7 @@ impl EspeakNg {
     /// # Ok::<(), espeak_ng::Error>(())
     /// ```
     pub fn text_to_phonemes(&self, text: &str) -> Result<String> {
-        let installed = self.installed_voices();
-        let translator = self.make_translator(&installed)?;
-        translator.text_to_ipa(text)
+        self.phoneme_translator()?.text_to_ipa(text)
     }
 
     /// Translate text to IPA, one entry per source word.
@@ -717,8 +715,7 @@ impl EspeakNg {
     /// Rust form of upstream's proposed `espeak_TextToWordPhonemePairs`
     /// (PR #2533).  See [`crate::translate::Translator::text_to_ipa_words`].
     pub fn text_to_phoneme_words(&self, text: &str) -> Result<Vec<crate::translate::WordPhonemes>> {
-        self.make_translator(&self.installed_voices())?
-            .text_to_ipa_words(text)
+        self.phoneme_translator()?.text_to_ipa_words(text)
     }
 
     /// Translate text to IPA and report how the last clause ended.
@@ -729,9 +726,7 @@ impl EspeakNg {
         &self,
         text: &str,
     ) -> Result<(String, crate::translate::ClauseTerminator)> {
-        let installed = self.installed_voices();
-        let translator = self.make_translator(&installed)?;
-        translator.text_to_ipa_with_terminator(text)
+        self.phoneme_translator()?.text_to_ipa_with_terminator(text)
     }
 
     /// Translate text to IPA with configurable output formatting.
@@ -743,9 +738,7 @@ impl EspeakNg {
         text: &str,
         options: TextToPhonemesOptions,
     ) -> Result<String> {
-        let installed = self.installed_voices();
-        let translator = self.make_translator(&installed)?;
-        translator.text_to_ipa_with_options(
+        self.phoneme_translator()?.text_to_ipa_with_options(
             text,
             options.preserve_punctuation,
             options.flatten_clauses,
@@ -1637,6 +1630,14 @@ impl EspeakNg {
         crate::voices::list_voices(&self.data_dir)
     }
 
+    fn phoneme_translator(&self) -> Result<Translator> {
+        let installed = match self.voice_file {
+            Some(_) => Vec::new(),
+            None => self.installed_voices(),
+        };
+        self.make_translator(&installed)
+    }
+
     fn make_translator(&self, installed: &[VoiceEntry]) -> Result<Translator> {
         let mut t = Translator::new(self.voice_spec.effective_lang(), Some(&self.data_dir))?;
         t.set_phoneme_input(self.phoneme_input);
@@ -1883,8 +1884,6 @@ impl EspeakNg {
             // declares one (the built-in table is English's).
             stress_lengths,
             klatt,
-            // `intonation <n>` from the language's voice file, when it sets one
-            // (upstream #1466: read the language configuration from data).
             // `intonation <n>` from the language's voice file, when it sets one
             // (upstream #1466: read the language configuration from data).
             intonation_group: language
