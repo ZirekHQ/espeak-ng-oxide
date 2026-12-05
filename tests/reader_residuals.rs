@@ -177,6 +177,53 @@ fn a_silent_character_behind_a_clause_opening_bracket_leaves_no_word_break() {
     ]);
 }
 
+// A silent character is a C word, so a dash or quote behind it is not clause-initial.
+#[test]
+fn a_pause_behind_a_clause_opening_silent_character_is_kept() {
+    rows(&[
+        ("en", "\u{3008} --a", "_:_:'eI\n"),
+        ("en", "x. \u{3008}--a", "'Eks\n_:_:'eI\n"),
+        ("en", "\u{3008}\u{2019} a", "_:_:'eI\n"),
+        ("en", "\u{3008}\u{3008}--a", "_:_:'eI\n"),
+        ("en", "\u{3008} --(a", "_:_:_:_:'eI\n"),
+    ]);
+}
+
+// C gives the word behind a bracket the longer of the bracket's pause and the quote's or dash's.
+#[test]
+fn a_quote_or_dash_behind_a_pending_bracket_pause_adds_none() {
+    rows(&[
+        ("en", "( 'a", "_:_:'eI\n"),
+        ("en", "x. ( 'a", "'Eks\n_:_:'eI\n"),
+        ("en", "\"\u{3008} --a", "_:_:'eI\n"),
+    ]);
+}
+
+// A silent character or bracket is a C word, so the word before it is not at the clause end.
+#[test]
+fn a_word_followed_by_a_silent_character_is_not_at_the_clause_end() {
+    rows(&[
+        ("en", "a\u{3008}", "'a#\n"),
+        ("en", "a )", "'a#\n"),
+        ("en", "a \"", "'a#\n"),
+        ("en", "a '", "'eI\n"),
+        ("en", "a -", "'eI\n"),
+    ]);
+}
+
+// A silent character between a switched word and the next one does not hold back the switch.
+#[test]
+fn a_switch_closes_on_its_word_across_a_silent_character() {
+    rows(&[
+        ("yue", "o\u{3008} 1", "(en)'oU1(yue)_| j'a1t_|\n"),
+        ("yue", "o \u{3008} 1", "(en)'oU1(yue)_| j'a1t_|\n"),
+        ("yue", "o\u{3008}, o", "(en)'oU1(yue)_|\n(en)'oU1(yue)_|\n"),
+        ("yue", "o\u{3008}", "(en)'oU1(yue)_|\n"),
+        ("cmn", "\u{627}\u{645}\u{3008} 1", "(ar)'a55m(cmn)_| j'i55_|\n"),
+        ("cmn", "\u{627}\u{645}\u{3008} \u{627}\u{645}", "(ar)'a55m_| 'a55m(cmn)_|\n"),
+    ]);
+}
+
 // C `CalcPitches` returns before the emphasis lowering for a tone language.
 #[test]
 fn a_tone_language_does_not_lower_the_word_before_an_emphasized_one() {

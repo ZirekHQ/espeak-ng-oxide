@@ -7051,6 +7051,16 @@ fn spaced_dash(tokens: &[Token], ix: usize) -> bool {
     dash_is_blank(tokens, ix) && !second_of_pair && !pause_pending(tokens, ix)
 }
 
+/// Whether the C word before the one at `ix` is a bracket, whose pause the next word takes.
+fn bracket_word_before(tokens: &[Token], silent: &[bool], ix: usize) -> bool {
+    let opener = (0..ix).rev().find(|&j| match tokens.get(j) {
+        Some(Token::Space | Token::Punctuation('-')) => false,
+        Some(Token::Punctuation(_) | Token::Operator(_)) => silent.get(j) == Some(&true),
+        _ => true,
+    });
+    matches!(opener.and_then(|j| tokens.get(j)), Some(Token::Punctuation(p)) if is_bracket(*p))
+}
+
 /// Whether the pause of an earlier bracket or dash still waits for a word.
 fn pause_pending(tokens: &[Token], ix: usize) -> bool {
     let last = tokens.iter().take(ix).enumerate().rev().find(|(_, t)| !matches!(t, Token::Space));
@@ -7568,16 +7578,17 @@ fn ellipsis_for_dot_runs(text: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(out)
 }
 
-/// For each token, whether an earlier / later token of the same clause has a
-/// spoken (non-empty) entry. One pass each way instead of a scan per token.
-fn clause_spoken_flags(tokens: &[Token], entries: &[TranslateEntry]) -> (Vec<bool>, Vec<bool>) {
+/// For each token, whether the same clause has a C word before it (spoken or marked in
+/// `silent`) and a spoken entry after it. One pass each way instead of a scan per token.
+fn clause_spoken_flags(tokens: &[Token], entries: &[TranslateEntry], silent: &[bool]) -> (Vec<bool>, Vec<bool>) {
     let spoken = |i: usize| entries[i].phonemes.iter().any(|&b| b != 0);
+    let word_before = |i: usize| spoken(i) || silent.get(i) == Some(&true);
     let boundary = |i: usize| matches!(tokens[i], Token::ClauseBoundary(_));
     let mut before = Vec::with_capacity(tokens.len());
     let mut seen = false;
     for i in 0..tokens.len() {
         before.push(seen);
-        seen = !boundary(i) && (seen || spoken(i));
+        seen = !boundary(i) && (seen || word_before(i));
     }
     let mut after = vec![false; tokens.len()];
     let mut ahead = false;
@@ -10479,7 +10490,7 @@ pub(crate) fn build_translate_entries(
     // it both *takes* a clause position (`👍` alone is clause-final and keeps
     // "up" stressed; `a 👍 b` reduces it) and *occupies* one, which stops the
     // word before it from being clause-final (`a ÷` reads "a#", not "'eI").
-    // Punctuation that is not spoken does neither.
+    // Punctuation that is not spoken takes no position, but can still stop `at_end`.
     let word_like: Vec<bool> = tokens
         .iter()
         .map(|t| match t {
@@ -10507,7 +10518,7 @@ pub(crate) fn build_translate_entries(
                 .iter()
                 .enumerate()
                 .take_while(|(_, t)| !matches!(t, Token::ClauseBoundary(_)))
-                .any(|(k, _)| word_like[i + 1 + k]);
+                .any(|(k, _)| word_like[i + 1 + k] || stays_a_word(tokens, i + 1 + k));
         }
     }
     if options.switched {
@@ -12914,7 +12925,7 @@ impl<'a> CodeBuilder<'a> {
     ) -> Self {
         let (tokens, entries) = (&clause.tokens, &clause.entries);
         let (prev_spoken_at, next_spoken_at) = spoken_neighbours(tokens, entries);
-        let (spoken_before_clause, spoken_after) = clause_spoken_flags(tokens, entries);
+        let (spoken_before_clause, spoken_after) = clause_spoken_flags(tokens, entries, &clause.silent_words);
         Self {
             tr,
             clause,
@@ -13335,7 +13346,8 @@ impl<'a> CodeBuilder<'a> {
         };
         let pauses = usize::from(pauses);
         // C keeps the longer of two glued pre-pauses, so an open pause counts toward this one.
-        let open_pauses = if tight_after_bracket || quote_after_quote {
+        let behind_bracket_word = matches!(c, '\'' | '-') && bracket_word_before(tokens, &clause.silent_words, token_ix);
+        let open_pauses = if tight_after_bracket || quote_after_quote || behind_bracket_word {
             self.codes
                 .iter()
                 .rev()
@@ -14295,7 +14307,10 @@ fn insert_word_gaps(
             let boundaries = codes[at..]
                 .iter()
                 .take_while(|c| {
-                    (c.is_boundary || (c.code == PHON_END_WORD && c.marker.is_none())) && c.clause_char.is_none()
+                    (c.is_boundary
+                        || matches!(c.marker, Some(CodeMarker::Punctuation(_)))
+                        || (c.code == PHON_END_WORD && c.marker.is_none()))
+                        && c.clause_char.is_none()
                 })
                 .count();
             let hoist = closes_switch(codes.get(at + boundaries), voice_lang);
