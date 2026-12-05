@@ -78,6 +78,15 @@ fn an_emphasis_pause_separates_two_words_of_the_same_other_language() {
     ]);
 }
 
+// C `CalcPitches` returns before the emphasis lowering for a tone language.
+#[test]
+fn a_tone_language_does_not_lower_the_word_before_an_emphasized_one() {
+    rows(&[
+        ("vi", "x \u{1}3Fca", "'i3c_!_| k'a:7_|\n"),
+        ("yue", "x \u{1}3Fca", "(en)'E1ks(yue)_!_| (en)k'A:1(yue)_|\n"),
+    ]);
+}
+
 // A symbol glued to the one before it is part of the same C word and takes no pause of its own.
 #[test]
 fn a_symbol_glued_behind_a_dot_has_no_second_emphasis_pause() {

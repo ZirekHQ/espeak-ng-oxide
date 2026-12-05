@@ -440,7 +440,7 @@ impl Translator {
 
     fn clause_ipa(&self, codes: &[PhonemeCode], preserve_punctuation: bool, separator: Option<char>, tie: Option<char>) -> Result<String> {
         let loaded = self.loaded_data()?;
-        let codes = super::lower_stress_before_emphasis(&without_sourceless_gaps(codes), &loaded.phdata);
+        let codes = self.lowered_codes(codes, &loaded.phdata);
         let ipa = super::phoneme_ipa::codes_to_ipa_opts(
             &codes,
             &loaded.phdata,
@@ -455,9 +455,17 @@ impl Translator {
 
     fn clause_mnemonics(&self, codes: &[PhonemeCode], sep: Option<char>, tie: Option<char>) -> Result<String> {
         let loaded = self.loaded_data()?;
-        let codes = super::lower_stress_before_emphasis(&without_sourceless_gaps(codes), &loaded.phdata);
+        let codes = self.lowered_codes(codes, &loaded.phdata);
         let x = crate::phoneme_text::format_mnemonics(&codes, &loaded.phdata, sep, tie, &self.data_dir, &self.options.lang);
         Ok(x.trim_end_matches('\n').replace('\n', " "))
+    }
+
+    fn lowered_codes(&self, codes: &[PhonemeCode], phdata: &crate::phoneme::PhonemeData) -> Vec<PhonemeCode> {
+        let codes = without_sourceless_gaps(codes);
+        if crate::dictionary::rules::tone_language(&self.options.lang) {
+            return codes.to_vec();
+        }
+        super::lower_stress_before_emphasis(&codes, phdata)
     }
 }
 
