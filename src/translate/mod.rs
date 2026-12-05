@@ -12102,6 +12102,14 @@ impl Translator {
         listed.then(|| if by_name { format!("_{c}") } else { words.join(" ") })
     }
 
+    /// Whether this language reads `c` through a text replacement, which C translates as
+    /// words, emphasis included.
+    fn replaces_symbol(&self, c: char) -> bool {
+        let ctx = LookupCtx { lookup_symbol: true, dict_condition: self.options.dict_condition, ..Default::default() };
+        let Ok(loaded) = self.loaded_data() else { return false };
+        lookup(&loaded.dict, &c.to_string(), &ctx).is_some_and(|r| r.flags1.found() && r.flags1.textmode())
+    }
+
     /// Translate free text to IPA and report how the last clause ended.
     ///
     /// The Rust form of upstream's `espeak_TextToPhonemesWithTerminator`
@@ -13042,7 +13050,14 @@ impl<'a> CodeBuilder<'a> {
             Token::Number(n) => Some(n.surface().to_string()),
             _ => None,
         });
-        let emphasized = self.option_emphasis >= 3 && tokens.get(token_ix).is_some_and(is_word_token);
+        let replaced_symbol = match tokens.get(token_ix) {
+            Some(Token::Punctuation(c) | Token::Operator(c)) => {
+                self.switch_cache.get(target).is_some_and(|tr| tr.replaces_symbol(*c))
+            }
+            _ => false,
+        };
+        let emphasized =
+            self.option_emphasis >= 3 && (replaced_symbol || tokens.get(token_ix).is_some_and(is_word_token));
         if let Some(tr) = self.switch_cache.get_mut(target) {
             tr.switched_emphasized = emphasized;
             tr.options.switched_last = last_in_clause;
@@ -13081,11 +13096,15 @@ impl<'a> CodeBuilder<'a> {
                 tr.kept_apostrophe_word(cased_word).map(|ph| named_codes(tr, &ph))
             }),
             Some(c) => self.switch_cache.get(target).and_then(|tr| {
-                self.char_name_cache
+                let mut ph = self
+                    .char_name_cache
                     .entry((target.to_string(), c))
                     .or_insert_with(|| tr.char_name_phonemes(c))
-                    .clone()
-                    .map(|ph| named_codes(tr, &ph))
+                    .clone()?;
+                if tr.switched_emphasized && !tokens.get(token_ix).is_some_and(is_word_token) {
+                    emphasize_word(&mut ph, &tr.loaded_data().ok()?.phdata);
+                }
+                Some(named_codes(tr, &ph))
             }),
             // Switching is off here: a switched word may not switch again.
             None => self
@@ -14694,6 +14713,14 @@ pub(crate) fn stress_levels(
     codes: &[PhonemeCode],
     phdata: &PhonemeData,
 ) -> (Vec<u8>, Vec<u8>) {
+    stress_levels_by(codes, |_, c| is_vowel_in(phdata, c.code))
+}
+
+fn is_vowel_in(phdata: &PhonemeData, code: u8) -> bool {
+    matches!(phdata.get(code), Some(p) if p.typ == 2 /* phVOWEL */)
+}
+
+fn stress_levels_by(codes: &[PhonemeCode], is_vowel: impl Fn(usize, &PhonemeCode) -> bool) -> (Vec<u8>, Vec<u8>) {
     let mut level = vec![NO_STRESS_LEVEL; codes.len()];
     let mut pending = 1u8; // STRESS_IS_UNSTRESSED
     for (i, c) in codes.iter().enumerate() {
@@ -14709,8 +14736,8 @@ pub(crate) fn stress_levels(
             PHON_STRESS_P => pending = 4,
             PHON_STRESS_P2 => pending = 5,
             PHON_STRESS_TONIC => pending = 6,
-            code => {
-                if matches!(phdata.get(code), Some(p) if p.typ == 2 /* phVOWEL */) {
+            _ => {
+                if is_vowel(i, c) {
                     level[i] = pending;
                     pending = 1;
                 }
@@ -14777,19 +14804,45 @@ fn syllables_lowered_by_emphasis(stress: &[u8]) -> Vec<usize> {
 
 /// The clause's codes as C prints them after `CalcPitches`: syllables an emphasized one
 /// lowered carry secondary stress (`say <emphasis>no` is `s,eI_! n'oU`).
-pub(crate) fn lower_stress_before_emphasis(codes: &[PhonemeCode], phdata: &PhonemeData) -> Vec<PhonemeCode> {
+pub(crate) fn lower_stress_before_emphasis(
+    codes: &[PhonemeCode],
+    phdata: &PhonemeData,
+    data_dir: &Path,
+    lang: &str,
+) -> Vec<PhonemeCode> {
     let mut out = codes.to_vec();
-    let mut start = 0;
-    while start <= out.len() {
-        let end = out[start..].iter().position(|c| c.is_boundary && c.code == 0).map_or(out.len(), |p| start + p);
-        lower_in_clause(&mut out[start..end], phdata);
-        start = end + 1;
+    if !out.iter().any(|c| c.code == PHON_STRESS_TONIC) {
+        return out;
+    }
+    let vowels = vowels_by_table(&out, phdata, data_dir, lang);
+    for (clause, vowel) in out.split_mut(is_clause_end).zip(vowels.split(|v| v.is_none())) {
+        lower_in_clause(clause, vowel);
     }
     out
 }
 
-fn lower_in_clause(clause: &mut [PhonemeCode], phdata: &PhonemeData) {
-    let (level, _) = stress_levels(clause, phdata);
+fn is_clause_end(c: &PhonemeCode) -> bool {
+    c.is_boundary && c.code == 0
+}
+
+/// Whether each code is a vowel of the table it is spoken with; `None` at a clause end.
+fn vowels_by_table(codes: &[PhonemeCode], phdata: &PhonemeData, data_dir: &Path, lang: &str) -> Vec<Option<bool>> {
+    let mut tables = SwitchTables::default();
+    let mut switched: Option<&str> = None;
+    codes
+        .iter()
+        .map(|c| {
+            if let Some(CodeMarker::LangSwitch(target)) = &c.marker {
+                switched = (target != lang).then_some(target.as_str());
+            }
+            let table = switched.and_then(|t| tables.get(data_dir, t)).unwrap_or(phdata);
+            (!is_clause_end(c)).then(|| is_vowel_in(table_for_code(table, phdata, c), c.code))
+        })
+        .collect()
+}
+
+fn lower_in_clause(clause: &mut [PhonemeCode], is_vowel: &[Option<bool>]) {
+    let (level, _) = stress_levels_by(clause, |i, _| is_vowel.get(i) == Some(&Some(true)));
     let vowels: Vec<usize> = (0..clause.len()).filter(|&i| level[i] != NO_STRESS_LEVEL).collect();
     let stress: Vec<u8> = vowels.iter().map(|&i| level[i]).collect();
     for syllable in syllables_lowered_by_emphasis(&stress) {

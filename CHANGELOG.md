@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A fullwidth bracket such as `（` or `［` no longer adds a pause or is read aloud: C reads it as a silent word (#132).
 - Reader path: brackets glued to an opening dash, or to an announced bracket, share one pause as in C, instead of dropping or adding one (#134).
 - Reader path: a silent word under emphasis, such as a quote or bracket, gets C's short pause before it (#131).
+- Reader path: an emphasized word, or a symbol read as words such as `+`, from another language lowers the stress of the word before it, as in C (#130).
 - Phonemes typed in `[[ ]]`, and the punctuation names the SSML reader writes that way, keep their unstressed vowels, as in C: Portuguese no longer reads the announced name of `)` with reduced vowels (#104).
 - Phoneme events raised before a synthesis call's first word keep the source position the previous call on the same engine ended at. C's `Generate` carries it the same way, but across the whole process (#104).
 - With phoneme input on, `[[ma::]]` keeps its lengtheners, also in `translate_next_clause` (#104).

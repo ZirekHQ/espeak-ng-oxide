@@ -108,6 +108,20 @@ fn an_emphasized_symbol_named_by_another_language_does_not_lower_the_word_before
     ]);
 }
 
+// C lowers the word before an emphasized one whichever table the emphasized vowel is in.
+#[test]
+fn an_emphasized_word_of_another_language_lowers_the_word_before() {
+    rows(&[
+        ("am", "5\u{1}3Fdog", "?,ammyst_! (en)d'0g(am)\n"),
+        ("am", "5 \u{1}3Fdog", "?,ammyst_! (en)d'0g(am)\n"),
+        ("am", "5\u{1}3F+", "?,ammyst_! (en)pl'Vs(am)\n"),
+        ("am", "5\u{1}3Fabout", "?,ammyst_! (en)a#b'aUt(am)\n"),
+        ("am", "x \u{1}3Fdog", "(en),Eks(am)_! (en)d'0g(am)\n"),
+        ("am", "cat\u{1}3Fdog", "(en)k,at(am)_! (en)d'0g(am)\n"),
+        ("am", "\u{1230}\u{120b}\u{121d}\u{1}3Fdog", "s,@lam_! (en)d'0g(am)\n"),
+    ]);
+}
+
 // A dash that opens the text is one C word with the brackets glued to it, and pauses once.
 #[test]
 fn brackets_glued_to_an_opening_dash_share_its_pause() {

@@ -465,7 +465,7 @@ impl Translator {
         if crate::dictionary::rules::tone_language(&self.options.lang) {
             return codes.to_vec();
         }
-        super::lower_stress_before_emphasis(&codes, phdata)
+        super::lower_stress_before_emphasis(&codes, phdata, &self.data_dir, &self.options.lang)
     }
 }
 
