@@ -211,6 +211,19 @@ fn a_word_followed_by_a_silent_character_is_not_at_the_clause_end() {
     ]);
 }
 
+// The rules see the digit glued before a letter (`D_) a (`), wherever the clause goes on.
+#[test]
+fn a_letter_glued_behind_a_number_is_read_after_its_digit() {
+    rows(&[
+        ("en", "3a\u{3008}", "Tr'i:; 'eI\n"),
+        ("en", "3a )", "Tr'i:; 'eI\n"),
+        ("en", "3a \"", "Tr'i:; 'eI\n"),
+        ("en", "3a dog", "Tr'i:; 'eI d'0g\n"),
+        ("en", "3a b", "Tr'i:; 'eI b'i:\n"),
+        ("en", "3 a )", "Tr'i:; a#\n"),
+    ]);
+}
+
 // Quote and dash pauses with no C word between them keep the longest, not their sum.
 #[test]
 fn a_quote_behind_a_pause_in_the_same_c_word_gap_adds_none() {

@@ -7120,6 +7120,15 @@ fn word_tail(word: Option<&str>) -> [u8; 8] {
     out
 }
 
+/// The digits of a number written against the word at `ix`, which a rule's pre-context reads.
+fn digits_glued_before(tokens: &[Token], ix: usize) -> Option<&str> {
+    match ix.checked_sub(1).and_then(|k| tokens.get(k)) {
+        Some(Token::Number(NumberToken::Cardinal(d) | NumberToken::Grouped(d))) => Some(d),
+        Some(Token::Number(NumberToken::Decimal { fractional, .. })) => Some(fractional),
+        _ => None,
+    }
+}
+
 fn hyphen_flags_at(tokens: &[Token], ix: usize) -> u32 {
     let joined_before = ix > 0 && matches!(tokens[ix - 1], Token::WordJoin);
     let joined_after = matches!(tokens.get(ix + 1), Some(Token::WordJoin));
@@ -10739,7 +10748,7 @@ pub(crate) fn build_translate_entries(
                     emphasized_words: word_emphasis_mask(tokens, emphasized, token_ix),
                     hyphen_after: matches!(tokens.get(token_ix + 1), Some(Token::WordJoin)),
                     hyphen_flags: hyphen_flags_at(tokens, token_ix),
-                    prev_tail: word_tail(prev_word.as_deref()),
+                    prev_tail: word_tail(digits_glued_before(tokens, token_ix).or(prev_word.as_deref())),
                     ..pos_expect_after_in(prev_word.as_deref(), dict, options.dict_condition)
                 };
                 let mut wr = word_to_phonemes_pos(&lower, dict, phdata, stress_opts, options, expect);
