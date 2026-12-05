@@ -2414,14 +2414,20 @@ impl Tokenizer<'_, '_> {
     fn wide_clause_mark(&mut self, c: char) {
         // Unspaced (`a–b`) they are dropped instead, which is C's behaviour too.
         let newline = newline_follows(self.chars.clone());
+        let mut blank = false;
         while self.chars.next_if(|ch| ch.is_whitespace()).is_some() {
             self.before = Some(' ');
+            blank = true;
         }
         if self.chars.any_alnum() || newline {
             self.tokens.push(Token::ClauseBoundary(c));
             self.chars.end_clause();
         } else {
             self.tokens.push(Token::Operator(c));
+            // A bracket behind the blank opens a word of its own, with its own pause.
+            if blank && self.chars.peek().is_some_and(|&n| is_bracket(n)) {
+                self.tokens.push(Token::Space);
+            }
         }
     }
 
@@ -13259,19 +13265,16 @@ impl<'a> CodeBuilder<'a> {
         let (plain, announced) = self.tr.options.bracket_pause;
         let tight_after_bracket = token_ix
             .checked_sub(1)
-            .is_some_and(|k| matches!(&tokens[k], Token::Punctuation(p) if is_bracket(*p)));
+            .is_some_and(|k| {
+                matches!(&tokens[k], Token::Punctuation(p) | Token::Operator(p)
+                    if is_bracket(*p) || *p == readclause::ANNOUNCED_BRACKET)
+            });
         // Quote pauses are C's `pre_pause_add`, kept as the largest before the next word.
         let quote_after_quote = c == '\''
             && tokens[..token_ix]
                 .iter()
                 .rfind(|t| !matches!(t, Token::Space))
                 .is_some_and(|t| matches!(t, Token::Punctuation('\'')));
-        let pause_open = (tight_after_bracket || quote_after_quote)
-            && self
-                .codes
-                .iter()
-                .rposition(|k| k.marker.is_none())
-                .is_some_and(|i| self.codes[i].code == crate::phoneme::PHON_PAUSE);
         // C `TranslateWord2`: a pre-pause takes the embedded flag, so no carrying pause follows.
         let pre_paused = self
             .codes
@@ -13284,16 +13287,27 @@ impl<'a> CodeBuilder<'a> {
             }
             self.codes.push(plain_code(crate::phoneme::PHON_PAUSE_VSHORT));
         }
-        let pauses = if pause_open {
-            0
-        } else if c == readclause::ANNOUNCED_BRACKET
+        let pauses = if c == readclause::ANNOUNCED_BRACKET
             || (!self.clause.number_grammar.clause_text && punct_covers(&self.tr.options, c))
         {
             announced / 2
         } else {
             plain / 2
         };
-        for _ in 0..pauses {
+        let pauses = usize::from(pauses);
+        // C keeps the longer of two glued pre-pauses, so an open pause counts toward this one.
+        let open_pauses = if tight_after_bracket || quote_after_quote {
+            self.codes
+                .iter()
+                .rev()
+                .filter(|k| k.marker.is_none())
+                .take(pauses)
+                .take_while(|k| k.code == crate::phoneme::PHON_PAUSE)
+                .count()
+        } else {
+            0
+        };
+        for _ in open_pauses..pauses {
             self.codes.push(plain_code(crate::phoneme::PHON_PAUSE));
         }
         if closed && !only_pauses_since_clause_start(&self.codes) {

@@ -88,6 +88,35 @@ fn an_emphasized_symbol_named_by_another_language_does_not_lower_the_word_before
     ]);
 }
 
+// A dash that opens the text is one C word with the brackets glued to it, and pauses once.
+#[test]
+fn brackets_glued_to_an_opening_dash_share_its_pause() {
+    rows(&[
+        ("en", "\u{2014})1", "_:_:w'0n\n"),
+        ("en", "\u{2014}) 1", "_:_:w'0n\n"),
+        ("en", "\u{2014}((1", "_:_:w'0n\n"),
+        ("en", "\u{2014})dog", "_:_:d'0g\n"),
+        ("en", "\u{2014})\u{2014}1", "_:_:w'0n\n"),
+        ("en", "\u{2014} )1", "_:_:_:_:w'0n\n"),
+    ]);
+}
+
+// A bracket glued behind an announced one takes the longer of the two pauses, not their sum.
+#[test]
+fn a_bracket_glued_behind_an_announced_one_does_not_add_its_pause() {
+    let rows: Vec<Row> = [
+        ("en", "}(0", "r'aItbreIs_:_: z'i@roU\n"),
+        ("en", "}\u{2018}dog", "r'aItbreIs_:_: d'0g\n"),
+        ("en", "}0", "r'aItbreIs_: z'i@roU\n"),
+        ("lv", "}\u{2018}0", "f'igu:Riekava ts'iet_:_: n'ulle\n"),
+        ("lv", "} \u{2018}0", "f'igu:Riekava ts'iet_:_:_: n'ulle\n"),
+    ]
+    .iter()
+    .map(|&(voice, input, x)| Row { voice, input, x: Some(x), ..Row::default() })
+    .collect();
+    assert_reader_rows_tuned(&rows, |t| t.options.punct = Some(vec!['}']), |_| {});
+}
+
 // C reads a fullwidth bracket as a silent word: no pause, no name, no new clause.
 #[test]
 fn a_fullwidth_bracket_adds_no_pause() {
