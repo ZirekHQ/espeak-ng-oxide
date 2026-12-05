@@ -120,8 +120,8 @@ fn best_aligned_snr_db(
 // ---------------------------------------------------------------------------
 // Macro: assert_matches_oracle
 //
-// Skips when the espeak-ng binary is not found.  Otherwise the port must
-// return exactly the C oracle's string; any error fails.
+// Skips when the C espeak-ng gives no output (not found, or it fails).
+// Otherwise the port must return exactly its string; any port error fails.
 // ---------------------------------------------------------------------------
 
 macro_rules! assert_matches_oracle {
