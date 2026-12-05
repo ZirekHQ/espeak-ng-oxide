@@ -211,6 +211,26 @@ fn a_word_followed_by_a_silent_character_is_not_at_the_clause_end() {
     ]);
 }
 
+// Quote and dash pauses with no C word between them keep the longest, not their sum.
+#[test]
+fn a_quote_behind_a_pause_in_the_same_c_word_gap_adds_none() {
+    rows(&[
+        ("en", "\u{ff1f}\u{201d} \u{2019}b", "_:_:b'i:\n"),
+        ("en", "a. \u{ff1f}\u{201d} \u{2019}b", "'eI\n_:_:b'i:\n"),
+        ("en", "\u{ff1f}--\u{2019}a", "_:_:'eI\n"),
+    ]);
+}
+
+// The pause a silent character keeps opens the clause, so no word break precedes a number.
+#[test]
+fn a_number_behind_a_clause_opening_silent_character_has_no_word_break() {
+    rows(&[
+        ("en", "\u{ff01}--3", "_:_:Tr'i:\n"),
+        ("en", "\u{3008} --30", "_:_:T'3:ti\n"),
+        ("en", "x. \u{ff01}--3", "'Eks\n_:_:Tr'i:\n"),
+    ]);
+}
+
 // A silent character between a switched word and the next one does not hold back the switch.
 #[test]
 fn a_switch_closes_on_its_word_across_a_silent_character() {

@@ -7051,14 +7051,18 @@ fn spaced_dash(tokens: &[Token], ix: usize) -> bool {
     dash_is_blank(tokens, ix) && !second_of_pair && !pause_pending(tokens, ix)
 }
 
-/// Whether the C word before the one at `ix` is a bracket, whose pause the next word takes.
+/// Whether the C word before the one at `ix` holds a bracket, whose pause the next word takes.
 fn bracket_word_before(tokens: &[Token], silent: &[bool], ix: usize) -> bool {
     let opener = (0..ix).rev().find(|&j| match tokens.get(j) {
         Some(Token::Space | Token::Punctuation('-')) => false,
         Some(Token::Punctuation(_) | Token::Operator(_)) => silent.get(j) == Some(&true),
         _ => true,
     });
-    matches!(opener.and_then(|j| tokens.get(j)), Some(Token::Punctuation(p)) if is_bracket(*p))
+    opener.and_then(|j| tokens.get(j..ix)).is_some_and(|word| {
+        word.iter()
+            .take_while(|t| matches!(t, Token::Punctuation(_) | Token::Operator(_)))
+            .any(|t| matches!(t, Token::Punctuation(p) if is_bracket(*p)))
+    })
 }
 
 /// Whether the pause of an earlier bracket or dash still waits for a word.
@@ -13319,12 +13323,12 @@ impl<'a> CodeBuilder<'a> {
                 matches!(&tokens[k], Token::Punctuation(p) | Token::Operator(p)
                     if is_bracket(*p) || *p == readclause::ANNOUNCED_BRACKET)
             });
-        // Quote pauses are C's `pre_pause_add`, kept as the largest before the next word.
-        let quote_after_quote = c == '\''
+        // Quote and dash pauses are C's `pre_pause_add`, kept as the largest before the next word.
+        let quote_after_pause = c == '\''
             && tokens[..token_ix]
                 .iter()
                 .rfind(|t| !matches!(t, Token::Space))
-                .is_some_and(|t| matches!(t, Token::Punctuation('\'')));
+                .is_some_and(|t| matches!(t, Token::Punctuation('\'' | '-')));
         // C `TranslateWord2`: a pre-pause takes the embedded flag, so no carrying pause follows.
         let pre_paused = self
             .codes
@@ -13347,7 +13351,7 @@ impl<'a> CodeBuilder<'a> {
         let pauses = usize::from(pauses);
         // C keeps the longer of two glued pre-pauses, so an open pause counts toward this one.
         let behind_bracket_word = matches!(c, '\'' | '-') && bracket_word_before(tokens, &clause.silent_words, token_ix);
-        let open_pauses = if tight_after_bracket || quote_after_quote || behind_bracket_word {
+        let open_pauses = if tight_after_bracket || quote_after_pause || behind_bracket_word {
             self.codes
                 .iter()
                 .rev()
@@ -13625,7 +13629,8 @@ impl<'a> CodeBuilder<'a> {
         let after_clause_start_pauses = pause_opens_clause
             || (leading_breaks > 0
                 && only_pauses_since_clause_start(&self.codes)
-                && opened_by_bracket(tokens, &clause.entries, token_ix));
+                && (opened_by_bracket(tokens, &clause.entries, token_ix)
+                    || clause.silent_words.iter().take(token_ix).any(|&silent| silent)));
         for &b in &plain[if after_clause_start_pauses { leading_breaks } else { 0 }..] {
             // `PHON_X1` marks `FLAG_DOUBLING` of the next word's initial consonant;
             // C keeps it out of the phoneme list.
