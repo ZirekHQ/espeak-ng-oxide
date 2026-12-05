@@ -9897,6 +9897,22 @@ fn is_fullwidth_clause_mark(c: char) -> bool {
     (0xFF00..=0xFFEF).contains(&(c as u32)) && is_clause_punctuation(c)
 }
 
+/// Whether a bracket stands before the token with nothing spoken between them.
+fn opened_by_bracket(tokens: &[Token], entries: &[TranslateEntry], token_ix: usize) -> bool {
+    let (Some(tokens), Some(entries)) = (tokens.get(..token_ix), entries.get(..token_ix)) else {
+        return false;
+    };
+    tokens
+        .iter()
+        .zip(entries)
+        .rfind(|(token, entry)| match token {
+            Token::Operator(c) | Token::Punctuation(c) if is_bracket(*c) => true,
+            Token::Operator(_) | Token::Punctuation('-') | Token::Space | Token::Embedded(_) => false,
+            _ => !entry.phonemes.is_empty(),
+        })
+        .is_some_and(|(token, _)| matches!(token, Token::Punctuation(p) | Token::Operator(p) if is_bracket(*p)))
+}
+
 /// The Unicode `Ellipsis` property C's `clause_type_from_codepoint` keys on.
 fn has_ellipsis_property(c: char) -> bool {
     matches!(c as u32, 0x0EAF | 0x1801 | 0x2026 | 0x22EE..=0x22F1 | 0xFE19)
@@ -13532,17 +13548,13 @@ impl<'a> CodeBuilder<'a> {
         } else {
             consume_word_break_syllabic(&entry.phonemes, self.phdata)
         };
-        let opened_by_bracket = tokens[..token_ix]
-            .iter()
-            .rfind(|t| match t {
-                Token::Operator(c) => is_bracket(*c),
-                Token::Punctuation('-') | Token::Space | Token::Embedded(_) => false,
-                _ => true,
-            })
-            .is_some_and(|t| matches!(t, Token::Punctuation(p) | Token::Operator(p) if is_bracket(*p)));
-        let after_clause_start_pauses =
-            pause_opens_clause || (opened_by_bracket && only_pauses_since_clause_start(&self.codes));
         let leading_breaks = plain.iter().take_while(|&&b| b == crate::phoneme::PHON_END_WORD).count();
+        // The walk back crosses every silent token, so it runs only while the clause is still
+        // all pauses and the word has a break to drop.
+        let after_clause_start_pauses = pause_opens_clause
+            || (leading_breaks > 0
+                && only_pauses_since_clause_start(&self.codes)
+                && opened_by_bracket(tokens, &clause.entries, token_ix));
         for &b in &plain[if after_clause_start_pauses { leading_breaks } else { 0 }..] {
             // `PHON_X1` marks `FLAG_DOUBLING` of the next word's initial consonant;
             // C keeps it out of the phoneme list.

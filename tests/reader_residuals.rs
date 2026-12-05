@@ -88,6 +88,16 @@ fn an_emphasized_symbol_named_by_another_language_does_not_lower_the_word_before
     ]);
 }
 
+// A character C reads as a silent word does not give a clause-opening pause a word break.
+#[test]
+fn a_silent_character_behind_a_clause_opening_bracket_leaves_no_word_break() {
+    rows(&[
+        ("en", "\u{2014}\u{3008}1", "_:_:w'0n\n"),
+        ("en", "\u{2014} \u{3008} 1", "_:_:w'0n\n"),
+        ("en", "(\u{e000}1", "_:_:w'0n\n"),
+    ]);
+}
+
 // C `CalcPitches` returns before the emphasis lowering for a tone language.
 #[test]
 fn a_tone_language_does_not_lower_the_word_before_an_emphasized_one() {

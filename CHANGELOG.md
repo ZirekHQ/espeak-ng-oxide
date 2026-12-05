@@ -47,6 +47,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An emphasized word that is read in another language now keeps its emphasis stress and pause, a symbol glued behind an emphasized word or number has a pause of its own, as does an emphasized symbol named by another language, and the pause falls between two words read in the same other language, as in C (#104).
 - A tone language no longer lowers the stress before an emphasized word, as in C (#129).
 - An emphasized symbol that another language names, such as `~` in an Amharic voice, no longer lowers the word before it, as in C (#130).
+- A silent character behind a clause-opening bracket or dash no longer leaves a word break before a number, as in C (#137).
 - Phonemes typed in `[[ ]]`, and the punctuation names the SSML reader writes that way, keep their unstressed vowels, as in C: Portuguese no longer reads the announced name of `)` with reduced vowels (#104).
 - Phoneme events raised before a synthesis call's first word keep the source position the previous call on the same engine ended at. C's `Generate` carries it the same way, but across the whole process (#104).
 - With phoneme input on, `[[ma::]]` keeps its lengtheners, also in `translate_next_clause` (#104).
