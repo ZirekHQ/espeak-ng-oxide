@@ -2542,10 +2542,9 @@ impl Tokenizer<'_, '_> {
         // which in several languages is "minus sign" (uk "знак мінуса", he
         // "סימן מינוס").  The currency symbol and digits tokenise normally
         // on the following iterations.
-        matches!(
-            self.tokens.last(),
-            None | Some(Token::Space | Token::WordJoin) | Some(Token::ClauseBoundary(_))
-        )
+        let before_commands = self.tokens.iter().rev().find(|t| !matches!(t, Token::Embedded(_)));
+        (matches!(self.tokens.last(), Some(Token::Space | Token::WordJoin))
+            || matches!(before_commands, None | Some(Token::ClauseBoundary(_))))
         .then_some(Token::Operator('-'))
     }
 
@@ -7389,6 +7388,20 @@ fn turned_into_blank(c: char) -> bool {
     matches!(c, '-' | '\'' | '_')
 }
 
+/// Whether the token at `ix`, which stands behind a blank or a command, is a word of its own
+/// in C's clause text.  A hyphen there is one only when neither a blank nor a hyphen follows.
+fn stays_a_word(tokens: &[Token], ix: usize) -> bool {
+    match tokens.get(ix) {
+        Some(Token::Word(_) | Token::Operator(_)) => true,
+        Some(Token::Punctuation('-')) => !matches!(
+            tokens.get(ix + 1),
+            None | Some(Token::Space | Token::Punctuation('-') | Token::ClauseBoundary(_) | Token::Number(_))
+        ),
+        Some(Token::Punctuation(c)) => !turned_into_blank(*c),
+        _ => false,
+    }
+}
+
 /// C gives a word with no phonemes a very short pause when an embedded command is attached to
 /// it (translate.c:649); the pause already in an emphasized word's phonemes serves instead.
 /// A bracket keeps its empty entry, whose pause the renderer builds, and is reported in the
@@ -7408,9 +7421,7 @@ fn carry_embedded_in_silent_words(
             .is_some_and(|t| matches!(t, Token::Embedded(_)))
     };
     for (ix, entry) in entries.iter_mut().enumerate() {
-        let is_word = matches!(tokens.get(ix), Some(Token::Word(_) | Token::Operator(_)))
-            || matches!(tokens.get(ix), Some(Token::Punctuation(c)) if !turned_into_blank(*c));
-        let silent_word = is_word && entry.phonemes.is_empty() && !swallowed.get(ix).copied().unwrap_or(false);
+        let silent_word = stays_a_word(tokens, ix) &&entry.phonemes.is_empty() && !swallowed.get(ix).copied().unwrap_or(false);
         if silent_word && !emphasized.get(ix).copied().unwrap_or(false) && carries(ix) {
             if matches!(tokens.get(ix), Some(Token::Punctuation(c)) if is_bracket(*c)) {
                 bracket_carries[ix] = true;

@@ -17,3 +17,15 @@ fn rows(rows: &[(&'static str, &'static str, &'static str)]) {
 fn a_question_mark_behind_a_command_is_not_a_lost_apostrophe() {
     rows(&[("en", "\u{1}2T?A", "_| 'eI\n"), ("en", "x \u{1}2T?A", "'Eks _| 'eI\n")]);
 }
+
+// To C the hyphen behind a command follows a blank: it stays a silent word that carries the
+// command, and before a digit it is the minus sign.
+#[test]
+fn a_hyphen_behind_a_command_is_a_word_of_its_own() {
+    rows(&[
+        ("en", "\u{1}2T-A", "_| 'eI\n"),
+        ("en", "\u{1}2T -A", "_| 'eI\n"),
+        ("en", "x \u{1}2T-A", "'Eks _| 'eI\n"),
+        ("en", "\u{1}2T-1", "m'aIn@s w'0n\n"),
+    ]);
+}
