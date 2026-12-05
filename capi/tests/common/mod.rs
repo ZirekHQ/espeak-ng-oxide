@@ -133,7 +133,10 @@ pub fn have_data() -> bool {
             assert!(dir.is_dir(), "{} is not a directory", dir.display());
             true
         }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+        Err(e)
+            if e.kind() == std::io::ErrorKind::NotFound
+                && std::env::var_os("ESPEAK_DATA_PATH").is_none() =>
+        {
             eprintln!("[SKIP] no data directory at {}", dir.display());
             false
         }
