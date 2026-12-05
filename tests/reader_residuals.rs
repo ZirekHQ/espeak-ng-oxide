@@ -60,6 +60,24 @@ fn an_emphasized_symbol_glued_behind_a_word_has_a_pause_before_it() {
     ]);
 }
 
+#[test]
+fn an_emphasized_symbol_named_by_another_language_has_a_pause_before_it() {
+    rows(&[
+        ("am", "\u{1}3F~", "_!(en)t'Ild@(am)\n"),
+        ("am", "x \u{1}3F~", "(en)'Eks(am)_! (en)t'Ild@(am)\n"),
+        ("am", "\u{1}3F5~", "_!?'ammyst_! (en)t'Ild@(am)\n"),
+    ]);
+}
+
+// C switches back for the emphasis pause, even when the next word is of the same language.
+#[test]
+fn an_emphasis_pause_separates_two_words_of_the_same_other_language() {
+    rows(&[
+        ("id", "\u{1}3F\u{62f}\u{628} \u{62f}\u{628}", "_!(ar)d'ub:(id)_! (ar)d'ub:(id)\n"),
+        ("am", "\u{1}3Fdog cat", "_!(en)d'0g(am)_! (en)k'at(am)\n"),
+    ]);
+}
+
 // A symbol glued to the one before it is part of the same C word and takes no pause of its own.
 #[test]
 fn a_symbol_glued_behind_a_dot_has_no_second_emphasis_pause() {

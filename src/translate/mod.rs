@@ -13065,7 +13065,8 @@ impl<'a> CodeBuilder<'a> {
             }
         let phonemes = &clause.entries[token_ix].phonemes;
         let name = phonemes.iter().position(|&b| b == 0).map_or(&[][..], |z| &phonemes[z + 1..]);
-        if !name.is_empty() && self.open_switch.take().is_some() {
+        let switches_back = !name.is_empty() || self.option_emphasis >= 3;
+        if switches_back && self.open_switch.take().is_some() {
             self.codes.push(switch_marker(&self.tr.options.lang));
         }
         let pause_opens_clause = self.option_emphasis >= 3 && self.pre_pause(token_ix);
@@ -13090,8 +13091,8 @@ impl<'a> CodeBuilder<'a> {
             .rposition(|k| k.marker.is_none())
             .is_some_and(|i| !self.codes[i].is_boundary)
             && !only_pauses_since_clause_start(&self.codes);
-        let follows_stream = previous_entry_kind(&self.prev_spoken_at, &self.clause.entries, token_ix)
-            == Some(&TranslateEntryKind::Stream);
+        let follows_stream = self.option_emphasis < 3
+            && previous_entry_kind(&self.prev_spoken_at, &self.clause.entries, token_ix) == Some(&TranslateEntryKind::Stream);
         if word_open && self.open_switch.is_none() && !joined && !follows_stream {
             self.codes.push(end_word_code());
         }
@@ -13416,7 +13417,8 @@ impl<'a> CodeBuilder<'a> {
             token_ix.checked_sub(1).and_then(|i| tokens.get(i)),
             None | Some(Token::Space | Token::Embedded(_) | Token::Word(_) | Token::Number(_) | Token::Digits(_))
         );
-        let spoken = is_word_token(token) || (opens_word && entry.kind == TranslateEntryKind::Word);
+        let symbol = matches!(entry.kind, TranslateEntryKind::Word | TranslateEntryKind::LangSwitch);
+        let spoken = is_word_token(token) || (opens_word && symbol);
         if self.option_emphasis >= 3 && pre_pause < 1 && (spoken || emphasized_dot) {
             pre_pause = 1;
         }
