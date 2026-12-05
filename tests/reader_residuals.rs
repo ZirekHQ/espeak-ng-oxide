@@ -294,6 +294,23 @@ fn a_mark_between_a_pause_and_a_respelled_word_takes_the_pause_when_it_is_its_ow
     ]);
 }
 
+// C ends a word at the apostrophe, so a bracket glued after it is a silent word that takes
+// the apostrophe's pause and leaves its own for the next word.
+#[test]
+fn a_bracket_glued_after_an_apostrophe_pauses_twice() {
+    rows(&[
+        ("en", "x ') c", "'Eks_:_:_:_: s'i:\n"),
+        ("en", "x ')", "'Eks_:_:\n"),
+        ("en", "x \u{2019}\u{201d} c", "'Eks_:_:_:_: s'i:\n"),
+        ("en", "/'( c", "sl'aS_:_:_:_: s'i:\n"),
+        ("en", "<')c", "_:_:_:_:s'i:\n"),
+        ("en", "x ') ') c", "'Eks_:_:_:_:_:_: s'i:\n"),
+        ("en", "x '' c", "'Eks_:_: s'i:\n"),
+        ("en", "') c", "_:_:s'i:\n"),
+        ("en", "x s') c", "'Eks 'Es_:_: s'i:\n"),
+    ]);
+}
+
 // A silent character between a switched word and the next one does not hold back the switch.
 #[test]
 fn a_switch_closes_on_its_word_across_a_silent_character() {

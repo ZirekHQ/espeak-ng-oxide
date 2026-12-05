@@ -7130,13 +7130,24 @@ fn digits_glued_before(tokens: &[Token], ix: usize) -> Option<&str> {
     }
 }
 
+/// An apostrophe C blanks when it quotes, which ends the word and pauses the next one.
+fn is_apostrophe(c: char) -> bool {
+    matches!(c, '\'' | '\u{2019}' | '\u{b4}')
+}
+
+/// Whether a bracket or quote follows as a silent word, which takes the apostrophe's pause
+/// even with nothing spoken after it.
+fn bracket_word_follows(tokens: &[Token], ix: usize) -> bool {
+    let next = tokens.iter().skip(ix + 1).find(|t| !matches!(t, Token::Space));
+    matches!(next, Some(Token::Punctuation(p)) if is_bracket(*p) && !is_apostrophe(*p))
+}
+
 /// Whether the word that takes the pause at `ix` was abandoned by the voice's rules
 /// and respelled letter by letter, which drops that pause.  Marks glued to a bracket
 /// or dash are part of its C word.  A mark after a blank or `--` takes the pause, and so
 /// does one glued to an apostrophe unless it is an apostrophe too.
 fn precedes_respelled_word(tokens: &[Token], entries: &[TranslateEntry], ix: usize) -> bool {
-    let apostrophe = |c: char| matches!(c, '\'' | '\u{2019}' | '\u{b4}');
-    let after_apostrophe = matches!(tokens.get(ix), Some(Token::Punctuation(c)) if apostrophe(*c));
+    let after_apostrophe = matches!(tokens.get(ix), Some(Token::Punctuation(c)) if is_apostrophe(*c));
     let mut blank = false;
     (ix + 1..tokens.len())
         .find(|&j| match tokens.get(j) {
@@ -7148,7 +7159,7 @@ fn precedes_respelled_word(tokens: &[Token], entries: &[TranslateEntry], ix: usi
                 let after_double_hyphen = tokens.get(..j).is_some_and(|before| {
                     matches!(before, [.., Token::Punctuation('-'), Token::Punctuation('-')])
                 });
-                blank || after_double_hyphen || (after_apostrophe && !apostrophe(*c))
+                blank || after_double_hyphen || (after_apostrophe && !is_apostrophe(*c))
             }
             _ => true,
         })
@@ -13333,7 +13344,8 @@ impl<'a> CodeBuilder<'a> {
     fn pauses_at_bracket(&self, token_ix: usize, c: char) -> bool {
         let clause = self.clause;
         let tokens = &clause.tokens;
-        let word_follows = self.spoken_after[token_ix];
+        let word_follows = self.spoken_after[token_ix]
+            || is_apostrophe(c) && bracket_word_follows(tokens, token_ix);
         // C's `words[0].pre_pause = 0` discards an apostrophe's `pre_pause_add` at clause
         // start, so `'hello` has no pause while the curly `‘hello`, a real bracket, keeps its own.
         let clause_initial_quote = c == '\''
@@ -13371,7 +13383,8 @@ impl<'a> CodeBuilder<'a> {
             .checked_sub(1)
             .is_some_and(|k| {
                 matches!(&tokens[k], Token::Punctuation(p) | Token::Operator(p)
-                    if is_bracket(*p) || *p == readclause::ANNOUNCED_BRACKET)
+                    if (is_bracket(*p) || *p == readclause::ANNOUNCED_BRACKET)
+                        && !(is_apostrophe(*p) && is_bracket(c) && !is_apostrophe(c)))
             });
         // Quote and dash pauses are C's `pre_pause_add`, kept as the largest before the next word.
         let quote_after_pause = c == '\''
