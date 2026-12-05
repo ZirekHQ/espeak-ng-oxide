@@ -13518,8 +13518,12 @@ impl<'a> CodeBuilder<'a> {
         };
         let opened_by_bracket = tokens[..token_ix]
             .iter()
-            .rfind(|t| !matches!(t, Token::Operator(_) | Token::Punctuation('-') | Token::Embedded(_)))
-            .is_some_and(|t| matches!(t, Token::Punctuation(p) if is_bracket(*p)));
+            .rfind(|t| match t {
+                Token::Operator(c) => is_bracket(*c),
+                Token::Punctuation('-') | Token::Space | Token::Embedded(_) => false,
+                _ => true,
+            })
+            .is_some_and(|t| matches!(t, Token::Punctuation(p) | Token::Operator(p) if is_bracket(*p)));
         let after_clause_start_pauses =
             pause_opens_clause || (opened_by_bracket && only_pauses_since_clause_start(&self.codes));
         let leading_breaks = plain.iter().take_while(|&&b| b == crate::phoneme::PHON_END_WORD).count();

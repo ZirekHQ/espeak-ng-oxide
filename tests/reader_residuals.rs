@@ -29,3 +29,15 @@ fn a_hyphen_behind_a_command_is_a_word_of_its_own() {
         ("en", "\u{1}2T-1", "m'aIn@s w'0n\n"),
     ]);
 }
+
+// A bracket's pause opens the clause, so no word break comes between it and a number, whether or
+// not a blank follows the bracket.
+#[test]
+fn a_number_behind_a_clause_opening_bracket_has_no_word_break() {
+    rows(&[
+        ("en", "\u{2014} 1", "_:_:w'0n\n"),
+        ("en", "\u{2014}\u{a0}10", "_:_:t'En\n"),
+        ("en", "( ( 10", "_:_:_:_:t'En\n"),
+        ("sw", "a\n\n\u{2014}\u{a0}10", "'a\n_:_:k'umi\n"),
+    ]);
+}
