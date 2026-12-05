@@ -40,6 +40,26 @@ fn an_emphasized_letter_read_by_name_does_not_lower_the_word_before() {
     ]);
 }
 
+#[test]
+fn a_silent_word_under_emphasis_has_a_pause_before_it() {
+    rows(&[
+        ("en", "cat \u{1}3F\" dog", "k,at_!_:_: d'0g\n"),
+        ("en", "cat \u{1}3F\"dog", "k,at_!_:_: d'0g\n"),
+        ("en", "cat \u{1}3F\"\" dog", "k,at_!_:_: d'0g\n"),
+        ("en", "cat \u{1}3F\" \"dog", "k,at_!_:_:_:_: d'0g\n"),
+        ("en", "\u{1}3F\" dog", "_!_:_:d'0g\n"),
+        ("en", "cat \u{1}3F\"", "k'at_!\n"),
+        ("en", "5 \u{1}3F( 5", "f,aIv_!_:_: f'aIv\n"),
+        ("en", "cat \u{1}3F) dog", "k,at_!_:_: d'0g\n"),
+        ("en", "cat \u{1}3F\u{2018}dog", "k,at_!_:_: d'0g\n"),
+        ("en", "cat \u{1}3F\u{3008} dog", "k,at_!_! d'0g\n"),
+        ("en", "cat \u{1}3F-dog", "k,at_!_! d'0g\n"),
+        ("en", "cat \u{1}3F,dog", "k,at_!_! d'0g\n"),
+        ("en", "\u{1}3Fcat\"dog", "_!k'at_!_:_: d'0g\n"),
+        ("en", "\u{1}3F\u{3008} dog", "_!_!d'0g\n"),
+    ]);
+}
+
 // C gives every word under emphasis a pre-pause, a symbol read by name included.
 #[test]
 fn an_emphasized_symbol_has_a_pause_before_it() {

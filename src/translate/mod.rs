@@ -7036,7 +7036,7 @@ fn only_pauses_since_clause_start(codes: &[PhonemeCode]) -> bool {
     let mut pauses = 0;
     loop {
         match spoken.next() {
-            Some(c) if c.code == crate::phoneme::PHON_PAUSE && !c.is_boundary => pauses += 1,
+            Some(c) if is_pre_pause_code(c.code) && !c.is_boundary => pauses += 1,
             Some(c) => return pauses > 0 && c.is_boundary && c.code == 0,
             None => return pauses > 0,
         }
@@ -7406,6 +7406,21 @@ fn stays_a_word(tokens: &[Token], ix: usize) -> bool {
         Some(Token::Punctuation(c)) => !turned_into_blank(*c),
         _ => false,
     }
+}
+
+/// Marks the silent words C sees: glued silent marks form one word, so only the first counts.
+fn opening_silent_words(tokens: &[Token], entries: &[TranslateEntry], swallowed: &[bool]) -> Vec<bool> {
+    let silent = |ix: usize| {
+        stays_a_word(tokens, ix)
+            && entries.get(ix).is_some_and(|e| e.phonemes.is_empty())
+            && !swallowed.get(ix).copied().unwrap_or(false)
+    };
+    let glued_behind_silent = |ix: usize| {
+        ix.checked_sub(1).is_some_and(|k| {
+            matches!(tokens.get(k), Some(Token::Punctuation(_) | Token::Operator(_))) && silent(k)
+        })
+    };
+    (0..entries.len()).map(|ix| silent(ix) && !glued_behind_silent(ix)).collect()
 }
 
 /// C gives a word with no phonemes a very short pause when an embedded command is attached to
@@ -12375,12 +12390,13 @@ impl Translator {
             c.emphasis = end_emphasis;
         }
         promote_translate_entries(&mut entries, &emphasized, phdata, lang, outer_continues);
+        let silent_words = opening_silent_words(&tokens, &entries, &swallowed);
         let bracket_carries = carry_embedded_in_silent_words(&tokens, &mut entries, &emphasized, &swallowed);
         if primary_bcp47_subtag(lang) == "en" {
             apply_en_or_linking_r(&mut entries, phdata);
         }
         debug_assert_eq!(tokens.len(), entries.len());
-        PreparedClause { tokens, entries, replaced, bracket_carries, number_grammar, alts, start_emphasis }
+        PreparedClause { tokens, entries, replaced, bracket_carries, silent_words, number_grammar, alts, start_emphasis }
     }
 
     fn tokenize_clause_text(
@@ -12641,6 +12657,7 @@ struct PreparedClause {
     entries: Vec<TranslateEntry>,
     replaced: Vec<Vec<String>>,
     bracket_carries: Vec<bool>,
+    silent_words: Vec<bool>,
     number_grammar: NumberGrammar,
     alts: letters::AltLangs,
     start_emphasis: i32,
@@ -13196,12 +13213,15 @@ impl<'a> CodeBuilder<'a> {
 
     fn emit_word(&mut self, token_ix: usize) {
         let token = &self.clause.tokens[token_ix];
+        // A silent word's emphasis pause comes before the pause its bracket adds for the next one.
+        let silent = self.option_emphasis >= 3 && self.clause.silent_words.get(token_ix) == Some(&true);
+        let silent_opens_clause = silent && self.pre_pause(token_ix);
         if let Token::Punctuation(c) | Token::Operator(c) = token {
             self.emit_punctuation(token_ix, *c);
         }
         self.separate_word(token_ix);
         let capital_pitch = self.announce_capital(token);
-        let pause_opens_clause = self.pre_pause(token_ix);
+        let pause_opens_clause = if silent { silent_opens_clause } else { self.pre_pause(token_ix) };
         self.emit_phonemes(token_ix, capital_pitch, pause_opens_clause);
     }
 
@@ -13338,7 +13358,7 @@ impl<'a> CodeBuilder<'a> {
             .take_while(|c| {
                 !c.is_boundary && c.code != crate::phoneme::PHON_END_WORD
             })
-            .any(|c| c.code != crate::phoneme::PHON_PAUSE);
+            .any(|c| !is_pre_pause_code(c.code));
         let stream_run = paused_stream(entry)
             && previous_entry(&self.prev_spoken_at, &clause.entries, token_ix).is_some_and(|p| {
                 match p.kind {
@@ -13410,15 +13430,16 @@ impl<'a> CodeBuilder<'a> {
     fn pre_pause(&mut self, token_ix: usize) -> bool {
         let clause = self.clause;
         let (token, entry) = (&clause.tokens[token_ix], &clause.entries[token_ix]);
-        let emphasized_dot = self.option_emphasis >= 3 && matches!(token, Token::Punctuation('.'));
-        if entry.phonemes.is_empty() && !emphasized_dot {
+        let emphasized_silent = self.option_emphasis >= 3
+            && (matches!(token, Token::Punctuation('.')) || clause.silent_words.get(token_ix) == Some(&true));
+        if entry.phonemes.is_empty() && !emphasized_silent {
             return false;
         }
-        let pre_pause = self.pre_pause_count(token_ix, emphasized_dot);
+        let pre_pause = self.pre_pause_count(token_ix, emphasized_silent);
         self.insert_pre_pause(token_ix, pre_pause)
     }
 
-    fn pre_pause_count(&mut self, token_ix: usize, emphasized_dot: bool) -> i32 {
+    fn pre_pause_count(&mut self, token_ix: usize, emphasized_silent: bool) -> i32 {
         use crate::dictionary::{FLAG_PAUSE1, FLAG_PREPAUSE};
         let clause = self.clause;
         let tokens = &clause.tokens;
@@ -13454,7 +13475,7 @@ impl<'a> CodeBuilder<'a> {
         );
         let symbol = matches!(entry.kind, TranslateEntryKind::Word | TranslateEntryKind::LangSwitch);
         let spoken = is_word_token(token) || (opens_word && symbol);
-        if self.option_emphasis >= 3 && pre_pause < 1 && (spoken || emphasized_dot) {
+        if self.option_emphasis >= 3 && pre_pause < 1 && (spoken || emphasized_silent) {
             pre_pause = 1;
         }
         if is_word_token(token) && previous_word_has_open_quote(tokens, token_ix, &self.tr.options) {
