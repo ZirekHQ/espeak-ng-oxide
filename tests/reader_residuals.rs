@@ -88,6 +88,22 @@ fn an_emphasized_symbol_named_by_another_language_does_not_lower_the_word_before
     ]);
 }
 
+// C reads a fullwidth bracket as a silent word: no pause, no name, no new clause.
+#[test]
+fn a_fullwidth_bracket_adds_no_pause() {
+    rows(&[
+        ("en", "a \u{ff08} b", "a# b'i:\n"),
+        ("en", "\u{ff08}dog\u{ff09}", "d'0g\n"),
+        ("en", "1\u{ff08}2", "w'0n t'u:\n"),
+        ("en", "a\u{ff3b}b\u{ff3d}", "a# b'i:\n"),
+        ("en", "a\u{ff5b}b\u{ff5d}", "a# b'i:\n"),
+        ("en", "\u{ff08}\u{ff08} 10", "t'En\n"),
+        ("en", "a\n\n\u{ff08}b", "'eI\nb'i:\n"),
+        ("en", "\u{2014}\u{ff09}1", "_:_:w'0n\n"),
+        ("en", "\u{2014}\u{ff09}\u{ff09}10", "_:_:t'En\n"),
+    ]);
+}
+
 // A character C reads as a silent word does not give a clause-opening pause a word break.
 #[test]
 fn a_silent_character_behind_a_clause_opening_bracket_leaves_no_word_break() {

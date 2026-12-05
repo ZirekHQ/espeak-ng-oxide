@@ -1789,7 +1789,7 @@ fn normalize_number_symbols_except<'a>(text: &'a str, keep: &[char]) -> std::bor
         })
     }
 
-    let keeps = |c: char| keep.contains(&c) || is_fullwidth_clause_mark(c);
+    let keeps = |c: char| keep.contains(&c) || is_fullwidth_clause_mark(c) || is_fullwidth_bracket(c);
     let changed = |c: char| !keeps(c)
         && (mapping(c).is_some()
             || native_digit_to_ascii(c).is_some()
@@ -9895,6 +9895,11 @@ fn clause_punctuation_class(c: char) -> Option<(ClauseTerminator, bool)> {
 /// `；` `：`); it ends the clause as it is, never as its ASCII counterpart.
 fn is_fullwidth_clause_mark(c: char) -> bool {
     (0xFF00..=0xFFEF).contains(&(c as u32)) && is_clause_punctuation(c)
+}
+
+/// A full-width bracket, which C reads as a silent word: unlike `(` or `[`, it adds no pause.
+fn is_fullwidth_bracket(c: char) -> bool {
+    matches!(c, '\u{ff08}' | '\u{ff09}' | '\u{ff3b}' | '\u{ff3d}' | '\u{ff5b}' | '\u{ff5d}')
 }
 
 /// Whether a bracket stands before the token with nothing spoken between them.
