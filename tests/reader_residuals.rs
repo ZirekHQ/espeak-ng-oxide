@@ -244,6 +244,19 @@ fn a_number_behind_a_clause_opening_silent_character_has_no_word_break() {
     ]);
 }
 
+// C inserts no pause before a word it respells letter by letter after another language gives up.
+#[test]
+fn a_word_respelled_after_a_language_switch_drops_the_pause_before_it() {
+    rows(&[
+        ("en", "x (\u{438}\u{432}", "'Eks 'I: v'E:\n"),
+        ("en", "x \u{2019}\u{438}\u{432}", "'Eks 'I: v'E:\n"),
+        ("en", "x -- \u{438}\u{432}", "'Eks 'I: v'E:\n"),
+        ("en", "\u{ff1b}\u{2019}\u{438}\u{432}", "'I: v'E:\n"),
+        ("mt", "\u{ff1b}\u{2019}\u{438}\u{432}", "_:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
+        ("en", "x (\u{438}", "'Eks_:_: 'I:\n"),
+    ]);
+}
+
 // A silent character between a switched word and the next one does not hold back the switch.
 #[test]
 fn a_switch_closes_on_its_word_across_a_silent_character() {

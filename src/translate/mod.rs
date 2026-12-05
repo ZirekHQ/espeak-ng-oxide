@@ -7129,6 +7129,18 @@ fn digits_glued_before(tokens: &[Token], ix: usize) -> Option<&str> {
     }
 }
 
+/// Whether the word that takes the pause at `ix` was abandoned by the voice's rules
+/// and respelled letter by letter, which drops that pause.
+fn precedes_respelled_word(tokens: &[Token], entries: &[TranslateEntry], silent: &[bool], ix: usize) -> bool {
+    (ix + 1..tokens.len())
+        .find(|&j| match tokens.get(j) {
+            Some(Token::Space) => false,
+            Some(Token::Punctuation(_)) => silent.get(j) == Some(&true),
+            _ => true,
+        })
+        .is_some_and(|j| entries.get(j).is_some_and(|e| e.word_group == Some(j)))
+}
+
 fn hyphen_flags_at(tokens: &[Token], ix: usize) -> u32 {
     let joined_before = ix > 0 && matches!(tokens[ix - 1], Token::WordJoin);
     let joined_after = matches!(tokens.get(ix + 1), Some(Token::WordJoin));
@@ -13357,7 +13369,8 @@ impl<'a> CodeBuilder<'a> {
         } else {
             plain / 2
         };
-        let pauses = usize::from(pauses);
+        let respelled = precedes_respelled_word(tokens, &clause.entries, &clause.silent_words, token_ix);
+        let pauses = if respelled { 0 } else { usize::from(pauses) };
         // C keeps the longer of two glued pre-pauses, so an open pause counts toward this one.
         let behind_bracket_word = matches!(c, '\'' | '-') && bracket_word_before(tokens, &clause.silent_words, token_ix);
         let open_pauses = if tight_after_bracket || quote_after_pause || behind_bracket_word {
