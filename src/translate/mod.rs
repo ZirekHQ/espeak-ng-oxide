@@ -11099,7 +11099,7 @@ pub(crate) fn build_translate_entries(
                     kind:       TranslateEntryKind::Word,
                     word_lower: None,
                         word_group: None, spelled: false,
-                    found_in_list: false,
+                    found_in_list: true,
                 });
             }
             Token::ClauseBoundary(punct) => {

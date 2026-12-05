@@ -38,6 +38,15 @@ fn a_mark_with_no_name_in_any_language_is_silent() {
     all_punctuation(&[Row { voice: "da", input: "\u{ff09} ja", x: Some("j'?&\n"), ipa: Some("j\u{2c8}a\n"), ..Row::default() }]);
 }
 
+// C marks phoneme input as listed in the dictionary, so an announced name, which the reader
+// writes as phoneme input, keeps its unstressed vowels.
+#[test]
+fn an_announced_name_keeps_its_unstressed_vowels() {
+    let x = |input, x| Row { voice: "pt", input, x: Some(x), ..Row::default() };
+    listed(x(")", "f,ES&pa*'eINtezy\n"), &[')']);
+    assert_reader_rows_tuned(&[x("[[pa*]] [[ta'o]]", "pa* ta'o\n")], |t| t.set_phoneme_input(true), |_| {});
+}
+
 // C `EncodePhonemes`: no mnemonic starts with `(`, so one ends the word's phonemes.
 #[test]
 fn a_parenthesis_ends_its_phoneme_word() {
