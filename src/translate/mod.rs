@@ -7131,12 +7131,20 @@ fn digits_glued_before(tokens: &[Token], ix: usize) -> Option<&str> {
 }
 
 /// Whether the word that takes the pause at `ix` was abandoned by the voice's rules
-/// and respelled letter by letter, which drops that pause.
+/// and respelled letter by letter, which drops that pause.  Marks glued to a bracket
+/// or dash are part of its C word.  A mark after a blank takes the pause, and so does one
+/// glued to an apostrophe unless it is an apostrophe too.
 fn precedes_respelled_word(tokens: &[Token], entries: &[TranslateEntry], ix: usize) -> bool {
+    let apostrophe = |c: char| matches!(c, '\'' | '\u{2019}' | '\u{b4}');
+    let after_apostrophe = matches!(tokens.get(ix), Some(Token::Punctuation(c)) if apostrophe(*c));
+    let mut blank = false;
     (ix + 1..tokens.len())
         .find(|&j| match tokens.get(j) {
-            Some(Token::Space) => false,
-            Some(Token::Punctuation(_)) => entries.get(j).is_some_and(|e| e.phonemes.iter().any(|&b| b != 0)),
+            Some(Token::Space) => {
+                blank = true;
+                false
+            }
+            Some(Token::Punctuation(c)) => blank || (after_apostrophe && !apostrophe(*c)),
             _ => true,
         })
         .is_some_and(|j| entries.get(j).is_some_and(|e| e.word_group == Some(j)))

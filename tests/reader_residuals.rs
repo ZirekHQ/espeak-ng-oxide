@@ -275,6 +275,23 @@ fn a_word_respelled_letter_by_letter_drops_the_pause_before_it() {
     ]);
 }
 
+/// A mark glued to a bracket or dash is part of its C word, so the respelled word after it
+/// takes the pause; an apostrophe or a blank leaves the pause with the mark.
+#[test]
+fn a_mark_between_a_pause_and_a_respelled_word_takes_the_pause_when_it_is_its_own_word() {
+    rows(&[
+        ("mt", "x )@\u{438}\u{432}", "'eSSe _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
+        ("mt", "x \u{2014}@\u{438}\u{432}", "'eSSe _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
+        ("mt", "x ) @\u{438}\u{432}", "'eSSe_:_: _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
+        ("mt", "x ) (\u{438}\u{432}", "'eSSe_:_: _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
+        ("mt", "x \u{2019}@\u{438}\u{432}", "'eSSe_:_: _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
+        ("mt", "x \u{2019})\u{438}\u{432}", "'eSSe_:_: _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
+        ("mt", "x \u{2019}'\u{438}\u{432}", "'eSSe _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
+        ("pt", "x \u{2019}\u{201e}i\u{1ec7}", "S'is#_:_: 'i l'etR&__|'um_|'E_|s'e_|s'Ety_:\n"),
+        ("ja", "x \u{b4}>\u{e7}a", "_:(en)'Eks(ja)_:_: _:(en)s,i:_|s@d'Ila#_| _:'eI(ja)\n"),
+    ]);
+}
+
 // A silent character between a switched word and the next one does not hold back the switch.
 #[test]
 fn a_switch_closes_on_its_word_across_a_silent_character() {
