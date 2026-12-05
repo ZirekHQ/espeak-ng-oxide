@@ -60,7 +60,7 @@ espeak-ng-rs --path=/path/to/copy/espeak-ng-data -v en -w out.wav "zorblat"
 espeak-ng-rs --path=/path/to/copy/espeak-ng-data -q -X -v en "zorblat"
 ----
 
-To override an existing English pronunciation, edit the existing entry, add your override after it in `en_list`, or add it in `en_extra`. When compiling, `en_extra` is read after `en_list` and later entries are placed first in their lookup chains, so later entries are considered first (subject to any context-dependent flags on an entry). An override placed before an existing matching entry in `en_list`—or an edit to `en_list` when `en_extra` also defines a matching entry—may not take effect.
+To override an existing English pronunciation, edit the existing entry, add your override after it in `en_list`, or create an `en_extra` file next to `en_list` and add it there (`--compile` reads `en_extra` automatically when present). When compiling, `en_extra` is read after `en_list` and later entries are placed first in their lookup chains, so later entries are considered first (subject to any context-dependent flags on an entry). An override placed before an existing matching entry in `en_list`—or an edit to `en_list` when `en_extra` also defines a matching entry—may not take effect.
 
 WARNING: `--compile-phonemes` only rebuilds `phontab` without regenerating `phonindex` or `phondata`; on a data directory that already has `phonindex`, it refuses to overwrite `phontab`.
 
