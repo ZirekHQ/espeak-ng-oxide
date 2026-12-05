@@ -30,6 +30,16 @@ fn a_hyphen_behind_a_command_is_a_word_of_its_own() {
     ]);
 }
 
+// C spells a letter its rules give nothing for and returns before the emphasis stress, so the
+// word before an emphasized one keeps its own.
+#[test]
+fn an_emphasized_letter_read_by_name_does_not_lower_the_word_before() {
+    rows(&[
+        ("en", "z \u{1}3F\u{4e2d}", "z'Ed_! tS'aIni:zl,Et3\n"),
+        ("en", "cat \u{1}3F\u{4e2d} dog", "k'at_! tS'aIni:zl,Et3_! d'0g\n"),
+    ]);
+}
+
 // A bracket's pause opens the clause, so no word break comes between it and a number, whether or
 // not a blank follows the bracket.
 #[test]

@@ -10739,7 +10739,7 @@ pub(crate) fn build_translate_entries(
                             kind,
                             word_lower: Some(c.to_string()),
                             word_group: spelled.get(token_ix).copied().flatten(),
-                            spelled: false,
+                            spelled: true,
                             found_in_list: false,
                         });
                         continue;

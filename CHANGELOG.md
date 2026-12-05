@@ -42,6 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `?` or `‘` directly behind an embedded command is no longer read as an apostrophe through the command's letter, as in C (#104).
 - A `-` behind an embedded command keeps the command's pause, and one that opens a clause before a digit reads as "minus", as in C (#104).
 - A number behind a dash or bracket that opens a clause is no longer preceded by a word break when a blank stands between them, as in C (#104).
+- An emphasized letter that is read by name, such as a Chinese character in an English voice, no longer takes the emphasis stress or lowers the word before it, as in C (#104).
 - Phoneme events raised before a synthesis call's first word keep the source position the previous call on the same engine ended at. C's `Generate` carries it the same way, but across the whole process (#104).
 - With phoneme input on, `[[ma::]]` keeps its lengtheners, also in `translate_next_clause` (#104).
 - A hanzi spelled out with SSML `say-as` on `cmn` and `yue` no longer has its pinyin or jyutping replacement text decoded as phoneme codes; a few, such as `雄` and `兒` on `cmn`, still differ from C. Phoneme programs that test for the first or second vowel count the phonemes as earlier programs left them, as C does (#104).
