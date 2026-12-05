@@ -141,6 +141,8 @@ fn a_cancelled_utterance_reports_no_events_and_the_next_is_whole() {
     let sink = Arc::clone(&finals);
     let mut gated = false;
     let Some(synth) = repo_data::load(|dir| {
+        // The worker drops synthesis errors, which would leave `reached` waiting forever.
+        EspeakNg::with_data_dir("en", dir)?.synth("a")?;
         AsyncSynth::new("en", Some(dir.to_path_buf()), move |chunk| {
             if chunk.text == long && !gated {
                 gated = true;
