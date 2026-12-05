@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The harmonic-table squaring in the built-in synthesizer is computed in 64 bits, so very loud overlapping formant peaks cannot overflow it.
+- A synthesis call reads the language voice list in the engine once and the `+variant` file's settings once, instead of repeating both for each lookup.
 - The `bundled-espeak` build verifies the SHA-256 of the downloaded espeak-ng source and refuses a file that does not match.
 - A release runs the CI jobs on the released commit first, and CI now runs the `bundled-data` tests, which no workflow ran before.
 - CI now runs the `wav-analysis` tests (#126), the parity tests that waited for `ESPEAK_DATA_PATH` read the repository's data (#127), and the oracle comparison tests fail on `NotImplemented` (#128).
@@ -65,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Removed
 
 - Twenty one-off `debug_*` examples left from early porting; `debug_symbol` and `debug_suffix` stay.
+- The library no longer reads the debugging variables `ESPEAK_DEBUG_RULES`, `ESPEAK_RS_DEBUG_STRESS`, `ESPEAK_RS_SPDUMP` and `ESPEAK_RS_DUMP_FRAMES`, so it prints nothing and writes no file on their account. `scripts/dump_c_frames.sh` and `scripts/compare_frames.py`, which compared the frame dumps, are removed.
 
 ## [0.3.0] - 2026-12-01
 
