@@ -81,16 +81,21 @@ impl MessageCounts {
 }
 
 /// `sourceix` of the clause's closing pauses, which carry a mark after the last word.
-/// `TranslateClause` leaves `source_index` one past the clause text's NUL.  A clause with no
-/// word but an embedded command adds the empty `words[0]`, whose dummy phoneme (`sourceix` 0)
-/// carries the command instead, so the closing pause is not asked.
+/// `TranslateClause` leaves `source_index` one past the clause text's NUL.  A mark in a
+/// clause with no word sits on the dummy phoneme of the empty `words[0]` (`sourceix` 0),
+/// which the closing pause stands in for here.
 fn closing_pause_ix(source: &SourceClause, codes: &[PhonemeCode]) -> u16 {
     let has_word = codes.iter().any(|c| !c.is_boundary && c.marker.is_none());
-    if has_word || !source.text.contains('\u{1}') {
+    if has_word || !carries_a_mark(&source.text) {
         ((source.text.len() + 1) & 0x7ff) as u16
     } else {
         0
     }
+}
+
+/// Whether the clause text holds the reader's embedded `<mark>` command.
+fn carries_a_mark(text: &str) -> bool {
+    text.split('\u{1}').skip(1).any(|command| command.trim_start_matches(|c: char| c.is_ascii_digit()).starts_with('M'))
 }
 
 /// Character of the [`Token::ClauseBoundary`] that ends a clause the reader or the length
