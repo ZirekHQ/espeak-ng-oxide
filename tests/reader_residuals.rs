@@ -287,6 +287,8 @@ fn a_mark_between_a_pause_and_a_respelled_word_takes_the_pause_when_it_is_its_ow
         ("mt", "x \u{2019}@\u{438}\u{432}", "'eSSe_:_: _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
         ("mt", "x \u{2019})\u{438}\u{432}", "'eSSe_:_: _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
         ("mt", "x \u{2019}'\u{438}\u{432}", "'eSSe _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
+        ("mt", "x --@\u{438}\u{432}", "'eSSe_:_: _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
+        ("mt", "x -- -\u{438}\u{432}", "'eSSe_:_: _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
         ("pt", "x \u{2019}\u{201e}i\u{1ec7}", "S'is#_:_: 'i l'etR&__|'um_|'E_|s'e_|s'Ety_:\n"),
         ("ja", "x \u{b4}>\u{e7}a", "_:(en)'Eks(ja)_:_: _:(en)s,i:_|s@d'Ila#_| _:'eI(ja)\n"),
     ]);
