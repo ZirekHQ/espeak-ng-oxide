@@ -308,6 +308,20 @@ fn a_bracket_glued_after_an_apostrophe_pauses_twice() {
         ("en", "x '' c", "'Eks_:_: s'i:\n"),
         ("en", "') c", "_:_:s'i:\n"),
         ("en", "x s') c", "'Eks 'Es_:_: s'i:\n"),
+        ("en", "x ')\u{b4} c", "'Eks_:_:_:_: s'i:\n"),
+        ("en", "x ')) c", "'Eks_:_:_:_: s'i:\n"),
+        ("en", "x '\u{201d}\u{201d} c", "'Eks_:_:_:_: s'i:\n"),
+    ]);
+}
+
+// A symbol glued after the bracket joins it in one word, which takes only the apostrophe's pause.
+#[test]
+fn a_bracket_glued_to_a_symbol_after_an_apostrophe_pauses_once() {
+    rows(&[
+        ("en", "x '\"\\", "'Eks_:_: b'akslaS\n"),
+        ("en", "x '\u{2018}+", "'Eks_:_: pl'Vs\n"),
+        ("en", "x ')+", "'Eks_:_: pl'Vs\n"),
+        ("en", "x '\u{2014}", "'Eks\n"),
     ]);
 }
 

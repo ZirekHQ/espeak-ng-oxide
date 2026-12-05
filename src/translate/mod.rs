@@ -7142,6 +7142,17 @@ fn bracket_word_follows(tokens: &[Token], ix: usize) -> bool {
     matches!(next, Some(Token::Punctuation(p)) if is_bracket(*p) && !is_apostrophe(*p))
 }
 
+/// Whether the bracket at `ix`, glued after an apostrophe, pauses beside the apostrophe's own
+/// pause.  A spoken symbol glued after it makes both pauses fall on one word.
+fn ends_apostrophe_pause(tokens: &[Token], silent: &[bool], ix: usize, c: char) -> bool {
+    let tail = tokens.iter().enumerate().skip(ix + 1).find(|(j, t)| {
+        !matches!(t, Token::Punctuation(p) | Token::Operator(p)
+            if is_apostrophe(*p) || is_bracket(*p) || silent.get(*j) == Some(&true))
+    });
+    let symbol = matches!(tail, Some((_, Token::Punctuation(_) | Token::Operator(_))));
+    is_bracket(c) && !is_apostrophe(c) && !symbol
+}
+
 /// Whether the word that takes the pause at `ix` was abandoned by the voice's rules
 /// and respelled letter by letter, which drops that pause.  Marks glued to a bracket
 /// or dash are part of its C word.  A mark after a blank or `--` takes the pause, and so
@@ -13384,7 +13395,7 @@ impl<'a> CodeBuilder<'a> {
             .is_some_and(|k| {
                 matches!(&tokens[k], Token::Punctuation(p) | Token::Operator(p)
                     if (is_bracket(*p) || *p == readclause::ANNOUNCED_BRACKET)
-                        && !(is_apostrophe(*p) && is_bracket(c) && !is_apostrophe(c)))
+                        && !(is_apostrophe(*p) && ends_apostrophe_pause(tokens, &clause.silent_words, token_ix, c)))
             });
         // Quote and dash pauses are C's `pre_pause_add`, kept as the largest before the next word.
         let quote_after_pause = c == '\''
