@@ -1,4 +1,5 @@
-// Reader-path differences from C that the parity run on the plain entry points exposed.
+// Rows where the clause reader's output differed from C (`TranslateClause`, `ReadClause`), each
+// with the C binary's output as the expected value.
 
 #[path = "common/reader_rows.rs"]
 mod reader_rows;
@@ -453,6 +454,7 @@ fn a_tone_language_does_not_lower_the_word_before_an_emphasized_one() {
 }
 
 // A symbol glued to the one before it is part of the same C word and takes no pause of its own.
+// 19893 is the C sample count for `\x013F.@` in `sk`, one emphasis pause.
 #[test]
 fn a_symbol_glued_behind_a_dot_has_no_second_emphasis_pause() {
     let engine = espeak_ng::EspeakNg::builder()

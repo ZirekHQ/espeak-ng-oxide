@@ -1582,7 +1582,8 @@ fn apply_plain_long(cli: &mut Cli, name: &str, arg: Option<&str>) {
     }
 }
 
-/// C `main` reads at most 99 bytes of the list, so a non-ASCII mark never matches.
+/// C `main` copies at most `N_PUNCTLIST` (100) wide characters and ends the list at the last
+/// one, so 99 bytes are read and a non-ASCII mark never matches.
 /// A list that matches nothing holds `U+0000`, which never occurs in text.
 fn punct_list(arg: Option<&str>) -> Vec<char> {
     let Some(chars) = arg else { return Vec::new() };

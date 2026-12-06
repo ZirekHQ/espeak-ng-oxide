@@ -9444,8 +9444,8 @@ fn plural_possessive_quote(tokens: &[Token], token_ix: usize) -> bool {
         && !inside_single_quotes(tokens, token_ix)
 }
 
-/// The word before `token_ix` in its clause, or its replacement, holds a quote the rules do
-/// not cover.
+/// The nearest word before `token_ix`, skipping spaces and joins, holds a quote that no
+/// dictionary rule covers.
 fn previous_word_has_open_quote(tokens: &[Token], token_ix: usize, options: &LangOptions) -> bool {
     let previous = tokens[..token_ix]
         .iter()
@@ -15920,8 +15920,8 @@ impl<'a> CodeBuilder<'a> {
             .iter()
             .take_while(|&&b| b == crate::phoneme::PHON_END_WORD)
             .count();
-        // The walk back crosses every silent token, so it runs only while the clause is still
-        // all pauses and the word has a break to drop.
+        // `only_pauses_since_clause_start`, `opened_by_bracket` and the `silent_words` scan walk
+        // back over the clause, so they run only when the word has a leading break to drop.
         let after_clause_start_pauses = pause_opens_clause
             || (leading_breaks > 0
                 && only_pauses_since_clause_start(&self.codes)
@@ -16411,7 +16411,7 @@ impl SourceWalk<'_> {
         let start = waiting
             .or(found.map(|(start, _)| start))
             .unwrap_or(self.cursor);
-        // Plain text keeps the whole-message index until its clauses are split.
+        // Plain text keeps the whole-message index (`i32::MAX` mask), not C's `SOURCE_IX_MASK`.
         let Some(source) = word_source_masked(charix, start, i32::MAX) else {
             return TokenSource::default();
         };
@@ -18268,8 +18268,8 @@ pub(crate) fn word_source(charix: &[i32], start: usize) -> Option<SourceIx> {
 /// The bits of `charix` that C keeps in `sourceix`.
 const SOURCE_IX_MASK: i32 = 0x7ff;
 
-/// [`word_source`] with the index masked by `mask`; plain text keeps the whole-message index
-/// until its clauses are split.
+/// [`word_source`] with the index masked by `mask`; plain text passes `i32::MAX` to keep the
+/// whole-message index.
 pub(crate) fn word_source_masked(charix: &[i32], start: usize, mask: i32) -> Option<SourceIx> {
     let first = (start..charix.len()).find(|&j| charix[j] > 0)?;
     let len = charix[first..]

@@ -135,7 +135,7 @@ impl super::Translator {
             decimal_sep: g.decimal_separator,
             dutch_ij: g.dutch_ij,
         };
-        // A dictionary that fails to load also fails the translation of this clause.
+        // Without loaded dictionary data the clause is cut with no replacement list.
         let data = self.loaded_data().ok();
         let replace = data
             .as_ref()
