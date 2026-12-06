@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- `scripts/publish_all_crates.py`; publish with `scripts/publish.sh` (#148).
+
 ### Added
 
 - `tests/parity/parity.py` builds two versions of the port, runs seeded and known inputs through both and through C espeak-ng, and reports what the newer version breaks.
@@ -19,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `scripts/publish.sh` exits non-zero for an unknown `--from` crate, a failing `cargo metadata` or a failing index query. Its preflight also fails when a data file has no owning data crate or two (#148).
 - `--write-ceilings` of the golden, WAV and lint ratchets refuses to raise a ceiling; the golden ones take `--allow-raise`. The lint ratchet fails when a lint has no ceiling, and the parity gate reports a deleted ceiling key (#149).
 - The harmonic-table squaring in the built-in synthesizer is computed in 64 bits, so very loud overlapping formant peaks cannot overflow it.
 - The engine reads the installed voice list once per synthesis call and loads the `+variant` parameters once per voice it builds; other modules still read these files themselves.

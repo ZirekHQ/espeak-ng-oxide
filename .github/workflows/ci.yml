@@ -82,6 +82,9 @@ jobs:
       - name: Publish budget against stub cargo and curl
         run: bash tests/publish/budget.sh
 
+      - name: Publish failure paths against stub cargo and curl
+        run: bash tests/publish/failures.sh
+
   # No audio device or C library is involved: the default build is pure Rust.
   cross-platform:
     name: test (${{ matrix.os }})

@@ -312,21 +312,18 @@ cargo test --features "c-oracle,bundled-espeak"
 # 3) Optional selective bundled-data checks
 cargo test --test bundled_data_selective --features bundled-data-en,bundled-data-de
 
-# 4) Preview publish order/commands
-python3 scripts/publish_all_crates.py
+# 4) Preview publish order and ETA
+scripts/publish.sh
 
-# 5) Dry-run publish checks (local changes allowed)
-python3 scripts/publish_all_crates.py --execute --dry-run --allow-dirty
+# 5) Package every crate without uploading
+scripts/publish.sh package
 
 # 6) Actual publish (when ready)
-python3 scripts/publish_all_crates.py --execute
+scripts/publish.sh publish
 ```
 
-`scripts/publish_all_crates.py --execute` enforces these preflight checks
-before any crate is published and aborts on first failure.
-
-The same gates are enforced in CI on push/PR by
-`.github/workflows/ci.yml`.
+[`PUBLISHING.md`](PUBLISHING.md) lists the preflight checks `publish.sh` runs.
+`.github/workflows/ci.yml` runs the test suite on push and PR.
 
 Use [PUBLISHING.md](PUBLISHING.md) for full publication details.
 
