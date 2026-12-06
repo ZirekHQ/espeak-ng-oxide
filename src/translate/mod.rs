@@ -7852,18 +7852,7 @@ pub(crate) fn parse_inline_phonemes(content: &str, phdata: &PhonemeData) -> Vec<
                 i += len;
                 matched = true;
                 if code == crate::phoneme::PHON_SWITCH {
-                    // `phonSWITCH` is followed by a language name, which C
-                    // lowercases and drops entirely when it is the default voice
-                    // (`_^_EN` in de_list is just "switch to the default").
-                    let start = i;
-                    while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
-                        codes.push(bytes[i].to_ascii_lowercase());
-                        i += 1;
-                    }
-                    let name_at = codes.len() - (i - start);
-                    if &codes[name_at..] == b"en" {
-                        codes.truncate(name_at);
-                    }
+                    i = push_switch_name(bytes, i, &mut codes);
                 }
                 break;
             }
@@ -7873,6 +7862,20 @@ pub(crate) fn parse_inline_phonemes(content: &str, phdata: &PhonemeData) -> Vec<
         }
     }
     codes
+}
+
+/// `phonSWITCH` is followed by a language name, which C lowercases and drops
+/// entirely when it is the default voice (`_^_EN` in de_list is just "switch to the default").
+fn push_switch_name(bytes: &[u8], from: usize, codes: &mut Vec<u8>) -> usize {
+    let end = word_end(bytes, from);
+    let name = bytes
+        .get(from..end)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if name != b"en" {
+        codes.extend_from_slice(&name);
+    }
+    end
 }
 
 fn lone_separator(bytes: &[u8], at: usize) -> bool {
@@ -17385,7 +17388,7 @@ pub(crate) fn lower_stress_before_emphasis(
     let vowels = vowels_by_table(&out, phdata, data_dir, lang);
     for (clause, vowel) in out
         .split_mut(is_clause_end)
-        .zip(vowels.split(|v| v.is_none()))
+        .zip(vowels.split(Option::is_none))
     {
         lower_in_clause(clause, vowel);
     }
