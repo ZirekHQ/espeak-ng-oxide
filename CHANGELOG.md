@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Each render inside `with_isolated_state` starts from fresh synthesizer state, so two calls in one closure return the same audio as one call each (#28).
+- Streaming SSML delivers each clause to the callback as it is rendered, and stops rendering at the clause the callback refuses, instead of rendering the whole document first (#27).
 - `espeak_SetPhonemeTrace` lines sent to stderr are flushed per line, so an aborting process keeps them as C does (#49).
 - `espeak_SetVoiceByProperties` ranks voices by gender, age and variant as C's `SelectVoice` does; before, it used language, name and variant only (#41).
 - `capi/scripts/package.sh` installs the `.dylib` as `libespeak-ng.1.dylib` and `libespeak-ng.dylib` on macOS instead of failing on the `.so` copy; the macOS path is untested (#43).
