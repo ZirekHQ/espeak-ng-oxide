@@ -8453,21 +8453,42 @@ fn turned_into_blank(c: char) -> bool {
     matches!(c, '-' | '\'' | '_')
 }
 
+/// Whether C deletes `c` before it splits the clause into words (`chars_ignore` and the
+/// variation selectors).
+fn dropped_before_words(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{200c}' | '\u{fe0e}' | '\u{fe0f}')
+}
+
+/// Whether the hyphen at `ix` closes a `--` pair, which C consumes with the first one.
+fn closes_dash_pair(tokens: &[Token], ix: usize) -> bool {
+    let before = tokens.get(..ix).unwrap_or_default();
+    let dashes = before
+        .iter()
+        .rev()
+        .take_while(|t| matches!(t, Token::Punctuation('-')));
+    dashes.count() % 2 == 1
+}
+
 /// Whether the token at `ix`, which stands behind a blank or a command, is a word of its own
-/// in C's clause text.  A hyphen there is one only when neither a blank nor a hyphen follows.
+/// in C's clause text.  A hyphen there is none when it closes a pair, or when a blank, a
+/// hyphen, a number, a clause boundary or the end of the tokens follows it.
 fn stays_a_word(tokens: &[Token], ix: usize) -> bool {
     match tokens.get(ix) {
         Some(Token::Word(_) | Token::Operator(_)) => true,
-        Some(Token::Punctuation('-')) => !matches!(
-            tokens.get(ix + 1),
-            None | Some(
-                Token::Space
-                    | Token::Punctuation('-')
-                    | Token::ClauseBoundary(_)
-                    | Token::Number(_)
-            )
-        ),
-        Some(Token::Punctuation(c)) => !turned_into_blank(*c),
+        Some(Token::Punctuation('-')) => {
+            let follower = tokens.get(ix + 1);
+            !closes_dash_pair(tokens, ix)
+                && !matches!(
+                    follower,
+                    None | Some(
+                        Token::Space
+                            | Token::Punctuation('-')
+                            | Token::ClauseBoundary(_)
+                            | Token::Number(_)
+                    )
+                )
+        }
+        Some(Token::Punctuation(c)) => !turned_into_blank(*c) && !dropped_before_words(*c),
         _ => false,
     }
 }

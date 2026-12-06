@@ -472,6 +472,39 @@ fn an_emphasized_word_of_another_language_keeps_its_emphasis() {
     ]);
 }
 
+// C blanks the second dash of a pair, so an apostrophe behind `--` still opens the clause.
+#[test]
+fn an_apostrophe_behind_a_dash_pair_still_opens_the_clause() {
+    rows(&[
+        ("en", "--'hello' he said.", "h@l'oU_:_: hi: s'Ed\n"),
+        ("en", "Wait. --'No,' she said.", "w'eIt\nn'oU\nSi: s'Ed\n"),
+        ("en", "--'a", "'eI\n"),
+        ("en", "--\u{2019}a", "'eI\n"),
+        ("en", "--\u{b4}a", "'eI\n"),
+        ("en", "--'3", "Tr'i:\n"),
+        ("en", "----'a", "'eI\n"),
+        ("en", "---'a", "_:_:'eI\n"),
+    ]);
+}
+
+// C drops a soft hyphen, a zero width non-joiner and a variation selector, so none is a word.
+#[test]
+fn an_ignored_character_is_not_a_word() {
+    rows(&[
+        ("en", "to \u{ad}", "t'u:\n"),
+        ("en", "to \u{fe0f}", "t'u:\n"),
+        ("en", "to \u{200c}", "t'u:\n"),
+        ("en", "a \u{ad}\u{ad}", "'eI\n"),
+        ("en", "\u{ad}'dog", "d'0g\n"),
+        ("en", "\u{200c}'dog", "d'0g\n"),
+        ("en", "\u{ad}'s", "'Es\n"),
+        ("de", "\u{ad}'dog", "d'o:k\n"),
+        ("en", "\u{1}3F\u{ad}\u{1}1F a", "'eI\n"),
+        ("en", "\u{1}3Fa \u{ad}", "_!'eI\n"),
+        ("en", "'\u{ad}' a", "'eI\n"),
+    ]);
+}
+
 // A bracket's pause opens the clause, so no word break comes between it and a number, whether or
 // not a blank follows the bracket.
 #[test]
