@@ -6,9 +6,8 @@ use std::process::Command;
 struct DataDir(PathBuf);
 
 impl DataDir {
-    fn with_empty_phondata() -> std::io::Result<Self> {
-        let root =
-            std::env::temp_dir().join(format!("espeak-empty-phondata-{}", std::process::id()));
+    fn with_phondata(tag: &str, make: fn(&Path) -> std::io::Result<()>) -> std::io::Result<Self> {
+        let root = std::env::temp_dir().join(format!("espeak-{tag}-{}", std::process::id()));
         std::fs::create_dir(&root)?;
         let dir = DataDir(root);
         let data = dir.0.join("espeak-ng-data");
@@ -20,7 +19,7 @@ impl DataDir {
                 std::os::unix::fs::symlink(entry.path(), data.join(entry.file_name()))?;
             }
         }
-        std::fs::write(data.join("phondata"), [])?;
+        make(&data.join("phondata"))?;
         Ok(dir)
     }
 }
@@ -33,9 +32,7 @@ impl Drop for DataDir {
     }
 }
 
-#[test]
-fn synthesis_with_empty_phondata_fails_and_names_the_file() {
-    let dir = DataDir::with_empty_phondata().expect("data dir");
+fn assert_synthesis_names_phondata(dir: &DataDir) {
     let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .arg(format!("--path={}", dir.0.display()))
         .env("ESPEAK_DATA_PATH", &dir.0)
@@ -49,5 +46,23 @@ fn synthesis_with_empty_phondata_fails_and_names_the_file() {
         "exit 0 with {} bytes",
         out.stdout.len()
     );
-    assert!(stderr.contains("phondata"), "stderr: {stderr}");
+    let file = dir.0.join("espeak-ng-data").join("phondata");
+    assert!(
+        stderr.contains(&file.display().to_string()),
+        "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn synthesis_with_empty_phondata_fails_and_names_the_file() {
+    let dir = DataDir::with_phondata("empty-phondata", |path| std::fs::write(path, []))
+        .expect("data dir");
+    assert_synthesis_names_phondata(&dir);
+}
+
+#[test]
+fn synthesis_with_unreadable_phondata_fails_and_names_the_file() {
+    let dir = DataDir::with_phondata("unreadable-phondata", |path| std::fs::create_dir(path))
+        .expect("data dir");
+    assert_synthesis_names_phondata(&dir);
 }

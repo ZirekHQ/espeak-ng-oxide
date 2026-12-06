@@ -2351,9 +2351,18 @@ fn fields_checked(&(voice, input, .., fields): &Row) -> u8 {
 }
 
 #[test]
-#[should_panic(expected = "now matches C")]
 fn a_masked_field_that_matches_c_fails() {
-    assert_rows(&ROWS[..1], |_| 0);
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
+        return;
+    }
+    let panic = std::panic::catch_unwind(|| assert_rows(&ROWS[..1], |_| 0))
+        .expect_err("a masked field that matches C must fail");
+    let message = panic
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| panic.downcast_ref::<&str>().copied())
+        .unwrap_or_default();
+    assert!(message.contains("now matches C"), "panic: {message}");
 }
 
 #[test]

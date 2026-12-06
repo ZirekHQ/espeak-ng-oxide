@@ -440,16 +440,24 @@ check_credentials() {
 # The SPLIT files are exempt from the dicts-aggregate check: they would push it past the crates.io size limit.
 data_ownership_problems() {
     python3 -I - <<'PY'
-import collections, pathlib
+import collections, pathlib, tomllib
 
 SPLIT = {"fo_dict", "ps_dict", "ru_dict"}
 
 def files(root):
     return {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()}
 
+def packaged(crate):
+    manifest = tomllib.loads((crate / "Cargo.toml").read_text())
+    patterns = [p[len("data/"):] for p in manifest["package"]["include"] if p.startswith("data/")]
+    return {
+        f for f in files(crate / "data")
+        if any(f.startswith(p[:-2]) if p.endswith("/**") else f == p for p in patterns)
+    }
+
 crates = pathlib.Path("data-crates")
 aggregate = crates / "espeak-ng-data-dicts"
-owners = collections.Counter(f for c in crates.iterdir() if c != aggregate for f in files(c / "data"))
+owners = collections.Counter(f for c in crates.iterdir() if c != aggregate for f in packaged(c))
 combined = files(aggregate / "data")
 for name in sorted(files(pathlib.Path("espeak-ng-data"))):
     if owners[name] == 0:

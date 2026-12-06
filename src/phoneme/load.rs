@@ -591,10 +591,14 @@ fn read_file(dir: &Path, name: &str) -> Result<Vec<u8>> {
 }
 
 fn read_optional_file(dir: &Path, name: &str) -> Result<Option<Vec<u8>>> {
-    match std::fs::read(dir.join(name)) {
+    let path = dir.join(name);
+    match std::fs::read(&path) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(Error::Io(err)),
+        Err(err) => Err(Error::InvalidData(format!(
+            "cannot read {}: {err}",
+            path.display()
+        ))),
     }
 }
 

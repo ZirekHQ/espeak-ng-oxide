@@ -55,8 +55,10 @@ upload it polls the index until the new version is visible, because the CDN in
 front of it lags by a few seconds and the next crate may depend on what was
 just published.
 
-The run also stops, with a non-zero status, when `cargo metadata` or an index
-query fails, or when `--from` names a crate the workspace does not publish.
+The run also stops, with a non-zero status, when `cargo metadata` or the index
+query that builds the work list fails, or when `--from` names a crate the
+workspace does not publish. A crate that stays invisible on the index after an
+upload only produces a warning.
 
 A failed crate stops the run and prints the exact resume command:
 
@@ -86,8 +88,10 @@ not abort):
 - `[patch.crates-io]` is absent from the root `Cargo.toml`
 - crates.io credentials are available
 - **every data crate matches `espeak-ng-data/`**, each file there belongs to
-  exactly one data crate, and `espeak-ng-oxide-data-dicts` repeats every
-  dictionary except `ru`, `fo` and `ps`
+  exactly one data crate (counting the files each crate's `include` list
+  packages), and `espeak-ng-oxide-data-dicts` repeats every dictionary except
+  `ru`, `fo` and `ps`. The script only warns and skips these checks when
+  `espeak-ng-data/` is absent, and `--skip-data-check` skips them too.
 
 That last check exists because of a failure mode specific to this workspace.
 The data crates are snapshots of `espeak-ng-data/`. If a snapshot drifts from
