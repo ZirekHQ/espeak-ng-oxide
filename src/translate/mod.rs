@@ -18298,6 +18298,7 @@ fn push_replaced(codes: &mut Vec<PhonemeCode>, lines: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_data;
 
     #[test]
     fn counted_chars_set_any_alnum_on_a_peek_free_read_and_clear_it_at_a_clause_end() {
@@ -18492,7 +18493,9 @@ mod tests {
     fn translator_new_strips_variant() {
         // `en+f3` must resolve the `en` language data, not a nonexistent
         // `en+f3` dict — the variant is acoustic-only.
-        let t = Translator::new_default("en+f3").unwrap();
+        let Some(t) = test_data::translator("en+f3") else {
+            return;
+        };
         assert_eq!(t.options.lang, "en");
     }
 
@@ -18504,8 +18507,10 @@ mod tests {
     }
 
     #[test]
-    fn translator_new_default_normalizes_voice_tag() {
-        let t = Translator::new_default("en_US").unwrap();
+    fn translator_new_normalizes_voice_tag() {
+        let Some(t) = test_data::translator("en_US") else {
+            return;
+        };
         assert_eq!(t.options.lang, "en-us");
     }
 
@@ -18827,16 +18832,12 @@ mod tests {
             ("es", "Buenos dias a todos. Hoy hace muy buen tiempo! Habeis visto eso? "),
         ];
         for (lang, sentence) in samples {
-            let Ok(t) = Translator::new(lang, Some(Path::new("espeak-ng-data"))) else {
-                continue;
+            let Some(t) = test_data::translator(lang) else {
+                return;
             };
             let text = sentence.repeat(12);
-            let (Ok(whole), Ok(pieces)) = (
-                t.translate_in_pieces(&text, true, usize::MAX),
-                t.translate_in_pieces(&text, true, 200),
-            ) else {
-                continue;
-            };
+            let whole = t.translate_in_pieces(&text, true, usize::MAX).unwrap();
+            let pieces = t.translate_in_pieces(&text, true, 200).unwrap();
             let first = whole.iter().zip(&pieces).position(|(a, b)| a != b);
             let window = |v: &[PhonemeCode], at: usize| {
                 v[at.saturating_sub(4)..(at + 4).min(v.len())]
@@ -18857,7 +18858,9 @@ mod tests {
 
     #[test]
     fn read_clauses_basic() {
-        let t = Translator::new_default("en").unwrap();
+        let Some(t) = test_data::translator("en") else {
+            return;
+        };
         let clauses = t.read_clauses("Hello world. How are you?").unwrap();
         assert_eq!(clauses.len(), 2);
         assert_eq!(clauses[0].intonation, Intonation::FullStop);
@@ -18866,7 +18869,9 @@ mod tests {
 
     #[test]
     fn read_clauses_no_punctuation() {
-        let t = Translator::new_default("en").unwrap();
+        let Some(t) = test_data::translator("en") else {
+            return;
+        };
         let clauses = t.read_clauses("hello world").unwrap();
         assert_eq!(clauses.len(), 1);
         assert_eq!(clauses[0].text, "hello world");
@@ -18875,8 +18880,7 @@ mod tests {
     // ── phonemes_to_ipa ────────────────────────────────────────────────────
 
     fn make_phdata() -> Option<PhonemeData> {
-        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data"));
-        let mut phdata = PhonemeData::load(dir).unwrap();
+        let mut phdata = test_data::load(PhonemeData::load)?;
         phdata.select_table_by_name("en").unwrap();
         Some(phdata)
     }
@@ -18961,7 +18965,9 @@ mod tests {
 
     #[test]
     fn text_to_ipa_be() {
-        let t = Translator::new_default("en").unwrap();
+        let Some(t) = test_data::translator("en") else {
+            return;
+        };
         let ipa = t.text_to_ipa("be").unwrap();
         // "be" in isolation gets primary stress via clause-level promotion
         assert_eq!(ipa, "bˈiː");
@@ -18969,14 +18975,10 @@ mod tests {
 
     #[test]
     fn text_to_ipa_en_us_shares_en_dict_but_not_its_phoneme_table() {
-        let data_dir = Path::new("espeak-ng-data");
-        let data_dir = if data_dir.join("en_dict").exists() {
-            data_dir
-        } else if Path::new("/usr/share/espeak-ng-data/en_dict").exists() {
-            Path::new("/usr/share/espeak-ng-data")
-        } else {
+        let Some(data_dir) = test_data::dir() else {
             return;
         };
+        let data_dir = data_dir.as_path();
         let t = Translator::new("en_US", Some(data_dir)).unwrap();
         assert_eq!(t.options.lang, "en-us");
         let ipa = t.text_to_ipa("hello").unwrap();
@@ -18992,14 +18994,10 @@ mod tests {
 
     #[test]
     fn word_to_ipa_unseen_retranslates_stem_after_un_prefix() {
-        let data_dir = Path::new("espeak-ng-data");
-        let data_dir = if data_dir.join("en_dict").exists() {
-            data_dir
-        } else if Path::new("/usr/share/espeak-ng-data/en_dict").exists() {
-            Path::new("/usr/share/espeak-ng-data")
-        } else {
+        let Some(data_dir) = test_data::dir() else {
             return;
         };
+        let data_dir = data_dir.as_path();
         let t = Translator::new("en-us", Some(data_dir)).unwrap();
         let ipa = t.text_to_ipa("unseen").unwrap();
         assert!(
@@ -19010,14 +19008,10 @@ mod tests {
 
     #[test]
     fn word_to_ipa_seen_or_unseen_us_has_no_control_chars() {
-        let data_dir = Path::new("espeak-ng-data");
-        let data_dir = if data_dir.join("en_dict").exists() {
-            data_dir
-        } else if Path::new("/usr/share/espeak-ng-data/en_dict").exists() {
-            Path::new("/usr/share/espeak-ng-data")
-        } else {
+        let Some(data_dir) = test_data::dir() else {
             return;
         };
+        let data_dir = data_dir.as_path();
         let t = Translator::new("en-us", Some(data_dir)).unwrap();
         let ipa = t.text_to_ipa("seen or unseen,").unwrap();
         assert!(
@@ -19030,14 +19024,10 @@ mod tests {
     /// (WH-word secondary stress; linking **r** after **or**).
     #[test]
     fn github_issue4_translate_codes_matches_ipa_pipeline() {
-        let data_dir = Path::new("espeak-ng-data");
-        let data_dir = if data_dir.join("en_dict").exists() {
-            data_dir
-        } else if Path::new("/usr/share/espeak-ng-data/en_dict").exists() {
-            Path::new("/usr/share/espeak-ng-data")
-        } else {
+        let Some(data_dir) = test_data::dir() else {
             return;
         };
+        let data_dir = data_dir.as_path();
         let mut phdata = PhonemeData::load(data_dir).unwrap();
         phdata.select_table_by_name("en-us").unwrap();
         let r_code = phdata.lookup_phoneme("r");
@@ -19069,7 +19059,9 @@ mod tests {
 
     #[test]
     fn text_to_ipa_he() {
-        let t = Translator::new_default("en").unwrap();
+        let Some(t) = test_data::translator("en") else {
+            return;
+        };
         let ipa = t.text_to_ipa("he").unwrap();
         // "he" in isolation gets primary stress via clause-level promotion
         assert_eq!(ipa, "hˈiː");
@@ -19077,14 +19069,18 @@ mod tests {
 
     #[test]
     fn text_to_ipa_do() {
-        let t = Translator::new_default("en").unwrap();
+        let Some(t) = test_data::translator("en") else {
+            return;
+        };
         let ipa = t.text_to_ipa("do").unwrap();
         assert_eq!(ipa, "dˈuː");
     }
 
     #[test]
     fn text_to_ipa_the() {
-        let t = Translator::new_default("en").unwrap();
+        let Some(t) = test_data::translator("en") else {
+            return;
+        };
         let ipa = t.text_to_ipa("the").unwrap();
         // "the" in isolation gets primary stress via clause-level promotion (matches C oracle)
         assert_eq!(ipa, "ðˈə");
@@ -19164,12 +19160,10 @@ mod tests {
 
     // ── ordinal numbers ───────────────────────────────────────────────────
 
-    fn run_ipa_table(lang: &str, dict_name: &str, cases: &[(&str, &str)]) {
-        let dict_path = format!("espeak-ng-data/{dict_name}");
-        if !Path::new(&dict_path).exists() {
+    fn run_ipa_table(lang: &str, cases: &[(&str, &str)]) {
+        let Some(t) = test_data::translator(lang) else {
             return;
-        }
-        let t = Translator::new_default(lang).unwrap();
+        };
         for &(input, expected) in cases {
             let ipa = t.text_to_ipa(input).unwrap();
             assert_eq!(ipa, expected, "lang={lang} input={input:?}");
@@ -19180,7 +19174,6 @@ mod tests {
     fn text_to_ipa_english_rule_regressions() {
         run_ipa_table(
             "en",
-            "en_dict",
             &[
                 ("sky", "skˈaɪ"),
                 ("caused", "kˈɔːzd"),
@@ -19194,7 +19187,9 @@ mod tests {
 
     #[test]
     fn text_to_ipa_english_sentence_weak_forms() {
-        let t = Translator::new_default("en").unwrap();
+        let Some(t) = test_data::translator("en") else {
+            return;
+        };
         let ipa = t.text_to_ipa("A rainbow is a meteorological phenomenon that is caused by reflection, refraction and dispersion of light in water droplets resulting in a spectrum of light appearing in the sky.").unwrap();
         assert_eq!(
             ipa,
@@ -19206,7 +19201,6 @@ mod tests {
     fn ordinals_english() {
         run_ipa_table(
             "en",
-            "en_dict",
             &[
                 ("1st", "fˈɜːst"),
                 ("2nd", "sˈɛkənd"),
@@ -19222,7 +19216,6 @@ mod tests {
     fn ordinals_english_large_scales() {
         run_ipa_table(
             "en",
-            "en_dict",
             &[
                 ("1000th", "wˈɒn θˈaʊzənd θ"),
                 ("1001st", "wˈɒn θˈaʊzənd ən fˈɜːst"),
@@ -19235,7 +19228,6 @@ mod tests {
     fn ordinals_spanish() {
         run_ipa_table(
             "es",
-            "es_dict",
             &[
                 ("1º", "pɾimˈɛɾo"),
                 ("21º", "βixˌɛsimˌopɾimˈɛɾo"),
@@ -19246,11 +19238,10 @@ mod tests {
 
     #[test]
     fn ordinals_spanish_large_scale_do_not_use_hundred_root() {
-        let dict_path = "espeak-ng-data/es_dict";
-        if !Path::new(dict_path).exists() {
+        let Some(data_dir) = test_data::dir() else {
             return;
-        }
-        let data_dir = Path::new("espeak-ng-data");
+        };
+        let data_dir = data_dir.as_path();
         let dict = Dictionary::load("es", data_dir).unwrap();
         let mut phdata = PhonemeData::load(data_dir).unwrap();
         phdata.select_table_by_name("es").unwrap();
@@ -19272,7 +19263,7 @@ mod tests {
     #[test]
     fn ordinals_dutch() {
         // ordinal_indicator="e" mechanism
-        run_ipa_table("nl", "nl_dict", &[("1e", " ˈɪːrstə"), ("3e", "dˈɛrdə")]);
+        run_ipa_table("nl", &[("1e", " ˈɪːrstə"), ("3e", "dˈɛrdə")]);
     }
 
     #[test]
@@ -19282,7 +19273,6 @@ mod tests {
         // gave the wrong two-word "zwanzig erste").
         run_ipa_table(
             "de",
-            "de_dict",
             &[
                 ("1. mal", "ˈeːɾstə mˈɑːl"),
                 ("3. mal", "dɾˈɪtə mˈɑːl"),
@@ -19300,30 +19290,28 @@ mod tests {
         // C espeak-ng oracle output for "1234567".
         // Remaining diffs from oracle are stress placement (ˈ vs ˌ) and minor
         // phoneme variations, not number structure issues.
-        let cases: &[(&str, &str, &str, &str)] = &[
-            // (lang, dict, rust_output, c_oracle)
-            ("en", "en_dict",
+        let cases: &[(&str, &str, &str)] = &[
+            // (lang, rust_output, c_oracle)
+            ("en",
              "wˈɒn mˈɪliən tˈuːhˈʌndɹɪdən θˈɜːti fˈɔː θˈaʊzənd fˈaɪvhˈʌndɹɪdən sˈɪksti sˈɛvən",
              "wˈɒn mˈɪliən tˈuːhˈʌndɹɪdən θˈɜːti fˈɔː θˈaʊzənd fˈaɪvhˈʌndɹɪdən sˈɪksti sˈɛvən"),
-            ("es", "es_dict",
+            ("es",
              "ˈunmiʝˈon dosθjˈentos tɾˌeɪntaikwˈatɾo mˈil kinjˈɛntos sɛsˌɛntaisjˈete",
              "ˈunmiʝˈon dosθjˈentos tɾˌeɪntaikwˈatɾo mˈil kinjˈɛntos sɛsˌɛntaisjˈete"),
-            ("fr", "fr_dict",
+            ("fr",
              "œ̃ miljˈɔ̃ døsɑ̃ tʁɑ̃tkatʁ mˈil sɛ̃ksɑ̃ swasɑ̃tsˈɛt",
              "œ̃ miljˈɔ̃ døsɑ̃ tʁɑ̃tkatʁ mˈil sɛ̃ksɑ̃ swasɑ̃tsˈɛt"),
-            ("de", "de_dict",
+            ("de",
              "ˈaɪnə mɪljˈoːn tsvˈaɪhˈʊndɜt fˈiːɾ ʊntdɾˈaɪsɪç tˈaʊzənt fˈʏnfhˈʊndɜt zˈiːbən ʊntzˈɛçtsɪç",
              "ˈaɪnə mɪljˈoːn tsvˈaɪhˈʊndɜt fˈiːɾ ʊntdɾˈaɪsɪç tˈaʊzənt fˈynfhˈʊndɜt zˈiːbən ʊntzˈɛçtsɪç"),
-            ("nl", "nl_dict",
+            ("nl",
              " ˈeːn mˌiljun tʋˈeːhˌɔndərt vˌirɛndˌɛrtəx dˌœyzɛnt vˈɛɪfhˌɔndərt zˌeːvənɛnzˌɛstəx",
              "ˈeːn mˌiljun tʋˈeːhˌɔndərt vˌirɛndˌɛrtəx dˌœyzɛnt vˈɛɪfhˌɔndərt zˌeːvənɛnzˌɛstəx"),
         ];
-        for &(lang, dict, expected, _oracle) in cases {
-            let dict_path = format!("espeak-ng-data/{dict}");
-            if !Path::new(&dict_path).exists() {
-                continue;
-            }
-            let t = Translator::new_default(lang).unwrap();
+        for &(lang, expected, _oracle) in cases {
+            let Some(t) = test_data::translator(lang) else {
+                return;
+            };
             let ipa = t.text_to_ipa("1234567").unwrap();
             assert_eq!(ipa, expected, "lang={lang} input=\"1234567\"");
         }
@@ -19331,11 +19319,10 @@ mod tests {
 
     #[test]
     fn cardinals_english_billion_scale() {
-        let dict_path = "espeak-ng-data/en_dict";
-        if !Path::new(dict_path).exists() {
+        let Some(data_dir) = test_data::dir() else {
             return;
-        }
-        let dict = Dictionary::load("en", Path::new("espeak-ng-data")).unwrap();
+        };
+        let dict = Dictionary::load("en", &data_dir).unwrap();
         let grammar = LangOptions::for_lang("en").number_grammar;
         let pronunciation = cardinal_pronunciation("1000000000", &dict, &grammar).unwrap();
         let billion_lookup = lookup_num_phonemes(&dict, "_0M3");
@@ -19352,11 +19339,9 @@ mod tests {
 
     #[test]
     fn cardinals_french() {
-        let dict_path = "espeak-ng-data/fr_dict";
-        if !Path::new(dict_path).exists() {
+        let Some(t) = test_data::translator("fr") else {
             return;
-        }
-        let t = Translator::new_default("fr").unwrap();
+        };
         for input in ["1", "2", "3", "4", "20", "80", "87", "100", "101"] {
             let ipa = t.text_to_ipa(input).unwrap();
             assert!(!ipa.is_empty(), "fr {input} produced empty IPA");
@@ -19460,7 +19445,9 @@ mod tests {
 
     #[test]
     fn clause_words_carry_their_source_index() {
-        let t = Translator::new_default("en").unwrap();
+        let Some(t) = test_data::translator("en") else {
+            return;
+        };
         let text = "hello world";
         let charix = [0, 1, 2, 3, 4, 5, 0, 7, 8, 9, 10, 11];
         let cut = t.cut_clause_words(text, &charix, 0, 0);
@@ -19476,7 +19463,9 @@ mod tests {
 
     #[test]
     fn clause_word_source_survives_multibyte_text() {
-        let t = Translator::new_default("en").unwrap();
+        let Some(t) = test_data::translator("en") else {
+            return;
+        };
         let charix = [0, 1, 2, 3, -1, 4, 0, -1, 6, 7, 8, 9];
         let cut = t.cut_clause_words("café über", &charix, 0, 0);
         let codes = t

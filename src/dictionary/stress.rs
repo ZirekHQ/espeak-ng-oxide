@@ -48,9 +48,11 @@ const PHON_STRESS_P2: u8 = 7; // '' priority primary
 const PHON_STRESS_PREV: u8 = 8; // =  stress on preceding vowel
 const PHON_STRESS_TONIC: u8 = 26; // '! tonic
 const PHON_LENGTHENED: u8 = 12; // :  length mark
-                                // Dead code kept for docs: const PHON_END_WORD:    u8 = 15;  // || end-of-word
+
+// Dead code kept for docs: const PHON_END_WORD:    u8 = 15;  // || end-of-word
 const PHON_SYLLABIC: u8 = 20; // syllabic consonant marker
-                              // Dead code: const PHON_SCHWA:       u8 = 13;  // @ schwa
+
+// Dead code: const PHON_SCHWA:       u8 = 13;  // @ schwa
 
 // stress_phonemes[] array indexed by stress level 0-6
 // { phonSTRESS_D, phonSTRESS_U, phonSTRESS_2, phonSTRESS_3, phonSTRESS_P, phonSTRESS_P2, phonSTRESS_TONIC }
@@ -1134,12 +1136,6 @@ pub fn set_word_stress(
         }
     }
 
-    if std::env::var_os("ESPEAK_RS_DEBUG_STRESS").is_some() {
-        eprintln!("[stress] flags={:#x} rule={} vowel_count={} stressed_syllable={} max_stress={} vs={:?} stress={}",
-            stressflags,
-            opts.stress_rule, vowel_count, stressed_syllable, max_stress,
-            &vowel_stress[..(vowel_count as usize + 1).min(6)], stress);
-    }
     // ── Trochaic fill ──────────────────────────────────────────────────────
     let mut done = false;
     let mut first_primary = 0i32;

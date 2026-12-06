@@ -322,8 +322,8 @@ fn peaks_to_harmspect(
     // down above 600 Hz; leaving it out left the port ~5 dB hot around F2.
     let mut effective_hmax = 0;
     for (h, slot) in htab.iter_mut().enumerate().take(hmax + 1).skip(1) {
-        let x = *slot >> 15;
-        *slot = (x * x) >> 8;
+        let x = i64::from(*slot >> 15);
+        *slot = ((x * x) >> 8) as i32;
         let ix = ((pitch_hz16 * h as i64) >> 19) as usize;
         if ix < N_TONE_ADJUST {
             // C computes `(htab[h] * tone_adjust[ix]) >> 13`.  Applying that
@@ -531,8 +531,9 @@ pub fn wavegen_segment(
     const SAMPLERATE: f64 = 22050.0;
     let cycle_samples = (SAMPLERATE / f0_hz) as i32;
     let hf_factor = ((f0_hz as i64 * 4096) >> 11).max(1); // = f0_hz * 2
-                                                          // peak_harmonic[pk-6] = nearest harmonic to F(6+pk)
-                                                          // peak_height[pk-6] = amplitude^2 for HF peak
+
+    // peak_harmonic[pk-6] = nearest harmonic to F(6+pk)
+    // peak_height[pk-6] = amplitude^2 for HF peak
     let (peak_harmonic, peak_height) =
         initial_hf_peaks(seg, f0_hz, ((22050 * 19 / 40) as f64 / f0_hz) as u32);
     let mut cbytes: i32 = WAVEMULT_OFFSET - cycle_samples / 2; // starts negative

@@ -19,6 +19,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The harmonic-table squaring in the built-in synthesizer is computed in 64 bits, so very loud overlapping formant peaks cannot overflow it.
+- The engine reads the installed voice list once per synthesis call and loads the `+variant` parameters once per voice it builds; other modules still read these files themselves.
+- The `bundled-espeak` build verifies the SHA-256 of the downloaded espeak-ng source and refuses a file that does not match.
+- A release runs the CI jobs on the released commit first, and CI now runs the `bundled-data` tests, which no workflow ran before.
+- CI now runs the `wav-analysis` tests (#126), the parity tests that waited for `ESPEAK_DATA_PATH` read the repository's data (#127), and the oracle comparison tests fail on `NotImplemented` (#128).
+- Integration tests that skipped because one data file was missing now skip only when `espeak-ng-data/` is absent, and fail otherwise (#125). The C ABI tests do the same for their data directory.
+- Unit tests that skipped because one data file was missing now skip only when `espeak-ng-data/` is absent, and read only the repository's data, not an installed copy (#141).
 - `analysis::Pcm::parse_wav` returns an error for a truncated or short `fmt ` chunk instead of panicking or skipping it, and rejects non-PCM formats, including an extensible `SubFormat`. `Pcm::pitch_track` ends when `hop` or `fmin` is 0; `energy_envelope` and `avg_spectrum` no longer overflow on a huge `hop`.
 - `--compile-phonemes` refuses to replace the `phontab` of a data directory that holds a `phonindex`. It rebuilds the table only, so overwriting an installed one garbled all later synthesis.
 - With the `c-oracle` feature, `text_to_pcm` returns the port's audio instead of the C binary's, so the audio parity tests no longer compare C with C.
@@ -84,10 +91,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--max-runtime` holds back a verify build and the index wait (`VERIFY_MARGIN_SECS`, `INDEX_TIMEOUT`) before it starts a publish. A release chunk reports `remaining`, and `release.yaml` skips the chunks after the one that finished; `tests/publish/budget.sh` runs in CI against stub `cargo` and `curl`.
 - The `homepage` of the root crate and the hand-maintained data crates (`-dict-ru`, `-dicts`, `-phonemes`) points to the documentation site.
 - macOS tests run in the nightly `macOS nightly` workflow instead of on every push and pull request, because hosted macOS runners often never pick up the job (#92).
+- Library tests that load voices through the shared `tests/repo_data` helper skip only when `espeak-ng-data/` is absent and fail on any other construction error. The converted tests also fail on translation and synthesis errors; the `wav-analysis` tests fail on empty or too-short audio and on missing voiced frames instead of skipping.
+- The parity and golden scripts mark their MD5 and SHA-1 digests as not used for security; the values are unchanged.
 
 ### Removed
 
 - Twenty one-off `debug_*` examples left from early porting; `debug_symbol` and `debug_suffix` stay.
+- The library no longer reads the debugging variables `ESPEAK_DEBUG_RULES`, `ESPEAK_RS_DEBUG_STRESS`, `ESPEAK_RS_SPDUMP` and `ESPEAK_RS_DUMP_FRAMES`, so it prints nothing and writes no file on their account. `scripts/dump_c_frames.sh` and `scripts/compare_frames.py`, which compared the frame dumps, are removed.
 
 ## [0.3.0] - 2026-12-01
 

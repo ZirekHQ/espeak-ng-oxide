@@ -339,9 +339,10 @@ mod tests {
     fn make_seq_1frame() -> Vec<u8> {
         let mut data = vec![0u8; 4 + FRAME_T2_SIZE];
         data[2] = 1; // n_frames
-                     // Frame starts at offset 4
-                     // frflags = 0 (non-Klatt)
-                     // ffreq[1] = 500 Hz (F1)
+
+        // Frame starts at offset 4
+        // frflags = 0 (non-Klatt)
+        // ffreq[1] = 500 Hz (F1)
         let f1 = 500i16.to_le_bytes();
         let f2 = 1500i16.to_le_bytes();
         data[4 + 2..4 + 4].copy_from_slice(&[0, 0]); // ffreq[0] = 0

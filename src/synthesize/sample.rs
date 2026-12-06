@@ -209,7 +209,8 @@ mod tests {
     fn parse_16bit_sample() {
         // Header: length=4 (2 samples), scale=0 (16-bit), padding
         let mut data = vec![4u8, 0, 0, 0]; // length=4, scale=0 (16-bit)
-                                           // Two 16-bit samples: 1000 and -1000
+
+        // Two 16-bit samples: 1000 and -1000
         data.extend_from_slice(&(1000i16).to_le_bytes());
         data.extend_from_slice(&(-1000i16).to_le_bytes());
         let result = parse_wav_sample(0, &data, 1.0, 0);

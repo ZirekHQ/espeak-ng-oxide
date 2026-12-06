@@ -1141,24 +1141,6 @@ pub fn match_rule(
                     match_.points += 4;
                 }
                 if match_.points >= best.points {
-                    if std::env::var("ESPEAK_DEBUG_RULES").is_ok() {
-                        let ph_off = match_.phonemes_offset;
-                        let rule_end = rules[_rule_start..]
-                            .iter()
-                            .position(|&b| b == 0)
-                            .map(|rel| _rule_start + rel)
-                            .unwrap_or(rules.len());
-                        let rule_bytes = &rules[_rule_start..rule_end];
-                        eprintln!(
-                            "  [RULE MATCH] word={:?} rule_start={} abs={} points={} ph_off={:?} rule={:?}",
-                            String::from_utf8_lossy(ctx.word),
-                            _rule_start,
-                            rules_abs_offset + _rule_start,
-                            match_.points,
-                            if ph_off == usize::MAX { None } else { Some(ph_off) },
-                            rule_bytes,
-                        );
-                    }
                     best = match_.clone();
                     total_consumed = consumed;
                 }
@@ -1778,15 +1760,16 @@ pub fn translate_rules_ext(
             if match1.end_type != 0 && want_ending {
                 out_end_type = match1.end_type;
                 out_suffix_start = pos; // pos points to start of suffix in word_buf
-                                        // C returns from `TranslateRules` as soon as a standard
-                                        // prefix/suffix matches; the caller removes it and re-translates
-                                        // the stem.  Doing that for a **prefix** is what makes German
-                                        // `be-` verbs work: previously the scan continued, a later
-                                        // suffix overwrote `end_type`, and the prefix rule's phonemes
-                                        // stayed in `end_phonemes` — so "beachten" read `b'@b@` instead
-                                        // of `b@'axt@n`.  A suffix returns at the first match too: the
-                                        // later `en` of `openen` (stem `open`) must not replace the
-                                        // first (`enen`, stem `op`).
+
+                // C returns from `TranslateRules` as soon as a standard
+                // prefix/suffix matches; the caller removes it and re-translates
+                // the stem.  Doing that for a **prefix** is what makes German
+                // `be-` verbs work: previously the scan continued, a later
+                // suffix overwrote `end_type`, and the prefix rule's phonemes
+                // stayed in `end_phonemes` — so "beachten" read `b'@b@` instead
+                // of `b@'axt@n`.  A suffix returns at the first match too: the
+                // later `en` of `openen` (stem `open`) must not replace the
+                // first (`enen`, stem `op`).
                 break;
             }
             pending_del_fwd = match1.del_fwd;
