@@ -269,15 +269,6 @@ impl PhonemeData {
         self.phondata.get(offset..).unwrap_or_default()
     }
 
-    /// Look up the IPA string for a phoneme by reading its i_IPA_NAME bytecode.
-    ///
-    /// `program` is the index into phonindex (stored in PhonemeTab.program).
-    /// Returns `None` if the FIRST instruction is not i_IPA_NAME.
-    ///
-    /// We only check the FIRST instruction to avoid reading IPA from
-    /// conditional branches in the phoneme program (which require context).
-    /// This correctly handles phonemes like 'r' (program=71, first instn = i_IPA_NAME)
-    /// while ignoring phonemes like 'l' (program=3486, IPA deep in conditionals).
     /// Resolve a phoneme code through synthesis-stage `ChangeIf` instructions.
     ///
     /// Some phonemes (e.g. Russian `o`, `a`) use stress-conditional
@@ -436,6 +427,11 @@ impl PhonemeData {
         code // no change
     }
 
+    /// Look up the IPA string for a phoneme by reading its i_IPA_NAME bytecode.
+    ///
+    /// `program` is the index into phonindex (stored in PhonemeTab.program).
+    /// Scans up to 8 instructions (one for a synthesis-only program) and returns
+    /// `None` at a conditional, jump or call, or if no name is found.
     ///
     /// Mirrors the `InterpretPhoneme2(ph->code, &phdata)` path in WritePhMnemonic()
     /// in dictionary.c, which uses NULL context (unconditional path only).

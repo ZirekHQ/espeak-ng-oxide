@@ -136,7 +136,7 @@ pub struct VoiceSpec {
     pub age: u8,
     /// `+variant` acoustic modifier parsed from the voice name (`en+f3` →
     /// `Some("f3")`), corresponding to a file in `espeak-ng-data/voices/!v/`.
-    /// The variant's acoustic parameters are not yet applied to synthesis.
+    /// Synthesis applies it on top of the base voice.
     pub variant: Option<String>,
 }
 
@@ -2318,7 +2318,7 @@ mod tests {
     #[test]
     fn voice_spec_parses_variant_suffix() {
         // `en+f3`: base language selects the data, `+f3` is stored as the
-        // acoustic variant (not yet applied).
+        // acoustic variant.
         let v = VoiceSpec::by_name("en+f3");
         assert_eq!(v.effective_lang(), "en");
         assert_eq!(v.variant.as_deref(), Some("f3"));
