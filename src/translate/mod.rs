@@ -7944,7 +7944,7 @@ fn spaced_dash(tokens: &[Token], ix: usize) -> bool {
 /// Whether the C word before the one at `ix` holds a bracket, whose pause the next word takes.
 fn bracket_word_before(tokens: &[Token], silent: &[bool], ix: usize) -> bool {
     let opener = (0..ix).rev().find(|&j| match tokens.get(j) {
-        Some(Token::Space | Token::Punctuation('-')) => false,
+        Some(Token::Space | Token::Embedded(_) | Token::Punctuation('-')) => false,
         Some(Token::Punctuation(_) | Token::Operator(_)) => silent.get(j) == Some(&true),
         _ => true,
     });
