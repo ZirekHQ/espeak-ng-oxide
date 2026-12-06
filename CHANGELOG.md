@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Removed
-
-- `scripts/publish_all_crates.py`; publish with `scripts/publish.sh` (#148).
-
 ### Added
 
 - `tests/parity/parity.py` builds two versions of the port, runs seeded and known inputs through both and through C espeak-ng, and reports what the newer version breaks.
@@ -25,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `scripts/publish.sh` exits non-zero for an unknown `--from` crate, a failing `cargo metadata` or a failing index query. Its preflight also fails when a data file has no owning data crate or two (#148).
 - `--write-ceilings` of the golden, WAV and lint ratchets refuses to raise a ceiling; the golden ones take `--allow-raise`. The lint ratchet fails when a lint has no ceiling, and the parity gate reports a deleted ceiling key (#149).
+- The Linux golden workflow runs every test target instead of a hand-kept list that missed 100 test files, and a release waits for it. CI's `cargo test` commands use `--locked`, and the lint job pins `clippy-sarif` and `sarif-fmt` (#151).
 - The harmonic-table squaring in the built-in synthesizer is computed in 64 bits, so very loud overlapping formant peaks cannot overflow it.
 - The engine reads the installed voice list once per synthesis call and loads the `+variant` parameters once per voice it builds; other modules still read these files themselves.
 - The `bundled-espeak` build verifies the SHA-256 of the downloaded espeak-ng source and refuses a file that does not match.
@@ -75,6 +72,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Twenty one-off `debug_*` examples left from early porting; `debug_symbol` and `debug_suffix` stay.
 - The library no longer reads the debugging variables `ESPEAK_DEBUG_RULES`, `ESPEAK_RS_DEBUG_STRESS`, `ESPEAK_RS_SPDUMP` and `ESPEAK_RS_DUMP_FRAMES`, so it prints nothing and writes no file on their account. `scripts/dump_c_frames.sh` and `scripts/compare_frames.py`, which compared the frame dumps, are removed.
+- `scripts/publish_all_crates.py`; publish with `scripts/publish.sh` (#148).
 
 ## [0.3.0] - 2026-12-01
 

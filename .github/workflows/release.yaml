@@ -40,9 +40,20 @@ jobs:
     with:
       release: true
 
-  # Skipped along with `tests`, so a failed test run stops the release before the tag.
+  golden:
+    name: golden ratchets on the released commit
+    if: >-
+      inputs.new_tag != '' ||
+      startsWith(github.event.head_commit.message, 'chore: bump version to ')
+    permissions:
+      contents: read
+    uses: $/.github/workflows/golden.yml
+    with:
+      release: true
+
+  # Skipped along with `tests` and `golden`, so a failure of either stops the release before the tag.
   tag-and-release:
-    needs: tests
+    needs: [tests, golden]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
