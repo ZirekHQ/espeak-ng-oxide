@@ -168,6 +168,18 @@ fn properties_rank_voices_by_gender_age_and_variant_like_c() {
     }
 }
 
+#[test]
+fn an_mbrola_identifier_keeps_mbrola_voices_among_the_candidates() {
+    assert_probe(
+        &["props", "english-mb-en1", "-", "1", "0", "0", "mb/mb-en1"],
+        "status=0 english-mb-en1|mb/mb-en1|1|0\n",
+    );
+    assert_probe(
+        &["props", "english-mb-en1", "-", "1", "0", "0"],
+        "status=0 English (Great Britain)|gmw/en|0|0\n",
+    );
+}
+
 // ------------------------------------------------------ TextToPhonemes
 
 const WIDE_WANT: &str = "[w,0n] term=41014 next=6\n\

@@ -9,6 +9,8 @@
 set -eu
 
 prefix=${1:?usage: package.sh <prefix> [profile-dir]}
+mkdir -p "$prefix"
+prefix=$(cd "$prefix" && pwd)
 here=$(cd "$(dirname "$0")/.." && pwd)
 profile=${2:-"$here/../target/release"}
 version=$(sed -n 's/^pub const VERSION: &str = "\(.*\)";/\1/p' "$here/src/ops.rs")

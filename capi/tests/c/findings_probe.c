@@ -157,11 +157,12 @@ static void traceabort(char **argv) {
 	abort();
 }
 
-/* props <name|-> <lang|-> <gender> <age> <variant> : status, then the voice selected */
-static void props(char **argv) {
+/* props <name|-> <lang|-> <gender> <age> <variant> [identifier] : status, then the voice selected */
+static void props(int argc, char **argv) {
 	espeak_VOICE spec;
 	memset(&spec, 0, sizeof spec);
 	spec.name = strcmp(argv[0], "-") ? argv[0] : NULL;
+	spec.identifier = argc > 5 ? argv[5] : NULL;
 	spec.languages = strcmp(argv[1], "-") ? argv[1] : NULL;
 	spec.gender = (unsigned char)atoi(argv[2]);
 	spec.age = (unsigned char)atoi(argv[3]);
@@ -195,8 +196,8 @@ int main(int argc, char **argv) {
 		compile(argv + 2);
 	else if (!strcmp(argv[1], "traceabort") && argc == 4)
 		traceabort(argv + 2);
-	else if (!strcmp(argv[1], "props") && argc == 7)
-		props(argv + 2);
+	else if (!strcmp(argv[1], "props") && (argc == 7 || argc == 8))
+		props(argc - 2, argv + 2);
 	else
 		return 2;
 	espeak_Terminate();
