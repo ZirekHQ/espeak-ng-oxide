@@ -8186,6 +8186,18 @@ pub(crate) fn trailing_clause_ends(codes: &[PhonemeCode]) -> usize {
     trailing_clause_ends_up_to(codes, usize::MAX)
 }
 
+/// [`trailing_clause_ends`] where a clause of nothing but pauses counts too: it prints an empty
+/// line in `--ipa`, which shows no pauses.
+pub(crate) fn trailing_ipa_clause_ends(codes: &[PhonemeCode]) -> usize {
+    codes
+        .iter()
+        .rev()
+        .filter(|c| c.marker.is_none() && !(c.code == 15 && c.clause_char.is_none()))
+        .filter(|c| c.is_boundary || !is_pre_pause_code(c.code))
+        .take_while(|c| c.is_boundary && c.clause_char.is_some())
+        .count()
+}
+
 /// [`trailing_clause_ends`] that stops counting at `cap`, so a list that ends in thousands of
 /// clause ends costs a few steps.
 fn trailing_clause_ends_up_to(codes: &[PhonemeCode], cap: usize) -> usize {
@@ -15551,7 +15563,29 @@ impl<'a> CodeBuilder<'a> {
             && word_follows
     }
 
+    /// The clause end `emit_punctuation` gives a bracket with no word after it.
+    fn take_bracket_clause_end(&mut self) -> Option<PhonemeCode> {
+        let ends_clause =
+            |k: &PhonemeCode| k.is_boundary && k.code == 0 && k.clause_char.is_some_and(is_bracket);
+        self.codes
+            .pop_if(|k| ends_clause(k))
+            .inspect(|_| self.from_dict.truncate(self.codes.len()))
+    }
+
     fn bracket_pause(&mut self, token_ix: usize, c: char) {
+        let bracket_end = if self.spoken_after.get(token_ix) == Some(&false) {
+            self.take_bracket_clause_end()
+        } else {
+            None
+        };
+        self.pause_at_bracket(token_ix, c);
+        if let Some(end) = bracket_end {
+            self.codes.push(end);
+            self.from_dict.resize(self.codes.len(), false);
+        }
+    }
+
+    fn pause_at_bracket(&mut self, token_ix: usize, c: char) {
         let clause = self.clause;
         let tokens = &clause.tokens;
         // The pause joins the open run of phonemes: take back every trailing boundary
