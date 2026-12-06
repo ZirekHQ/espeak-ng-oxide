@@ -46,7 +46,7 @@ reset_data() {
 own() {
     local dir="$TREE/data-crates/espeak-ng-data-$1"
     mkdir -p "$dir/data"
-    printf 'name = "espeak-ng-oxide-data-%s"\n' "$1" >"$dir/Cargo.toml"
+    printf '[package]\nname = "espeak-ng-oxide-data-%s"\ninclude = ["data/%s"]\n' "$1" "$2" >"$dir/Cargo.toml"
     cp "$TREE/espeak-ng-data/$2" "$dir/data/$2"
 }
 

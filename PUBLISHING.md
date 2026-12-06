@@ -87,6 +87,8 @@ not abort):
 - the working tree is clean (or `--allow-dirty`)
 - `[patch.crates-io]` is absent from the root `Cargo.toml`
 - crates.io credentials are available
+- `python3` is 3.11 or later, because the data ownership check reads the crate
+  manifests with `tomllib`
 - **every data crate matches `espeak-ng-data/`**, each file there belongs to
   exactly one data crate (counting the files each crate's `include` list
   packages), and `espeak-ng-oxide-data-dicts` repeats every dictionary except
