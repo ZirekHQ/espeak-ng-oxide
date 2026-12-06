@@ -2356,8 +2356,8 @@ pub fn tokenize_opts(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
 }
 
 /// [`tokenize_opts`] for translation. A [`Token::DotEndsClause`] also follows each `-` that
-/// C's `TranslateClause` leaves as text: one with blanks on both sides, not a space on both, and
-/// no blank line after it.
+/// C's `TranslateClause` leaves as text: one with whitespace on both sides unless both are
+/// spaces, and no blank line after it.
 pub(crate) fn tokenize_marked(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
     tokenize_with(text, grammar, true)
 }

@@ -59,7 +59,6 @@ fn other_marks_use_their_own_names() {
     );
 }
 
-// C `main` copies the list byte by byte, so a non-ASCII mark in it matches nothing.
 #[test]
 fn a_non_ascii_listed_mark_is_not_named() {
     assert_eq!(
