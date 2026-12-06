@@ -73,22 +73,12 @@ impl PhonemeData {
         // Phonemization (text -> IPA) never touches it, so the file is
         // optional: when it's missing we load everything the phonemizer needs
         // and leave phondata empty. Synthesis callers must supply it.
-        let phondata = read_file(data_dir, "phondata").unwrap_or_default();
-        let sample_rate = if phondata.is_empty() {
-            DEFAULT_SAMPLE_RATE
-        } else {
-            // A present but truncated header is still a genuine error.
-            if phondata.len() < 8 {
-                return Err(Error::InvalidData("phondata too short".into()));
+        let (phondata, sample_rate) = match read_optional_file(data_dir, "phondata")? {
+            Some(bytes) => {
+                let rate = phondata_sample_rate(&bytes, &data_dir.join("phondata"))?;
+                (bytes, rate)
             }
-            let version = u32::from_le_bytes(phondata[0..4].try_into().unwrap());
-            if version != VERSION_PHDATA {
-                return Err(Error::VersionMismatch {
-                    got: version,
-                    expected: VERSION_PHDATA,
-                });
-            }
-            u32::from_le_bytes(phondata[4..8].try_into().unwrap())
+            None => (Vec::new(), DEFAULT_SAMPLE_RATE),
         };
 
         // Parse phontab
@@ -598,6 +588,33 @@ pub fn parse_phontab(data: &[u8]) -> Result<Vec<PhonemeTabList>> {
 fn read_file(dir: &Path, name: &str) -> Result<Vec<u8>> {
     let path = dir.join(name);
     std::fs::read(&path).map_err(Error::Io)
+}
+
+fn read_optional_file(dir: &Path, name: &str) -> Result<Option<Vec<u8>>> {
+    match std::fs::read(dir.join(name)) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(err) => Err(Error::Io(err)),
+    }
+}
+
+/// The sample rate from a present `phondata` header.
+fn phondata_sample_rate(bytes: &[u8], path: &Path) -> Result<u32> {
+    let word = |at: usize| {
+        bytes
+            .get(at..at + 4)
+            .and_then(|b| b.try_into().ok())
+            .map(u32::from_le_bytes)
+            .ok_or_else(|| Error::InvalidData(format!("{} is too short", path.display())))
+    };
+    let (version, rate) = (word(0)?, word(4)?);
+    if version != VERSION_PHDATA {
+        return Err(Error::VersionMismatch {
+            got: version,
+            expected: VERSION_PHDATA,
+        });
+    }
+    Ok(rate)
 }
 
 // ---------------------------------------------------------------------------
