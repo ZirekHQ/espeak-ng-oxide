@@ -42,8 +42,9 @@ To see what a change breaks against its base and C, run the parity recheck
 
 The panic-lint ceilings (`tests/lint/ceilings.json`) and the golden ceilings
 (`tests/golden/ceilings.json`) cap how far the port may differ from C or how much code may panic.
-When a change lowers a count, lower the ceiling in the same PR with `--write-ceilings`. Raising a
-ceiling needs a reason in the commit message.
+When a change lowers a count, lower the ceiling in the same PR with `--write-ceilings`, which refuses
+to raise one. A lint ceiling never goes up. A golden ceiling goes up only with `--allow-raise`, for a
+newer C baseline, and a reason in the commit message.
 
 ## Tests
 
