@@ -158,13 +158,13 @@ fn compare(label: &str, port: &[i16], c: &[i16]) -> Row {
 }
 
 fn tempo_row(driver: &Path, name: &str, pcm: &[i16], speed: f64) -> Row {
-    let port = change_tempo(pcm, speed, RATE);
+    let port = change_tempo(pcm, speed, RATE).expect("22.05 kHz is supported");
     let c = run_c(driver, pcm, speed, 1.0);
     compare(&format!("{name} tempo {speed}"), &port, &c)
 }
 
 fn pitch_row(driver: &Path, name: &str, pcm: &[i16], pitch: f64) -> Row {
-    let port = change_pitch(pcm, pitch, RATE);
+    let port = change_pitch(pcm, pitch, RATE).expect("22.05 kHz is supported");
     let c = run_c(driver, pcm, 1.0, pitch);
     compare(&format!("{name} pitch {pitch}"), &port, &c)
 }
