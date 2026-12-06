@@ -71,11 +71,9 @@ fn run_c(driver: &Path, pcm: &[i16], speed: f64, pitch: f64) -> Vec<i16> {
     let bytes = to_bytes(pcm);
     let writer = std::thread::spawn(move || stdin.write_all(&bytes));
     let out = child.wait_with_output().expect("driver output");
-    writer
-        .join()
-        .expect("writer thread")
-        .expect("write to driver");
+    let written = writer.join().expect("writer thread");
     assert!(out.status.success(), "driver failed");
+    written.expect("write to driver");
     from_bytes(&out.stdout)
 }
 
@@ -121,9 +119,10 @@ fn max_of(scores: &[f64]) -> f64 {
 }
 
 fn first_peak_offset(scores: &[f64]) -> usize {
+    let threshold = 0.9 * max_of(scores);
     let first = scores
         .iter()
-        .position(|&s| s >= 0.9 * max_of(scores))
+        .position(|&s| s >= threshold)
         .expect("a lag reaches the peak");
     let window = &scores[first..(first + 8).min(scores.len())];
     let top = max_of(window);
@@ -158,23 +157,21 @@ fn compare(label: &str, port: &[i16], c: &[i16]) -> Row {
     }
 }
 
+fn tempo_row(driver: &Path, name: &str, pcm: &[i16], speed: f64) -> Row {
+    let port = change_tempo(pcm, speed, RATE);
+    let c = run_c(driver, pcm, speed, 1.0);
+    compare(&format!("{name} tempo {speed}"), &port, &c)
+}
+
+fn pitch_row(driver: &Path, name: &str, pcm: &[i16], pitch: f64) -> Row {
+    let port = change_pitch(pcm, pitch, RATE);
+    let c = run_c(driver, pcm, 1.0, pitch);
+    compare(&format!("{name} pitch {pitch}"), &port, &c)
+}
+
 fn rows_for(driver: &Path, name: &str, pcm: &[i16]) -> Vec<Row> {
-    let tempo = [0.5, 0.75, 1.5, 2.0].map(|speed| {
-        let port = change_tempo(pcm, speed, RATE);
-        compare(
-            &format!("{name} tempo {speed}"),
-            &port,
-            &run_c(driver, pcm, speed, 1.0),
-        )
-    });
-    let pitch = [0.7, 1.4, 2.0].map(|pitch| {
-        let port = change_pitch(pcm, pitch, RATE);
-        compare(
-            &format!("{name} pitch {pitch}"),
-            &port,
-            &run_c(driver, pcm, 1.0, pitch),
-        )
-    });
+    let tempo = [0.5, 0.75, 1.5, 2.0].map(|s| tempo_row(driver, name, pcm, s));
+    let pitch = [0.7, 1.4, 2.0].map(|p| pitch_row(driver, name, pcm, p));
     tempo.into_iter().chain(pitch).collect()
 }
 
