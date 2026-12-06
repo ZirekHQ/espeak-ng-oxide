@@ -10,7 +10,15 @@ use reader_rows::Row;
 use reader_rows_default::assert_reader_rows;
 
 fn event_rows(input: &'static str, hashes: &[(&'static str, u64)]) -> Vec<Row<'static>> {
-    hashes.iter().map(|&(voice, hash)| Row { voice, input, events: Some(hash), ..Row::default() }).collect()
+    hashes
+        .iter()
+        .map(|&(voice, hash)| Row {
+            voice,
+            input,
+            events: Some(hash),
+            ..Row::default()
+        })
+        .collect()
 }
 
 #[test]
@@ -83,8 +91,20 @@ fn a_letter_after_a_number_that_ends_with_a_pause_keeps_c_events() {
 #[test]
 fn a_command_before_symbols_keeps_c_events() {
     assert_reader_rows(&[
-        Row { voice: "hu", input: "\u{1}+5P", wav: Some((13582, 0xd6f1977e8bd23edd)), events: Some(0xec0cc1bfb7375fb3), ..Row::default() },
-        Row { voice: "is", input: "\u{1}50S\n\n", wav: Some((68354, 0xaa1dc0b8cb832bed)), events: Some(0x2bf1ab885ca2021a), ..Row::default() },
+        Row {
+            voice: "hu",
+            input: "\u{1}+5P",
+            wav: Some((13582, 0xd6f1977e8bd23edd)),
+            events: Some(0xec0cc1bfb7375fb3),
+            ..Row::default()
+        },
+        Row {
+            voice: "is",
+            input: "\u{1}50S\n\n",
+            wav: Some((68354, 0xaa1dc0b8cb832bed)),
+            events: Some(0x2bf1ab885ca2021a),
+            ..Row::default()
+        },
         Row {
             voice: "de",
             input: "\u{200b}\u{1}0B --\u{2019}\u{2026}\n\n",
@@ -97,10 +117,22 @@ fn a_command_before_symbols_keeps_c_events() {
 
 #[test]
 fn a_leading_zero_before_an_ordinal_dot_keeps_c_events() {
-    let mut rows = event_rows("05. b", &[("de", 0xae170691c51e3c56), ("nl", 0xf2cf9864abd2de3f), ("hu", 0xe152c20b8102a1a1)]);
+    let mut rows = event_rows(
+        "05. b",
+        &[
+            ("de", 0xae170691c51e3c56),
+            ("nl", 0xf2cf9864abd2de3f),
+            ("hu", 0xe152c20b8102a1a1),
+        ],
+    );
     rows.extend(event_rows(
         "00. b",
-        &[("de", 0x7260aa0b77f357f0), ("nl", 0x7d37548438583a92), ("hu", 0x4b2b00471920461a), ("da", 0x18282254ea5908f5)],
+        &[
+            ("de", 0x7260aa0b77f357f0),
+            ("nl", 0x7d37548438583a92),
+            ("hu", 0x4b2b00471920461a),
+            ("da", 0x18282254ea5908f5),
+        ],
     ));
     assert_reader_rows(&rows);
 }

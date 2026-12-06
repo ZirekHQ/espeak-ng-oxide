@@ -15,7 +15,10 @@ fn a_replaced_letter_is_cut_by_the_alphabet_it_becomes() {
 /// C `IsSpace` counts U+0085 as a space, so it ends a word.
 #[test]
 fn a_next_line_character_ends_a_word() {
-    assert_eq!(words("el", None, "*\u{85}~؛"), [(1, 1), (3, 2), (3, 2), (4, 2)]);
+    assert_eq!(
+        words("el", None, "*\u{85}~؛"),
+        [(1, 1), (3, 2), (3, 2), (4, 2)]
+    );
     assert_eq!(words("ur", None, "~：』\u{85};z"), [(1, 3), (5, 1), (6, 1)]);
 }
 

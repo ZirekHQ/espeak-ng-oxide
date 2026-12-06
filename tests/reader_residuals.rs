@@ -6,8 +6,15 @@ mod reader_rows;
 use reader_rows::{assert_reader_rows_tuned, Row};
 
 fn rows(rows: &[(&'static str, &'static str, &'static str)]) {
-    let rows: Vec<Row> =
-        rows.iter().map(|&(voice, input, x)| Row { voice, input, x: Some(x), ..Row::default() }).collect();
+    let rows: Vec<Row> = rows
+        .iter()
+        .map(|&(voice, input, x)| Row {
+            voice,
+            input,
+            x: Some(x),
+            ..Row::default()
+        })
+        .collect();
     assert_reader_rows_tuned(&rows, |_| {}, |_| {});
 }
 
@@ -15,7 +22,10 @@ fn rows(rows: &[(&'static str, &'static str, &'static str)]) {
 // command's own letter never makes the `?` an apostrophe.
 #[test]
 fn a_question_mark_behind_a_command_is_not_a_lost_apostrophe() {
-    rows(&[("en", "\u{1}2T?A", "_| 'eI\n"), ("en", "x \u{1}2T?A", "'Eks _| 'eI\n")]);
+    rows(&[
+        ("en", "\u{1}2T?A", "_| 'eI\n"),
+        ("en", "x \u{1}2T?A", "'Eks _| 'eI\n"),
+    ]);
 }
 
 // To C the hyphen behind a command follows a blank: it stays a silent word that carries the
@@ -36,7 +46,11 @@ fn a_hyphen_behind_a_command_is_a_word_of_its_own() {
 fn an_emphasized_letter_read_by_name_does_not_lower_the_word_before() {
     rows(&[
         ("en", "z \u{1}3F\u{4e2d}", "z'Ed_! tS'aIni:zl,Et3\n"),
-        ("en", "cat \u{1}3F\u{4e2d} dog", "k'at_! tS'aIni:zl,Et3_! d'0g\n"),
+        (
+            "en",
+            "cat \u{1}3F\u{4e2d} dog",
+            "k'at_! tS'aIni:zl,Et3_! d'0g\n",
+        ),
     ]);
 }
 
@@ -93,7 +107,11 @@ fn an_emphasized_symbol_named_by_another_language_has_a_pause_before_it() {
 #[test]
 fn an_emphasis_pause_separates_two_words_of_the_same_other_language() {
     rows(&[
-        ("id", "\u{1}3F\u{62f}\u{628} \u{62f}\u{628}", "_!(ar)d'ub:(id)_! (ar)d'ub:(id)\n"),
+        (
+            "id",
+            "\u{1}3F\u{62f}\u{628} \u{62f}\u{628}",
+            "_!(ar)d'ub:(id)_! (ar)d'ub:(id)\n",
+        ),
         ("am", "\u{1}3Fdog cat", "_!(en)d'0g(am)_! (en)k'at(am)\n"),
     ]);
 }
@@ -104,7 +122,11 @@ fn an_emphasis_pause_separates_two_words_of_the_same_other_language() {
 fn an_emphasized_symbol_named_by_another_language_does_not_lower_the_word_before() {
     rows(&[
         ("am", "5\u{1}3F~", "?'ammyst_! (en)t'Ild@(am)\n"),
-        ("am", "1.5\u{1}3F#", "?'and _n'@t`yb ?'ammyst_! (en)h'aS(am)\n"),
+        (
+            "am",
+            "1.5\u{1}3F#",
+            "?'and _n'@t`yb ?'ammyst_! (en)h'aS(am)\n",
+        ),
     ]);
 }
 
@@ -118,7 +140,11 @@ fn an_emphasized_word_of_another_language_lowers_the_word_before() {
         ("am", "5\u{1}3Fabout", "?,ammyst_! (en)a#b'aUt(am)\n"),
         ("am", "x \u{1}3Fdog", "(en),Eks(am)_! (en)d'0g(am)\n"),
         ("am", "cat\u{1}3Fdog", "(en)k,at(am)_! (en)d'0g(am)\n"),
-        ("am", "\u{1230}\u{120b}\u{121d}\u{1}3Fdog", "s,@lam_! (en)d'0g(am)\n"),
+        (
+            "am",
+            "\u{1230}\u{120b}\u{121d}\u{1}3Fdog",
+            "s,@lam_! (en)d'0g(am)\n",
+        ),
     ]);
 }
 
@@ -146,7 +172,12 @@ fn a_bracket_glued_behind_an_announced_one_does_not_add_its_pause() {
         ("lv", "} \u{2018}0", "f'igu:Riekava ts'iet_:_:_: n'ulle\n"),
     ]
     .iter()
-    .map(|&(voice, input, x)| Row { voice, input, x: Some(x), ..Row::default() })
+    .map(|&(voice, input, x)| Row {
+        voice,
+        input,
+        x: Some(x),
+        ..Row::default()
+    })
     .collect();
     assert_reader_rows_tuned(&rows, |t| t.options.punct = Some(vec!['}']), |_| {});
 }
@@ -251,13 +282,29 @@ fn a_quote_in_a_text_replacement_pauses_the_next_word() {
         ("mt", "km x", "k,i:lom'etrI_:_: 'eSSe\n"),
         ("mt", "mm x", "m,IlIm'etrI_:_: 'eSSe\n"),
         ("mt", "km (x", "k,i:lom'etrI_:_:_:_: 'eSSe\n"),
-        ("mt", "km (\u{435}\u{442}", "k,i:lom'etrI_:_: _:(en)sI2r'IlIk_:j'E: _:sI2r'IlIk_:t'E:(mt)\n"),
-        ("mt", "km \u{435}\u{442}", "k,i:lom'etrI _:(en)sI2r'IlIk_:j'E: _:sI2r'IlIk_:t'E:(mt)\n"),
-        ("mt", "km -- \u{435}\u{442}", "k,i:lom'etrI _:(en)sI2r'IlIk_:j'E: _:sI2r'IlIk_:t'E:(mt)\n"),
+        (
+            "mt",
+            "km (\u{435}\u{442}",
+            "k,i:lom'etrI_:_: _:(en)sI2r'IlIk_:j'E: _:sI2r'IlIk_:t'E:(mt)\n",
+        ),
+        (
+            "mt",
+            "km \u{435}\u{442}",
+            "k,i:lom'etrI _:(en)sI2r'IlIk_:j'E: _:sI2r'IlIk_:t'E:(mt)\n",
+        ),
+        (
+            "mt",
+            "km -- \u{435}\u{442}",
+            "k,i:lom'etrI _:(en)sI2r'IlIk_:j'E: _:sI2r'IlIk_:t'E:(mt)\n",
+        ),
         ("mt", "x km", "'eSSe k,i:lom'etrI\n"),
         ("mt", "km, x", "k,i:lom'etrI\n'eSSe\n"),
         ("mt", "km 'x", "k,i:lom'etrI_:_: 'eSSe\n"),
-        ("el", "\u{3c3}' (\u{3b1}\u{3c5}\u{3c4}\u{3cc}", "s_:_: aft'o\n"),
+        (
+            "el",
+            "\u{3c3}' (\u{3b1}\u{3c5}\u{3c4}\u{3cc}",
+            "s_:_: aft'o\n",
+        ),
     ]);
 }
 
@@ -269,9 +316,17 @@ fn a_word_respelled_letter_by_letter_drops_the_pause_before_it() {
         ("en", "x \u{2019}\u{438}\u{432}", "'Eks 'I: v'E:\n"),
         ("en", "x -- \u{438}\u{432}", "'Eks 'I: v'E:\n"),
         ("en", "\u{ff1b}\u{2019}\u{438}\u{432}", "'I: v'E:\n"),
-        ("mt", "\u{ff1b}\u{2019}\u{438}\u{432}", "_:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
+        (
+            "mt",
+            "\u{ff1b}\u{2019}\u{438}\u{432}",
+            "_:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n",
+        ),
         ("en", "x (\u{438}", "'Eks_:_: 'I:\n"),
-        ("ms", ")\u{1}@\u{fb01}e", "_:_:a k'EOng k,odeh'uR2uf_|'Ef_|b'i:_|k'osoN_|s'atu_: 'i:\n"),
+        (
+            "ms",
+            ")\u{1}@\u{fb01}e",
+            "_:_:a k'EOng k,odeh'uR2uf_|'Ef_|b'i:_|k'osoN_|s'atu_: 'i:\n",
+        ),
     ]);
 }
 
@@ -280,17 +335,61 @@ fn a_word_respelled_letter_by_letter_drops_the_pause_before_it() {
 #[test]
 fn a_mark_between_a_pause_and_a_respelled_word_takes_the_pause_when_it_is_its_own_word() {
     rows(&[
-        ("mt", "x )@\u{438}\u{432}", "'eSSe _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
-        ("mt", "x \u{2014}@\u{438}\u{432}", "'eSSe _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
-        ("mt", "x ) @\u{438}\u{432}", "'eSSe_:_: _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
-        ("mt", "x ) (\u{438}\u{432}", "'eSSe_:_: _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
-        ("mt", "x \u{2019}@\u{438}\u{432}", "'eSSe_:_: _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
-        ("mt", "x \u{2019})\u{438}\u{432}", "'eSSe_:_: _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
-        ("mt", "x \u{2019}'\u{438}\u{432}", "'eSSe _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
-        ("mt", "x --@\u{438}\u{432}", "'eSSe_:_: _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
-        ("mt", "x -- -\u{438}\u{432}", "'eSSe_:_: _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n"),
-        ("pt", "x \u{2019}\u{201e}i\u{1ec7}", "S'is#_:_: 'i l'etR&__|'um_|'E_|s'e_|s'Ety_:\n"),
-        ("ja", "x \u{b4}>\u{e7}a", "_:(en)'Eks(ja)_:_: _:(en)s,i:_|s@d'Ila#_| _:'eI(ja)\n"),
+        (
+            "mt",
+            "x )@\u{438}\u{432}",
+            "'eSSe _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n",
+        ),
+        (
+            "mt",
+            "x \u{2014}@\u{438}\u{432}",
+            "'eSSe _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n",
+        ),
+        (
+            "mt",
+            "x ) @\u{438}\u{432}",
+            "'eSSe_:_: _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n",
+        ),
+        (
+            "mt",
+            "x ) (\u{438}\u{432}",
+            "'eSSe_:_: _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n",
+        ),
+        (
+            "mt",
+            "x \u{2019}@\u{438}\u{432}",
+            "'eSSe_:_: _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n",
+        ),
+        (
+            "mt",
+            "x \u{2019})\u{438}\u{432}",
+            "'eSSe_:_: _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n",
+        ),
+        (
+            "mt",
+            "x \u{2019}'\u{438}\u{432}",
+            "'eSSe _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n",
+        ),
+        (
+            "mt",
+            "x --@\u{438}\u{432}",
+            "'eSSe_:_: _'at _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n",
+        ),
+        (
+            "mt",
+            "x -- -\u{438}\u{432}",
+            "'eSSe_:_: _:(en)sI2r'IlIk_:'I: _:sI2r'IlIk_:v'E:(mt)\n",
+        ),
+        (
+            "pt",
+            "x \u{2019}\u{201e}i\u{1ec7}",
+            "S'is#_:_: 'i l'etR&__|'um_|'E_|s'e_|s'Ety_:\n",
+        ),
+        (
+            "ja",
+            "x \u{b4}>\u{e7}a",
+            "_:(en)'Eks(ja)_:_: _:(en)s,i:_|s@d'Ila#_| _:'eI(ja)\n",
+        ),
     ]);
 }
 
@@ -333,8 +432,16 @@ fn a_switch_closes_on_its_word_across_a_silent_character() {
         ("yue", "o \u{3008} 1", "(en)'oU1(yue)_| j'a1t_|\n"),
         ("yue", "o\u{3008}, o", "(en)'oU1(yue)_|\n(en)'oU1(yue)_|\n"),
         ("yue", "o\u{3008}", "(en)'oU1(yue)_|\n"),
-        ("cmn", "\u{627}\u{645}\u{3008} 1", "(ar)'a55m(cmn)_| j'i55_|\n"),
-        ("cmn", "\u{627}\u{645}\u{3008} \u{627}\u{645}", "(ar)'a55m_| 'a55m(cmn)_|\n"),
+        (
+            "cmn",
+            "\u{627}\u{645}\u{3008} 1",
+            "(ar)'a55m(cmn)_| j'i55_|\n",
+        ),
+        (
+            "cmn",
+            "\u{627}\u{645}\u{3008} \u{627}\u{645}",
+            "(ar)'a55m_| 'a55m(cmn)_|\n",
+        ),
     ]);
 }
 
@@ -343,7 +450,11 @@ fn a_switch_closes_on_its_word_across_a_silent_character() {
 fn a_tone_language_does_not_lower_the_word_before_an_emphasized_one() {
     rows(&[
         ("vi", "x \u{1}3Fca", "'i3c_!_| k'a:7_|\n"),
-        ("yue", "x \u{1}3Fca", "(en)'E1ks(yue)_!_| (en)k'A:1(yue)_|\n"),
+        (
+            "yue",
+            "x \u{1}3Fca",
+            "(en)'E1ks(yue)_!_| (en)k'A:1(yue)_|\n",
+        ),
     ]);
 }
 
@@ -364,8 +475,16 @@ fn a_symbol_glued_behind_a_dot_has_no_second_emphasis_pause() {
 fn an_emphasized_word_of_another_language_keeps_its_emphasis() {
     rows(&[
         ("id", "\u{1}3F\u{62d}\u{628}", "_!(ar)H'ub:(id)\n"),
-        ("id", "\u{1}3F\u{62d}\u{628} *", "_!(ar)H'ub:(id)_! b'intaN\n"),
-        ("en", "x \u{1}3F\u{62d}\u{628} \u{1}1F dog", ",Eks_! (ar)H'ub:(en) d'0g\n"),
+        (
+            "id",
+            "\u{1}3F\u{62d}\u{628} *",
+            "_!(ar)H'ub:(id)_! b'intaN\n",
+        ),
+        (
+            "en",
+            "x \u{1}3F\u{62d}\u{628} \u{1}1F dog",
+            ",Eks_! (ar)H'ub:(en) d'0g\n",
+        ),
     ]);
 }
 
