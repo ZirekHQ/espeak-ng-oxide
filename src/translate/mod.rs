@@ -8574,7 +8574,7 @@ where
 }
 
 /// Offsets of the letters that close an embedded command (`\x01+10P`): C's previous source
-/// character is not a letter after one.
+/// character is not a letter after one. A letter outside `EMBED_LETTERS` closes nothing.
 fn embedded_command_ends(chars: &[char]) -> std::collections::HashSet<usize> {
     let mut ends = std::collections::HashSet::new();
     let mut ix = 0;
@@ -8584,7 +8584,9 @@ fn embedded_command_ends(chars: &[char]) -> std::collections::HashSet<usize> {
             while chars.get(ix).is_some_and(char::is_ascii_digit) {
                 ix += 1;
             }
-            ends.insert(ix);
+            if chars.get(ix).is_some_and(|c| EMBED_LETTERS.contains(*c)) {
+                ends.insert(ix);
+            }
         }
         ix += 1;
     }

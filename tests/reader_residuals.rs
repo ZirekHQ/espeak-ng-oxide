@@ -28,6 +28,16 @@ fn a_question_mark_behind_a_command_is_not_a_lost_apostrophe() {
     ]);
 }
 
+// C reads only the letters of its command list; behind any other letter the control character
+// is a blank and the digits stay text, so the `?` between letters is still an apostrophe.
+#[test]
+fn a_question_mark_behind_an_unknown_command_letter_is_a_lost_apostrophe() {
+    rows(&[
+        ("en", "\u{1}50p?s", "f'Ifti p'i:z\n"),
+        ("en", "\u{1}80s?t", "'eIti; 'Est\n"),
+    ]);
+}
+
 // To C the hyphen behind a command follows a blank: it stays a silent word that carries the
 // command, and before a digit it is the minus sign.
 #[test]
