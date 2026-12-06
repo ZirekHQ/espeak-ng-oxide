@@ -7,6 +7,7 @@
 # usage: capi/scripts/package.sh <prefix> [<cargo profile dir, default target/release>]
 # Build first with: cargo build --release -p espeak-ng-oxide-capi
 set -eu
+unset CDPATH
 
 prefix=${1:?usage: package.sh <prefix> [profile-dir]}
 mkdir -p "$prefix"
