@@ -14059,6 +14059,40 @@ impl Translator {
         wr.phonemes.iter().any(|&b| b != 0).then_some(wr.phonemes)
     }
 
+    /// The name `LookupCharName` reads for `c` in English after its own voice has none: only a
+    /// list entry (`_c`, then `c`) counts, never a reading from the rules.
+    pub(crate) fn listed_char_name_phonemes(&self, c: char) -> Option<Vec<u8>> {
+        let loaded = self.loaded_data().ok()?;
+        let ctx = LookupCtx {
+            dict_condition: loaded.dict.dict_condition,
+            ..Default::default()
+        };
+        [format!("_{c}"), c.to_string()]
+            .iter()
+            .filter(|key| {
+                lookup(&loaded.dict, key, &ctx)
+                    .is_some_and(|r| !r.flags1.textmode() && !r.phonemes.is_empty())
+            })
+            .find_map(|key| self.named_by_key(&loaded, key))
+    }
+
+    fn named_by_key(&self, loaded: &LoadedData, key: &str) -> Option<Vec<u8>> {
+        let expect = PosExpect {
+            no_replace: true,
+            ..PosExpect::default()
+        };
+        let wr = word_to_phonemes_inner(
+            key,
+            &loaded.dict,
+            &loaded.phdata,
+            &loaded.stress_opts,
+            &self.options,
+            0,
+            expect,
+        );
+        wr.phonemes.iter().any(|&b| b != 0).then_some(wr.phonemes)
+    }
+
     pub(crate) fn char_name_phonemes(&self, c: char) -> Option<Vec<u8>> {
         let loaded = self.loaded_data().ok()?;
         let (dict, phdata, stress_opts) = (&loaded.dict, &loaded.phdata, &loaded.stress_opts);
@@ -14074,18 +14108,9 @@ impl Translator {
         // The `_<char>` name first, then the character's own entry — the order
         // `LookupCharName` uses, and what makes `_@` "at sign" while `#`, which
         // has no `_#` entry, still reads "hash".
-        for key in [format!("_{c}"), c.to_string()] {
-            let expect = PosExpect {
-                no_replace: true,
-                ..PosExpect::default()
-            };
-            let wr =
-                word_to_phonemes_inner(&key, dict, phdata, stress_opts, &self.options, 0, expect);
-            if wr.phonemes.iter().any(|&b| b != 0) {
-                return Some(wr.phonemes);
-            }
-        }
-        None
+        [format!("_{c}"), c.to_string()]
+            .iter()
+            .find_map(|key| self.named_by_key(&loaded, key))
     }
 
     /// Whether a multi-word list entry of the language starts with `word` and takes the single

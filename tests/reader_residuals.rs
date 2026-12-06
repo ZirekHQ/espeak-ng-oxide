@@ -516,3 +516,24 @@ fn a_number_behind_a_clause_opening_bracket_has_no_word_break() {
         ("sw", "a\n\n\u{2014}\u{a0}10", "'a\n_:_:k'umi\n"),
     ]);
 }
+
+// C names a mark from the dictionary of the voice and then of English, never from English rules,
+// so `+` and a soft hyphen stay silent under `--punct` where no entry names them.
+#[test]
+fn a_mark_without_a_dictionary_name_is_not_named_under_punct() {
+    let rows: Vec<Row> = [
+        ("ja", "+", "\n"),
+        ("ja", "x + y", "_:(en)'Eks _:w'aI(ja)\n"),
+        ("he", "1 + 1", "aX'at aX'at\n"),
+        ("de", "\u{ad}", "\n"),
+    ]
+    .iter()
+    .map(|&(voice, input, x)| Row {
+        voice,
+        input,
+        x: Some(x),
+        ..Row::default()
+    })
+    .collect();
+    assert_reader_rows_tuned(&rows, |t| t.options.punct = Some(Vec::new()), |_| {});
+}

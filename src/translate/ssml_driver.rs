@@ -785,7 +785,7 @@ impl Translator {
             return None;
         }
         let english = Translator::new("en", Some(&self.data_dir)).ok()?;
-        let name = english.decoded_name(&english.char_name_phonemes(c)?)?;
+        let name = english.decoded_name(&english.listed_char_name_phonemes(c)?)?;
         Some(format!(
             "[{}_^_en {name} _^_{own}]]",
             super::PHONEME_TEXT_MARK
