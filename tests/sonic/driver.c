@@ -24,7 +24,7 @@ int main(int argc, char **argv)
 			in = realloc(in, cap * sizeof(short));
 		}
 	}
-	if (!in)
+	if (!in || ferror(stdin))
 		return 1;
 
 	sonicStream s = sonicCreateStream(rate, 1);
@@ -40,9 +40,12 @@ int main(int argc, char **argv)
 
 	short buf[4096];
 	int n;
-	while ((n = sonicReadShortFromStream(s, buf, 4096)) > 0)
-		fwrite(buf, sizeof(short), (size_t)n, stdout);
+	int status = 0;
+	while (!status && (n = sonicReadShortFromStream(s, buf, 4096)) > 0)
+		status = fwrite(buf, sizeof(short), (size_t)n, stdout) != (size_t)n;
+	if (fflush(stdout) != 0)
+		status = 1;
 	sonicDestroyStream(s);
 	free(in);
-	return 0;
+	return status;
 }
