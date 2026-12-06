@@ -26,7 +26,7 @@ fn translator(lang: usize, mode: usize) -> &'static Translator {
             1 => Some(Vec::new()),
             _ => Some(vec!['.', ',', '!']),
         };
-        // `new` reads no data, so a load failure only shows in a translation.
+        // `new` loads no dictionaries or phoneme data, so a load failure only shows in a translation.
         translator.text_to_ipa("a").expect("bundled voice loads");
         translator
     })

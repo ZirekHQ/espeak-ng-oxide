@@ -27,7 +27,7 @@ fuzz_target!(|data: &[u8]| {
             .entry(lang)
             .or_insert_with(|| {
                 let translator = Translator::new(lang, Some(dir)).expect("bundled voice");
-                // `new` reads no data, so a load failure only shows in a translation.
+                // `new` loads no dictionaries or phoneme data, so a load failure only shows in a translation.
                 translator.text_to_ipa("a").expect("bundled voice loads");
                 translator
             });

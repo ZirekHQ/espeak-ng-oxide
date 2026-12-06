@@ -92,7 +92,7 @@ fn french_letter_suffix_ordinals() {
 
 #[test]
 fn italian_irregular_ordinals() {
-    // 1º…10º are irregular (primo…decimo); 11 and up keep the -esimo form.
+    // 1º…10º are irregular (primo…decimo).
     assert_reads(
         "it",
         &[

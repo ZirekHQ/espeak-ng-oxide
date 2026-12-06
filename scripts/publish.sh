@@ -437,7 +437,7 @@ check_credentials() {
 
 # Prints one line per source file that no data crate or several data crates own.
 # espeak-ng-data-dicts repeats the dictionaries and so does not count as an owner.
-# It leaves out the SPLIT ones, which would push it past the crates.io size limit.
+# The SPLIT files are exempt from the dicts-aggregate check: they would push it past the crates.io size limit.
 data_ownership_problems() {
     python3 -I - <<'PY'
 import collections, pathlib

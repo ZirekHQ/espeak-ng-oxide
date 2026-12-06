@@ -17,7 +17,7 @@ fn translator(index: usize) -> &'static Translator {
     TRANSLATORS[index].get_or_init(|| {
         let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../espeak-ng-data"));
         let translator = Translator::new(LANGS[index], Some(dir)).expect("bundled voice");
-        // `new` reads no data, so a load failure only shows in a translation.
+        // `new` loads no dictionaries or phoneme data, so a load failure only shows in a translation.
         translator.text_to_ipa("a").expect("bundled voice loads");
         translator
     })
