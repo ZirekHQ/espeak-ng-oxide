@@ -597,7 +597,7 @@ impl EspeakNg {
     /// Equivalent to `espeak_ng_SetParameter(parameter, value, /*relative=*/1)`.
     pub fn set_parameter_relative(&mut self, param: Parameter, delta: i32) {
         let current = self.get_parameter(param);
-        self.set_parameter(param, current + delta);
+        self.set_parameter(param, current.saturating_add(delta));
     }
 
     /// Get the current value of a parameter.
@@ -1938,7 +1938,7 @@ fn stress_lengths_with_adds(
     }
     for add in [file_add, variant_add] {
         for (slot, &x) in out.iter_mut().zip(add) {
-            *slot += x;
+            *slot = slot.saturating_add(x);
         }
     }
     Some(out.map(|x| x.max(0) as u32))
@@ -2380,6 +2380,13 @@ mod tests {
 
         engine.set_parameter(Parameter::Rate, -9999);
         assert_eq!(engine.get_parameter(Parameter::Rate), 80);
+    }
+
+    #[test]
+    fn stress_adds_saturate() {
+        let out = stress_lengths_with_adds([i32::MAX; 8], None, &[1]);
+
+        assert_eq!(out.map(|lengths| lengths[0]), Some(i32::MAX as u32));
     }
 
     #[test]
