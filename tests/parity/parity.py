@@ -37,6 +37,7 @@ GATES = (
     ("golden", [sys.executable, "-I", "tests/golden/check.py"]),
     ("ratchet-selftest", [sys.executable, "-I", "tests/golden/test_ratchet.py"]),
     ("wav-events-selftest", [sys.executable, "-I", "tests/golden/test_wav_events.py"]),
+    ("tools-selftest", [sys.executable, "-I", "tests/golden/test_tools.py"]),
     ("wav-events", [sys.executable, "-I", "tests/golden/wav_events.py"]),
 )
 

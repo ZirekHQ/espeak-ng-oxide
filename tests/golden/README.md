@@ -23,7 +23,7 @@ When a change fixes rows, the script prints `LOWER THE CEILING` for that languag
 
     python3 -I tests/golden/check.py --write-ceilings
 
-and commit the new `ceilings.json`. Ceilings may only go down: `--write-ceilings` writes nothing when a count rose. A baseline recaptured from a newer C can raise one legitimately; add `--allow-raise` and state the reason in the commit. `python3 -I tests/golden/test_ratchet.py` tests these rules.
+and commit the new `ceilings.json`. Ceilings may only go down: `--write-ceilings` writes nothing when a count rose. A baseline recaptured from a newer C can raise one legitimately; add `--allow-raise` and state the reason in the commit. `python3 -I tests/golden/test_ratchet.py` tests these rules. `python3 -I tests/golden/test_tools.py` tests that `gaps.py`, `tests/audio_parity/render.py` and `scripts/oracle_sweep.py` fail on a failed engine run or mismatched input.
 
 ## WAV and event ratchet
 

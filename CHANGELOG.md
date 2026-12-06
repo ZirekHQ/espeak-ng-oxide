@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A failed CLI, probe or engine run now fails the test, fuzz target, tool or benchmark that made it, and a masked difference from C that disappears fails its test. Debug tests that asserted nothing are gone, and `french_numbers` compares whole outputs with C (#150).
 - `scripts/publish.sh` exits non-zero for an unknown `--from` crate, a failing `cargo metadata` or a failing index query. Its preflight also fails when a data file has no owning data crate or two (#148).
 - `--write-ceilings` of the golden, WAV and lint ratchets refuses to raise a ceiling; the golden ones take `--allow-raise`. The lint ratchet fails when a lint has no ceiling, and the parity gate reports a deleted ceiling key (#149).
 - The Linux golden workflow runs every test target instead of a hand-kept list that missed 100 test files, and a release waits for it. CI's `cargo test` commands use `--locked`, and the lint job pins `clippy-sarif` and `sarif-fmt` (#151).

@@ -79,6 +79,11 @@ fn c_cli_text_to_ipa(lang: &str, text: &str) -> String {
         cmd.env("ESPEAK_DATA_PATH", data);
     }
     let output = cmd.output().expect("espeak-ng must be available");
+    assert!(
+        output.status.success(),
+        "espeak-ng failed ({}) for {lang} {text:?}",
+        output.status
+    );
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
