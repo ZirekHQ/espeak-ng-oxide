@@ -369,6 +369,38 @@ fn an_emphasized_word_of_another_language_keeps_its_emphasis() {
     ]);
 }
 
+// C gives each word the pause still pending, silent words included, and a word's bracket pauses
+// the word after it, with or without anything spoken there.
+#[test]
+fn a_silent_word_takes_the_pending_pause_and_hands_on_its_own() {
+    rows(&[
+        ("fa", "/\u{2019}\u{201d}\u{a1}\u{ff3b}x", "(en)sl'aS(fa)_:_:_:_: (en)'Eks(fa)\n"),
+        ("ka", "<')\u{ff01}\u{ff5d}c", "_:_:_:_:(en)s'i:(ka)\n"),
+        ("ar", "km'\"\\\u{ff5d}1", "(en)k,eI'Em(ar)_:_: (en)b'akslaS(ar)_:_: w'a:Hid\n"),
+        ("en", "x ')\u{ff5d} c", "'Eks_:_:_:_: s'i:\n"),
+        ("en", "x ')| c", "'Eks_:_:_:_: s'i:\n"),
+        ("en", "<')! c", "_:_:_:'Ekskl@m,eIS@n_:_:_: s'i:\n"),
+        ("en", "x ')\\\u{ff5d}c", "'Eks_:_: b'akslaS_:_: s'i:\n"),
+        ("en", "x ')\\ c", "'Eks_:_: b'akslaS_:_: s'i:\n"),
+        ("en", "x '\u{ff5d}", "'Eks_:_:\n"),
+        ("ka", "x '\u{ff5d}", "(en)'Eks(ka)_:_:\n"),
+        ("en", "x ( )", "'Eks_:_:\n"),
+    ]);
+}
+
+// A word C spells out in another language drops the pause it was given.
+#[test]
+fn a_word_spelled_in_another_language_drops_its_pause() {
+    let chinese = "'Eks _:(en)tS'aIni:z(no)l'et@ _:(en)tS'aIni:z(no)l'et@\n";
+    let paused = "'Eks_:_: _:(en)tS'aIni:z(no)l'et@ _:(en)tS'aIni:z(no)l'et@\n";
+    rows(&[
+        ("nb", "x '\u{65e5}\u{672c}", chinese),
+        ("nb", "x \u{2014}\u{65e5}\u{672c}", chinese),
+        ("nb", "x '\u{2014}\u{65e5}\u{672c}", paused),
+        ("nb", "x ')\u{65e5}\u{672c}", paused),
+    ]);
+}
+
 // A bracket's pause opens the clause, so no word break comes between it and a number, whether or
 // not a blank follows the bracket.
 #[test]

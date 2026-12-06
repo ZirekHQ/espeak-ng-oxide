@@ -57,7 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A letter written against a number is read by the rules that look for the digit, as in C: `3a dog` keeps its letter name, and `5s` and `2000s` end in `z` instead of "ess". Also changes plain-text output (#144).
 - Reader path: a word the rules abandon and respell letter by letter drops the pause of a bracket, quote or dash before it, as in C (#145).
 - A quote inside a dictionary's replacement text pauses the next word, as in C: `mt km x` (#159).
-- Reader path: a bracket or quote glued after an apostrophe pauses on its own, as in C: `x ') c` (#161).
+- Reader path: quote, dash and bracket pauses are carried from word to word as C carries them, silent words included, instead of being guessed per token: `x ') c`, `x '日` (#161).
 - Phonemes typed in `[[ ]]`, and the punctuation names the SSML reader writes that way, keep their unstressed vowels, as in C: Portuguese no longer reads the announced name of `)` with reduced vowels (#104).
 - Phoneme events raised before a synthesis call's first word keep the source position the previous call on the same engine ended at. C's `Generate` carries it the same way, but across the whole process (#104).
 - With phoneme input on, `[[ma::]]` keeps its lengtheners, also in `translate_next_clause` (#104).
