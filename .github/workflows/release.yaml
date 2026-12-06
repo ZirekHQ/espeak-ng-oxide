@@ -36,7 +36,7 @@ jobs:
       startsWith(github.event.head_commit.message, 'chore: bump version to ')
     permissions:
       contents: read
-    uses: $/.github/workflows/ci.yml
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
     with:
       release: true
 
@@ -47,11 +47,11 @@ jobs:
       startsWith(github.event.head_commit.message, 'chore: bump version to ')
     permissions:
       contents: read
-    uses: $/.github/workflows/golden.yml
+    uses: ./.github/workflows/golden.yml # zizmor: ignore[self-repository]
     with:
       release: true
 
-  # Skipped along with `tests` and `golden`, so a failure of either stops the release before the tag.
+  # Runs only after `tests` and `golden` pass, so a failure of either creates no tag.
   tag-and-release:
     needs: [tests, golden]
     runs-on: ubuntu-latest
