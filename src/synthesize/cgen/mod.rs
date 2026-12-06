@@ -660,7 +660,6 @@ impl<'a> Renderer<'a> {
         );
         let mut c = self.lengthed_list(clause, start_sentence, post_pause);
         let phdata = active_table(self.phdata, &self.switched, self.active.as_deref());
-        self.dump(&c.list);
         let mut g =
             generate::Generator::new(phdata, &self.voice, &self.tr, self.speed, self.wpm_s2)
                 .with_icons(&self.icon_clips)
@@ -674,7 +673,6 @@ impl<'a> Renderer<'a> {
         self.speed = g.speed;
         self.wpm_s2 = g.embedded_s2_value();
         self.wave_flag = g.wave_flag();
-        self.dump_queue(&g.queue, &g.frames);
         let base = self.emitted;
         let events = &mut self.events;
         let mut on_marker = |marker: &Marker, pos: usize| {
@@ -715,74 +713,6 @@ impl<'a> Renderer<'a> {
         let pcm = std::mem::take(&mut self.wavegen.out);
         self.emitted += pcm.len();
         pcm
-    }
-
-    fn dump_queue(&self, queue: &[Wcmd], frames: &[crate::synthesize::phondata::SpectFrame]) {
-        if std::env::var_os("ESPEAK_RS_SPDUMP").is_none() {
-            return;
-        }
-        for c in queue {
-            match c {
-                Wcmd::Spect {
-                    spect2,
-                    len,
-                    modn,
-                    fr1,
-                    fr2,
-                } => {
-                    let (a, b) = (&frames[*fr1], &frames[*fr2]);
-                    eprintln!(
-                        "Q {} len={} mod={} f={},{},{} h={},{},{} -> f={},{},{} h={},{},{}",
-                        if *spect2 { 4 } else { 3 },
-                        len,
-                        modn,
-                        a.ffreq[1],
-                        a.ffreq[2],
-                        a.ffreq[3],
-                        a.fheight[1],
-                        a.fheight[2],
-                        a.fheight[3],
-                        b.ffreq[1],
-                        b.ffreq[2],
-                        b.ffreq[3],
-                        b.fheight[1],
-                        b.fheight[2],
-                        b.fheight[3]
-                    );
-                }
-                Wcmd::Pitch { len, p1, p2, .. } => eprintln!("Q PITCH len={len} p1={p1} p2={p2}"),
-                Wcmd::Amplitude { len, amp, env } => {
-                    eprintln!("Q AMP len={len} amp={amp} env={}", env.is_some() as u8)
-                }
-                Wcmd::Wave {
-                    len, scale, amp, ..
-                } => eprintln!("Q WAVE len={len} scale={scale} amp={amp}"),
-                Wcmd::Wave2 {
-                    len,
-                    scale,
-                    amp,
-                    max,
-                    ..
-                } => eprintln!("Q WAVE2 len={} scale={scale} amp={amp}", len | (max << 16)),
-                Wcmd::Pause(len) => eprintln!("Q PAUSE len={len}"),
-                Wcmd::FmtAmplitude(a) => eprintln!("Q FMTAMP {a}"),
-                Wcmd::Embedded { cmd, value } => eprintln!("Q cmd=12 {cmd} {value}"),
-                Wcmd::Marker(_) => {}
-            }
-        }
-    }
-
-    fn dump(&self, list: &[Ph]) {
-        if std::env::var_os("ESPEAK_RS_SPDUMP").is_none() {
-            return;
-        }
-        for (i, p) in list.iter().enumerate() {
-            eprintln!(
-                "PH {} {} code={} type={} stress={} len={} env={} p1={} p2={} amp={} pre={} nw={} sf={:x} tone={}",
-                i, p.ph.mnemonic_str(), p.code(), p.typ, p.stresslevel, p.length, p.env, p.pitch1, p.pitch2, p.amp, p.prepause, p.newword, p.synthflags,
-                p.tone.as_ref().map_or("0".to_string(), |t| format!("{}:{}:{}-{}", t.code, t.mnemonic_str(), t.start_type, t.end_type))
-            );
-        }
     }
 }
 
@@ -906,6 +836,7 @@ pub fn render(
 mod tests {
     use super::*;
     use crate::synthesize::Synthesizer;
+    use crate::test_data;
 
     #[test]
     fn a_huge_relative_embedded_value_stops_at_the_limit() {
@@ -931,15 +862,13 @@ mod tests {
         assert_eq!((delay(22_050 * 100), delay(usize::MAX)), (100_000, largest));
     }
 
-    fn hello_world_events() -> Option<(Vec<RawEvent>, Vec<usize>, Vec<usize>)> {
-        let dir = Path::new("espeak-ng-data");
-        if !dir.join("phontab").exists() {
-            return None;
-        }
-        let tr = crate::translate::Translator::new("en", Some(dir)).ok()?;
-        let mut phdata = PhonemeData::load(dir).ok()?;
-        crate::translate::select_phoneme_table(&mut phdata, dir, "en").ok()?;
-        let codes = tr.translate_to_codes("hello world").ok()?;
+    type Marks = (Vec<RawEvent>, Vec<usize>, Vec<usize>);
+
+    fn hello_world_events(dir: &Path) -> crate::Result<Marks> {
+        let tr = crate::translate::Translator::new("en", Some(dir))?;
+        let mut phdata = PhonemeData::load(dir)?;
+        crate::translate::select_phoneme_table(&mut phdata, dir, "en")?;
+        let codes = tr.translate_to_codes("hello world")?;
         let params = VoiceParams {
             lang: "en".into(),
             data_dir: Some(dir.to_path_buf()),
@@ -949,29 +878,28 @@ mod tests {
         for c in phlist::split_clauses(&codes) {
             r.clause(&c, true);
         }
-        let (_, words, sentences) = Synthesizer::new(params)
-            .synthesize_codes_with_marks(&codes, &phdata)
-            .ok()?;
-        Some((r.events, words, sentences))
+        let (_, words, sentences) =
+            Synthesizer::new(params).synthesize_codes_with_marks(&codes, &phdata)?;
+        Ok((r.events, words, sentences))
     }
 
     #[test]
     fn the_source_position_carries_to_the_next_call() {
-        let dir = Path::new("espeak-ng-data");
-        let Ok(phdata) = PhonemeData::load(dir) else {
+        let Some(dir) = test_data::dir() else {
             return;
         };
+        let phdata = PhonemeData::load(&dir).expect("phdata");
         let params = VoiceParams {
             lang: "en".into(),
-            data_dir: Some(dir.to_path_buf()),
+            data_dir: Some(dir.clone()),
             ..VoiceParams::default()
         };
         let globals = SynthGlobals::default();
-        let mut first = Renderer::new(&phdata, dir, &params).with_globals(&globals);
+        let mut first = Renderer::new(&phdata, &dir, &params).with_globals(&globals);
         first.sourceix = 7;
         first.store_globals();
         assert_eq!(
-            Renderer::new(&phdata, dir, &params)
+            Renderer::new(&phdata, &dir, &params)
                 .with_globals(&globals)
                 .sourceix,
             7
@@ -980,7 +908,7 @@ mod tests {
 
     #[test]
     fn hello_world_queues_sentence_then_two_words() {
-        let Some((events, words, sentences)) = hello_world_events() else {
+        let Some((events, words, sentences)) = test_data::load(hello_world_events) else {
             return;
         };
         let kinds: Vec<MarkerKind> = events.iter().map(|e| e.marker.kind).collect();
