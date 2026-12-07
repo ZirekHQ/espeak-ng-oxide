@@ -318,13 +318,20 @@ def with_saved_outputs(engines, options):
     return {**engines, **saved}
 
 
+def replace_text(path, text):
+    """Writes `path` so that a process that dies midway leaves the old file or none."""
+    partial = path.with_name(f"{path.name}.tmp")
+    partial.write_text(text, encoding="utf-8")
+    os.replace(partial, path)
+
+
 def saved_engines(engines, options, report):
     """Applies `with_saved_outputs` and records a `--fresh` deletion, so a resume keeps outputs saved after it."""
     engines = with_saved_outputs(engines, options)
     if options.fresh:
         path = report / "run.json"
         saved = json.loads(path.read_text(encoding="utf-8"))
-        path.write_text(json.dumps({**saved, "discarded": True}), encoding="utf-8")
+        replace_text(path, json.dumps({**saved, "discarded": True}))
     return engines
 
 
@@ -574,7 +581,7 @@ def checkpoint(report, name, produce):
         print(f"stage {name}: reused from {path}", flush=True)
         return json.loads(path.read_text(encoding="utf-8"))
     value = produce()
-    path.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
+    replace_text(path, json.dumps(value, ensure_ascii=False))
     return value
 
 
@@ -687,7 +694,7 @@ def restore(options):
     if changed:
         print(f"warning: {', '.join(changed)} changed since the run started; rows finished earlier "
               "came from the old tree, so the result is not guaranteed", file=sys.stderr, flush=True)
-        path.write_text(json.dumps({**saved, "forced": True}), encoding="utf-8")
+        replace_text(path, json.dumps({**saved, "forced": True}))
     options.forced = bool(saved.get("forced") or changed)
     return report
 
@@ -702,7 +709,7 @@ def start(options):
     saved = {key: str(getattr(options, key)) if key in PATHS and getattr(options, key) else getattr(options, key)
              for key in SAVED}
     saved["pins"] = {name: pin(getattr(options, name), options) for name in ("base", "new")}
-    (report / "run.json").write_text(json.dumps(saved), encoding="utf-8")
+    replace_text(report / "run.json", json.dumps(saved))
     return report
 
 
@@ -725,7 +732,7 @@ def command_run(options):
         summary["timings"] = checkpoint(report, "timings", lambda: timings(engines))
     if options.gates:
         summary["gates"] = checkpoint(report, "gates", lambda: gates(engines, report))
-    (report / "report.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1), encoding="utf-8")
+    replace_text(report / "report.json", json.dumps(summary, ensure_ascii=False, indent=1))
     print_findings(summary)
     note = " (forced resume, not guaranteed)" if getattr(options, "forced", False) else ""
     print(f"\nreport: {report / 'report.json'}\nverdict: {'FINDINGS' if failed(summary) else 'CLEAN'}{note}")

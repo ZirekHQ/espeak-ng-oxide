@@ -13,6 +13,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -226,6 +227,56 @@ class ParityReferenceOutputs(unittest.TestCase):
         self.assertEqual(first.known, {})
         first.store("key", "good")
         self.assertEqual(self.resumed_references(report).known, {"key": "good"})
+
+    @contextlib.contextmanager
+    def dying_write(self):
+        whole = Path.write_text
+
+        def half(path, text, **options):
+            whole(path, text[:len(text) // 2], **options)
+            raise KeyboardInterrupt
+
+        with mock.patch.object(Path, "write_text", half), self.assertRaises(KeyboardInterrupt):
+            yield
+
+    def test_a_death_while_recording_a_fresh_deletion_keeps_the_run_record(self):
+        report = self.fresh_run()
+        before = (report / "run.json").read_text()
+        with self.dying_write():
+            self.resumed_references(report)
+        self.assertEqual((report / "run.json").read_text(), before)
+
+    def test_a_death_while_recording_a_forced_resume_keeps_the_run_record(self):
+        report = self.fresh_run()
+        before = (report / "run.json").read_text()
+        self.parity.apply_pins = lambda *given: ["new"]
+        with self.dying_write(), contextlib.redirect_stderr(io.StringIO()):
+            self.resumed_references(report)
+        self.assertEqual((report / "run.json").read_text(), before)
+
+    def test_a_death_while_saving_a_stage_leaves_no_partial_stage(self):
+        with self.dying_write():
+            self.parity.checkpoint(self.dir, "rows", lambda: ["row"])
+        self.assertEqual(self.parity.checkpoint(self.dir, "rows", lambda: ["again"]), ["again"])
+
+    def test_a_death_while_starting_a_run_leaves_the_runs_listable(self):
+        self.parity.pin = lambda *given: ["commit", "pinned"]
+        settings = {key: None for key in self.parity.SAVED}
+        settings.update(base="origin/main", new="HEAD")
+        options = argparse.Namespace(cache=self.dir / "cache", resume=None, **settings)
+        with self.dying_write():
+            self.parity.start(options)
+        self.assertEqual(self.parity.command_runs(options), 0)
+
+    def test_a_death_while_writing_the_report_leaves_the_run_unfinished(self):
+        report = self.fresh_run()
+        self.parity.start = lambda options: report
+        self.parity.build_engines = self.parity.saved_engines = lambda *given: {}
+        self.parity.run_comparisons = lambda *given: None
+        options = argparse.Namespace(perf=False, gates=False)
+        with self.dying_write(), contextlib.redirect_stdout(io.StringIO()):
+            self.parity.command_run(options)
+        self.assertFalse((report / "report.json").exists())
 
     def test_an_mbrola_row_is_never_reused(self):
         row = {"lang": "mb-en1", "args": [], "text": "a"}
