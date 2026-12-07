@@ -77,6 +77,7 @@ struct Cut<'a> {
     nospace: Vec<bool>,
     replace: &'a [(Vec<char>, String)],
     ignore_next: usize,
+    inserts: Vec<u32>,
 }
 
 /// The words C cuts from `text` (the clause as the reader left it, closing space included),
@@ -107,6 +108,7 @@ pub(crate) fn cut_words(
         nospace: Vec::new(),
         replace,
         ignore_next: 0,
+        inserts: Vec::new(),
     };
     cut.run();
     cut.words
@@ -304,7 +306,18 @@ impl Cut<'_> {
         if let Some(schwa) = self.apostrophe_schwa(prev_in, c, next_in, source_index) {
             return (schwa, 0);
         }
-        self.substitute_char(c, next_in, source_index)
+        let (new_c, insert) = self.substitute_char(c, next_in, source_index);
+        (new_c, self.unrepeated(insert))
+    }
+
+    /// Returns `insert` the first time it is made after this source character, else 0,
+    /// which ends rules that reinsert each other.
+    fn unrepeated(&mut self, insert: u32) -> u32 {
+        if insert == 0 || self.inserts.contains(&insert) {
+            return 0;
+        }
+        self.inserts.push(insert);
+        insert
     }
 
     fn apostrophe_schwa(
@@ -509,6 +522,7 @@ impl Cut<'_> {
         let mut c = if inserted {
             std::mem::take(&mut s.char_inserted)
         } else {
+            self.inserts.clear();
             let (ch, n) = self.char_at(s.source_index);
             s.source_index += n;
             ch
@@ -1042,5 +1056,49 @@ fn hyphen_char(s: &mut Scan, st: &mut Step) {
         st.c = 0x20;
     } else if s.prev_out == 0x20 && alpha(st.prev_out2) && !alpha(s.prev_in) {
         s.insert_space_before_word();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use super::*;
+
+    fn cut_with_rules(rules: &[(&str, &str)]) -> Option<usize> {
+        let replace: Vec<(Vec<char>, String)> = rules
+            .iter()
+            .map(|(from, to)| (from.chars().collect(), (*to).to_string()))
+            .collect();
+        let (done, cut) = mpsc::channel();
+        std::thread::spawn(move || {
+            let options = CutOptions {
+                lang: "haw".to_string(),
+                letter_bits_offset: 0,
+                tone_numbers: false,
+                caps_in_word: false,
+                caps_word_split: false,
+                apostrophe: 0,
+                char_plus_apostrophe: &[],
+                irish_prefix_capitals: false,
+                word_punct: &[],
+                decimal_sep: '.',
+                dutch_ij: false,
+            };
+            let words = cut_words("a ", &[0, 1, 0], 0, 0, &options, &replace);
+            done.send(words.len())
+        });
+        cut.recv_timeout(Duration::from_secs(10)).ok()
+    }
+
+    #[test]
+    fn a_rule_that_reinserts_its_own_letter_ends() {
+        assert_eq!(cut_with_rules(&[("a", "aa")]), Some(1));
+    }
+
+    #[test]
+    fn rules_that_reinsert_each_other_end() {
+        assert_eq!(cut_with_rules(&[("a", "ab"), ("b", "ba")]), Some(1));
     }
 }

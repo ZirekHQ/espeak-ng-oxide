@@ -19576,7 +19576,9 @@ mod tests {
     /// C `SubstituteChar` makes `lj` of `љ`: one source character, so a word of length one.
     #[test]
     fn a_letter_replaced_by_two_counts_once_in_its_cut_word() {
-        let t = Translator::new_default("hr").unwrap();
+        let Some(t) = test_data::translator("hr") else {
+            return;
+        };
         let charix = [
             0, -1, 1, -1, -1, 2, -1, -1, 3, -1, -1, 4, -1, -1, 5, -1, -1, 6, -1, -1, 7, 0,
         ];
