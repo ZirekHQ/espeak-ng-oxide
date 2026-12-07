@@ -47,7 +47,8 @@ pub fn change_tempo(pcm: &[i16], speed: f64, sample_rate: u32) -> Result<Vec<i16
 }
 
 /// Shifts the pitch of `pcm` by `factor`: `factor > 1.0` raises it, `factor < 1.0` lowers
-/// it.  The duration stays within about 1% for buffers of 0.5 s or longer.  Returns an
+/// it.  The duration is approximately unchanged: expect about 1.5% drift for factors in
+/// `0.5..=2.0` on buffers of 0.5 s or longer, and about 10% at `20.0`.  Returns an
 /// unchanged copy for empty input or a `factor` that is non-positive, non-finite or within
 /// 1e-3 of `1.0`.  Other factors are clamped to `0.05..=20.0`.
 ///

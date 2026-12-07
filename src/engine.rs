@@ -462,7 +462,8 @@ impl EspeakNg {
     }
 
     /// Set a post-synthesis libsonic **pitch** scale (`1.0` = off): the final PCM
-    /// is pitch-shifted by `factor` (`>1` higher) at unchanged duration.  Note
+    /// is pitch-shifted by `factor` (`>1` higher).  The duration is approximately
+    /// unchanged; see [`change_pitch`](crate::synthesize::tempo::change_pitch).  Note
     /// this resamples, so formants shift too (an effect voice).  Returns `self`.
     pub fn with_post_pitch(mut self, factor: f64) -> Self {
         self.post_pitch = factor;
