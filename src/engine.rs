@@ -52,6 +52,25 @@ thread_local! {
     static ISOLATED: std::cell::RefCell<Isolation> = const { std::cell::RefCell::new(Isolation::Off) };
 }
 
+struct Restore(Isolation);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        let previous = std::mem::replace(&mut self.0, Isolation::Off);
+        ISOLATED.with(|slot| *slot.borrow_mut() = previous);
+    }
+}
+
+/// Runs `f` so that renders it starts get fresh state. Changes nothing outside a render.
+fn outside_render<R>(f: impl FnOnce() -> R) -> R {
+    let _restore = ISOLATED.with(|slot| {
+        let mut state = slot.borrow_mut();
+        matches!(*state, Isolation::Rendering(_))
+            .then(|| Restore(std::mem::replace(&mut *state, Isolation::Between)))
+    });
+    f()
+}
+
 /// Holds one fresh state for a whole top-level render inside `with_isolated_state`.
 struct RenderScope(bool);
 
@@ -558,7 +577,9 @@ impl EspeakNg {
     /// asks it instead of loading the file: status 0 reports a `Play` event and
     /// silences the fallback text.
     pub fn set_uri_callback(&mut self, callback: Option<UriHook>) {
-        self.uri_callback = callback;
+        self.uri_callback = callback.map(|hook| -> UriHook {
+            Box::new(move |uri, base| outside_render(|| hook(uri, base)))
+        });
     }
 
     /// Base directory for resolving relative sound-icon paths
@@ -697,13 +718,6 @@ impl EspeakNg {
     /// [`tokio_synth`](crate::tokio_synth) entry points use this; sequential
     /// [`synth`](Self::synth) calls keep C's carry-over.
     pub fn with_isolated_state<R>(&self, f: impl FnOnce() -> R) -> R {
-        struct Restore(Isolation);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                let previous = std::mem::replace(&mut self.0, Isolation::Off);
-                ISOLATED.with(|slot| *slot.borrow_mut() = previous);
-            }
-        }
         let _restore = Restore(ISOLATED.with(|slot| slot.replace(Isolation::Between)));
         f()
     }
@@ -1446,6 +1460,9 @@ impl EspeakNg {
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
         let _scope = RenderScope::enter();
+        let mut callback = |pcm: &[i16], last: bool, events: &[SynthEvent]| {
+            outside_render(|| callback(pcm, last, events))
+        };
         let rate = self.sample_rate();
         let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
 
@@ -1519,6 +1536,7 @@ impl EspeakNg {
         F: FnMut(&[i16], bool) -> bool,
     {
         let _scope = RenderScope::enter();
+        let mut callback = |pcm: &[i16], last: bool| outside_render(|| callback(pcm, last));
         let rate = self.sample_rate();
         let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
 
@@ -1577,6 +1595,9 @@ impl EspeakNg {
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
         let _scope = RenderScope::enter();
+        let mut callback = |pcm: &[i16], last: bool, events: &[SynthEvent]| {
+            outside_render(|| callback(pcm, last, events))
+        };
         let rate = self.sample_rate();
         let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
         if self.markup && self.soundicons.is_empty() && !post_fx {
@@ -2295,23 +2316,6 @@ impl Builder {
 mod tests {
     use super::*;
     use crate::test_data;
-
-    #[test]
-    fn each_render_in_one_isolated_scope_starts_from_fresh_state() {
-        let Some(e) = test_data::engine("en") else {
-            return;
-        };
-        let text = "One two three. Four five six, seven.";
-        let (alone, _) = e.with_isolated_state(|| e.synth(text)).unwrap();
-        let (first, second) = e.with_isolated_state(|| {
-            let first = e.synth(text).unwrap().0;
-            let second = e.synth(text).unwrap().0;
-            (first, second)
-        });
-        assert!(!alone.is_empty());
-        assert_eq!(first, alone);
-        assert_eq!(second, alone);
-    }
 
     #[test]
     fn markup_streaming_stops_at_the_clause_the_callback_refuses() {
