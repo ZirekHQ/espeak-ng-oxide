@@ -8508,6 +8508,15 @@ fn stays_a_word(tokens: &[Token], ix: usize) -> bool {
     }
 }
 
+fn hyphen_before_spoken_symbol(tokens: &[Token], entries: &[TranslateEntry], ix: usize) -> bool {
+    matches!(tokens.get(ix), Some(Token::Punctuation('-')))
+        && matches!(
+            tokens.get(ix + 1),
+            Some(Token::Punctuation(_) | Token::Operator(_))
+        )
+        && entries.get(ix + 1).is_some_and(|e| !e.phonemes.is_empty())
+}
+
 /// Marks the silent words C sees: glued silent marks form one word, so only the first counts.
 fn opening_silent_words(
     tokens: &[Token],
@@ -8516,6 +8525,7 @@ fn opening_silent_words(
 ) -> Vec<bool> {
     let silent = |ix: usize| {
         stays_a_word(tokens, ix)
+            && !hyphen_before_spoken_symbol(tokens, entries, ix)
             && entries.get(ix).is_some_and(|e| e.phonemes.is_empty())
             && !swallowed.get(ix).copied().unwrap_or(false)
     };
@@ -8550,8 +8560,12 @@ fn carry_embedded_in_silent_words(
             .find(|t| !matches!(t, Token::Space | Token::WordJoin))
             .is_some_and(|t| matches!(t, Token::Embedded(_)))
     };
+    let joined: Vec<bool> = (0..entries.len())
+        .map(|ix| hyphen_before_spoken_symbol(tokens, entries, ix))
+        .collect();
     for (ix, entry) in entries.iter_mut().enumerate() {
         let silent_word = stays_a_word(tokens, ix)
+            && !joined.get(ix).copied().unwrap_or(false)
             && entry.phonemes.is_empty()
             && !swallowed.get(ix).copied().unwrap_or(false);
         if silent_word && !emphasized.get(ix).copied().unwrap_or(false) && carries(ix) {

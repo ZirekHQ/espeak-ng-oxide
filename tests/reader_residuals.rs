@@ -51,6 +51,15 @@ fn a_hyphen_behind_a_command_is_a_word_of_its_own() {
     ]);
 }
 
+#[test]
+fn a_hyphen_behind_a_command_before_a_spoken_symbol_is_no_word() {
+    rows(&[
+        ("en", "x \u{1}2T-$1", "'Eks d'0l3 w'0n\n"),
+        ("en", "x \u{1}2T-%", "'Eks p3s'Ent\n"),
+        ("en", "x \u{1}2T-+b", "'Eks pl'Vs b'i:\n"),
+    ]);
+}
+
 // C spells a letter its rules give nothing for and returns before the emphasis stress, so the
 // word before an emphasized one keeps its own.
 #[test]
