@@ -591,6 +591,8 @@ impl Synthesizer {
     /// As [`synthesize_clauses_chunked`](Self::synthesize_clauses_chunked), handing each clause's
     /// audio and whether it is the last to `sink` as it is rendered.  `sink` returns `true` to end
     /// the rendering after that clause; the events reached so far are returned.
+    /// Without a data directory the clauses render as one stream: `sink` receives the combined
+    /// audio once, with `true`, and its return value has no effect.
     pub fn synthesize_clauses_each(
         &self,
         clauses: &[cgen::phlist::ClauseCodes],
