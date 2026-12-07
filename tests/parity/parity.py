@@ -41,7 +41,7 @@ GATES = (
     ("wav-events", [sys.executable, "-I", "tests/golden/wav_events.py"]),
 )
 
-Engine = namedtuple("Engine", "cli probe data env source")
+Engine = namedtuple("Engine", "cli probe data env source outputs", defaults=(None,))
 
 
 class SetupError(Exception):
@@ -226,6 +226,94 @@ def crashed(output):
     return output == "TIMEOUT" or "|PANIC" in output or "|rc=-" in output
 
 
+# --- Saved reference outputs ----------------------------------------------
+
+def linked_files(engine):
+    library = engine.cli.parent / "libespeak_ng_capi.so"
+    return [engine.cli, engine.probe, *([library] if library.exists() else [])]
+
+
+def reference_key(identity, engine):
+    locale = sorted((name, value) for name, value in environment(engine).items()
+                    if name == "LANG" or name.startswith("LC_"))
+    voices = engine.data / "espeak-ng-data"
+    data = sorted(path for path in voices.rglob("*") if path.is_file())
+    digest = hashlib.sha256(json.dumps([identity, locale, [str(p.relative_to(voices)) for p in data]]).encode())
+    for file in (Path(__file__), *linked_files(engine), *data):
+        digest.update(hashlib.sha256(Path(file).read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def output_key(row, mode):
+    return hashlib.sha256(job_key(row, mode).encode()).hexdigest()
+
+
+def read_outputs(path):
+    known = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                key, output = json.loads(line)
+                known[key] = output
+            except (ValueError, TypeError):
+                continue
+    return known
+
+
+def end_torn_line(path):
+    if path.exists() and path.stat().st_size > 0 and not path.read_bytes().endswith(b"\n"):
+        with path.open("a", encoding="utf-8") as log:
+            log.write("\n")
+
+
+class Outputs:
+    """The saved outputs of one reference build; `fresh` deletes them first."""
+
+    def __init__(self, path, fresh=False):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if fresh:
+            path.unlink(missing_ok=True)
+        end_torn_line(path)
+        self.path = path
+        self.known = read_outputs(path)
+        self.lock = threading.Lock()
+
+    def store(self, key, output):
+        with self.lock, self.path.open("a", encoding="utf-8") as log:
+            self.known[key] = output
+            log.write(json.dumps([key, output]) + "\n")
+
+
+def is_saved(engine, row, mode):
+    return engine.outputs is not None and output_key(row, mode) in engine.outputs.known
+
+
+def refresh_row(engine, row, mode):
+    output = run_row(engine, row, mode)
+    if engine.outputs and not crashed(output) and not output.startswith("NOFILE"):
+        key = output_key(row, mode)
+        if engine.outputs.known.get(key) != output:
+            engine.outputs.store(key, output)
+    return output
+
+
+def recall_row(engine, row, mode):
+    if is_saved(engine, row, mode):
+        return engine.outputs.known[output_key(row, mode)]
+    return refresh_row(engine, row, mode)
+
+
+def with_saved_outputs(engines, options):
+    identities = {"C": C_COMMIT}
+    if not Path(options.base).is_dir():
+        identities["base"] = engines["base"].source.name
+    saved = {}
+    for name, identity in identities.items():
+        path = options.cache / "outputs" / f"{reference_key(identity, engines[name])}.jsonl"
+        saved[name] = engines[name]._replace(outputs=Outputs(path, options.fresh))
+    return {**engines, **saved}
+
+
 def verdict(out):
     if crashed(out["new"]) and not crashed(out["base"]):
         return "regression"
@@ -236,12 +324,25 @@ def verdict(out):
     return "wrong-unchanged" if out["new"] == out["base"] else "wrong-changed"
 
 
+def run_engines(engines, row, mode, run=run_row):
+    return {name: run(engines[name], row, mode) for name in ENGINES}
+
+
+def first_outputs(engines, row, mode):
+    reused = [name for name in ENGINES if is_saved(engines[name], row, mode)]
+    out = run_engines(engines, row, mode, recall_row)
+    if out["new"] != out["base"]:
+        # A saved output may be stale, so it cannot decide a row where new differs from base.
+        out.update({name: refresh_row(engines[name], row, mode) for name in reused})
+    return out
+
+
 def compare(engines, row, mode):
-    out = {name: run_row(engines[name], row, mode) for name in ENGINES}
+    out = first_outputs(engines, row, mode)
     result = verdict(out)
     if result == "regression":
         # C seeds breath noise from the clock, so a difference must repeat to count.
-        again = {name: run_row(engines[name], row, mode) for name in ENGINES}
+        again = run_engines(engines, row, mode)
         varies = again["C"] != out["C"] and not crashed(out["new"])
         result = "unstable" if varies else result
     return {"row": row, "mode": mode, "verdict": result, "out": out}
@@ -286,9 +387,8 @@ def read_journal(path):
 def compare_all(engines, jobs, workers, journal):
     done = read_journal(journal)
     lock = threading.Lock()
-    torn = journal.exists() and journal.stat().st_size > 0 and not journal.read_bytes().endswith(b"\n")
+    end_torn_line(journal)
     with journal.open("a", encoding="utf-8") as log:
-        log.write("\n" if torn else "")
 
         def run(job):
             if job_key(*job) in done:
@@ -499,7 +599,7 @@ def failed(summary):
 
 
 SAVED = ("base", "new", "repo", "espeak_repo", "c_build", "c_src",
-         "seeds", "rows", "lib_rows", "langs", "shrink", "perf", "gates")
+         "seeds", "rows", "lib_rows", "langs", "shrink", "perf", "gates", "fresh")
 PATHS = ("repo", "c_build", "c_src")
 
 
@@ -556,8 +656,10 @@ def restore(options):
     if not path.exists():
         raise SetupError(f"{report} holds no saved run")
     saved = json.loads(path.read_text(encoding="utf-8"))
+    saved.setdefault("fresh", False)
     for key in SAVED:
-        value = Path(saved[key]) if key in PATHS and saved[key] else saved[key]
+        recorded = saved[key]
+        value = Path(recorded) if key in PATHS and recorded else recorded
         given = getattr(options, key)
         if given != options.defaults[key] and given != value:
             raise SetupError(f"--{key.replace('_', '-')} conflicts with run {report.name}; "
@@ -600,7 +702,7 @@ def command_runs(options):
 def command_run(options):
     report = start(options)
     print(f"run {report.name}; to continue it: parity.py run --resume {report.name}", flush=True)
-    engines = build_engines(options)
+    engines = with_saved_outputs(build_engines(options), options)
     summary = {"arguments": {key: str(value) for key, value in vars(options).items() if key != "defaults"}}
     run_comparisons(engines, options, summary, report)
     if options.perf:
@@ -662,6 +764,7 @@ def add_run_arguments(run):
                           "its saved arguments apply")
     run.add_argument("--force", action="store_true",
                      help="with --resume, continue although a source directory changed (result not guaranteed)")
+    run.add_argument("--fresh", action="store_true", help="discard the saved C and base outputs first")
     run.add_argument("--perf", action="store_true", help="time the repetition shapes")
     run.add_argument("--gates", action="store_true", help="run tests, clippy and golden checks on --new")
     run.set_defaults(handler=command_run)
