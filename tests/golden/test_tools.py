@@ -202,6 +202,43 @@ class ParityReferenceOutputs(unittest.TestCase):
         fresh.store("key", "good")
         self.assertEqual(self.saved_references("origin/main")["C"].outputs.known, {"key": "good"})
 
+    def fresh_run(self):
+        report = self.dir / "cache" / "reports" / "run"
+        saved = {key: None for key in self.parity.SAVED}
+        saved.update(base="origin/main", fresh=True, pins={name: ["commit", name] for name in ("base", "new")})
+        write(str(report / "run.json"), json.dumps(saved))
+        return report
+
+    def resumed_references(self, report):
+        defaults = {key: False if key == "fresh" else None for key in self.parity.SAVED}
+        options = argparse.Namespace(cache=self.dir / "cache", resume="run", force=False,
+                                     defaults=defaults, **defaults)
+        self.parity.restore(options)
+        source = self.dir / "0123abcd"
+        source.mkdir(exist_ok=True)
+        engines = {name: self.build(name)._replace(source=source) for name in ("C", "base", "new")}
+        return self.parity.saved_engines(engines, options, report)["C"].outputs
+
+    def test_resuming_a_fresh_run_keeps_what_it_has_saved(self):
+        report = self.fresh_run()
+        self.saved_references("origin/main")["C"].outputs.store("old", "bad")
+        first = self.resumed_references(report)
+        self.assertEqual(first.known, {})
+        first.store("key", "good")
+        self.assertEqual(self.resumed_references(report).known, {"key": "good"})
+
+    def test_an_mbrola_row_is_never_reused(self):
+        row = {"lang": "mb-en1", "args": [], "text": "a"}
+        engine = self.engines()["C"]
+        self.ran.write_text("")
+        for _ in range(2):
+            self.parity.recall_row(engine, row, "x")
+        self.assertEqual(self.ran.read_text().split(), ["C", "C"])
+
+    def test_a_record_that_is_not_text_is_not_loaded(self):
+        path = Path(write(str(self.dir / "odd.jsonl"), '["a", null]\n["b", 5]\n["c", {}]\n["d", "text"]\n'))
+        self.assertEqual(self.parity.Outputs(path).known, {"d": "text"})
+
     def test_a_crash_is_not_saved(self):
         self.compare(self.engines(C=self.build("C", end="kill -9 $$")))
         self.assertIn("C", self.compare(self.engines(C=self.build("C", end="kill -9 $$")))[1])

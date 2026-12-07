@@ -254,7 +254,8 @@ def read_outputs(path):
         for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 key, output = json.loads(line)
-                known[key] = output
+                if isinstance(output, str):
+                    known[key] = output
             except (ValueError, TypeError):
                 continue
     return known
@@ -285,6 +286,9 @@ class Outputs:
 
 
 def is_saved(engine, row, mode):
+    # The MBROLA program and voice files are outside the key, so their rows always run.
+    if "mb-" in job_key(row, mode):
+        return False
     return engine.outputs is not None and output_key(row, mode) in engine.outputs.known
 
 
@@ -312,6 +316,16 @@ def with_saved_outputs(engines, options):
         path = options.cache / "outputs" / f"{reference_key(identity, engines[name])}.jsonl"
         saved[name] = engines[name]._replace(outputs=Outputs(path, options.fresh))
     return {**engines, **saved}
+
+
+def saved_engines(engines, options, report):
+    """Applies `with_saved_outputs` and records a `--fresh` deletion, so a resume keeps outputs saved after it."""
+    engines = with_saved_outputs(engines, options)
+    if options.fresh:
+        path = report / "run.json"
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**saved, "discarded": True}), encoding="utf-8")
+    return engines
 
 
 def verdict(out):
@@ -665,6 +679,8 @@ def restore(options):
             raise SetupError(f"--{key.replace('_', '-')} conflicts with run {report.name}; "
                              "drop it or start a new run")
         setattr(options, key, value)
+    if saved.get("discarded"):
+        options.fresh = False
     if "pins" not in saved:
         raise SetupError(f"run {report.name} has no pins; start a new run")
     changed = apply_pins(options, report, saved["pins"])
@@ -702,7 +718,7 @@ def command_runs(options):
 def command_run(options):
     report = start(options)
     print(f"run {report.name}; to continue it: parity.py run --resume {report.name}", flush=True)
-    engines = with_saved_outputs(build_engines(options), options)
+    engines = saved_engines(build_engines(options), options, report)
     summary = {"arguments": {key: str(value) for key, value in vars(options).items() if key != "defaults"}}
     run_comparisons(engines, options, summary, report)
     if options.perf:
