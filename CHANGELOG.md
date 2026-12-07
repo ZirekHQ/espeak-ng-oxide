@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `tests/sonic_oracle.rs` (ignored; set `SONIC_SRC` to a directory holding `sonic.c` and `sonic.h`; needs a C compiler) compares `change_tempo` and `change_pitch` in `synthesize::tempo` with C Sonic on length, fundamental frequency and level.
 - `tests/parity/parity.py` builds two versions of the port, runs seeded and known inputs through both and through C espeak-ng, and reports what the newer version breaks.
 - `scripts/publish.sh --max-runtime SECS` stops before a publish overruns the budget and exits 75. `release.yaml` publishes through five chained `publish-crates.yaml` chunks, so the first release of 126 new crates fits the 6-hour job cap (#75).
 - Every data crate ships a `README.md`, so its crates.io page has content. `scripts/generate_dict_crates.py` writes them for the generated crates.
@@ -18,8 +19,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `set_phoneme_input` on `EspeakNg`, `AsyncSynth` and `Translator` makes translation take `[[ ]]` as phoneme input (#104).
 - The command-line page documents `--compile`, `-X` and how to edit and test pronunciation rules (#94).
 
+### Changed
+
+- **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
+
 ### Fixed
 
+- `espeak_SetPhonemeTrace` lines sent to stderr are flushed per line, so an aborting process keeps them as C does (#49).
+- `espeak_SetVoiceByProperties` ranks voices by gender, age and variant as C's `SelectVoice` does; before, it used language, name and variant only (#41).
+- `capi/scripts/package.sh` installs the `.dylib` as `libespeak-ng.1.dylib` and `libespeak-ng.dylib` on macOS instead of failing on the `.so` copy; the macOS path is untested (#43).
+- `espeak_SetVoiceByProperties` keeps MBROLA voices among the candidates when `identifier` starts with `mb/`, as C's `SelectVoice` does. `capi/scripts/package.sh` resolves a relative prefix to an absolute path before it records the macOS install name and the `.pc` prefix.
+- A panic in an `AsyncSynth` callback no longer hangs `synchronize` or later speech, and a poisoned lock no longer panics other callers (#53).
 - A failed CLI, probe or engine run now fails the test, fuzz target, tool or benchmark that made it, and a masked difference from C that disappears fails its test. Debug tests that asserted nothing are gone, and `french_numbers` compares whole outputs with C (#150).
 - The README, contributing guide, site and doc comments match the code on the data directory order, features, project layout, voice variants, panics and the golden ratchets' C requirement, and the missing safety notes are written (#152).
 - The bundled-data examples delete only the temp directory they created, and `benches/bench.sh` reads this run's results from Cargo's target directory or fails. Five one-off debug examples and stale stub text are gone (#153).
