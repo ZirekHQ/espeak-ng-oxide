@@ -298,7 +298,8 @@ fn speak(text: String, flags: c_uint) -> c_int {
         flags,
         start: None,
     };
-    synthesize(req, ptr::null_mut(), ptr::null_mut())
+    // SAFETY: a null identifier is never written.
+    unsafe { synthesize(req, ptr::null_mut(), ptr::null_mut()) }
 }
 
 fn speak_character(code: u32) -> c_int {
@@ -611,7 +612,8 @@ fn next_phonemes(at: usize, mode: c_int, read: &dyn Fn(usize) -> Window) -> Opti
 }
 
 /// # Safety
-/// `textptr` is null or writable; `p` is the text pointer read from it.
+/// `textptr` is null or points to a writable text pointer slot, which receives `p` moved on by
+/// `advance` bytes, or null without an `advance`.
 unsafe fn move_text(textptr: *const *const c_void, p: *const c_void, advance: Option<usize>) {
     let next = advance.map_or(ptr::null(), |bytes| {
         p.cast::<u8>().wrapping_add(bytes).cast()

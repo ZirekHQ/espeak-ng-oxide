@@ -76,7 +76,14 @@ fn assert_library_name(lib: &std::path::Path) {
         .arg(&installed)
         .output()
         .expect("otool");
+    assert!(out.status.success(), "{out:?}");
     let name = String::from_utf8_lossy(&out.stdout).into_owned();
-    assert!(name.contains(&installed.display().to_string()), "{name}");
+    let expected = installed.display().to_string();
+    // The first line of `otool -D` repeats the file it was asked about.
+    assert_eq!(
+        name.lines().skip(1).collect::<Vec<_>>(),
+        [expected],
+        "{name}"
+    );
     assert!(lib.join("libespeak-ng.dylib").exists());
 }

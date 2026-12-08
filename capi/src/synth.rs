@@ -191,7 +191,10 @@ impl Session {
     }
 }
 
-pub fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_void) -> c_int {
+/// # Safety
+/// `uid_out` is null or writable during the call. `user_data` is handed back to the callbacks
+/// unread.
+pub unsafe fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_void) -> c_int {
     let Some(snapshot) = Snapshot::take(req.flags) else {
         return ENS_NOT_INITIALIZED;
     };
