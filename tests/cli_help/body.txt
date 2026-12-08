@@ -73,4 +73,5 @@ or text is spoken from stdin, read separately one line by line at a time.
 	   List the available voices for the specified language.
 	   If <language> is omitted, then list all voices.
 --load     Load voice from a file in current directory by name.
+	   Unlike espeak-ng, a path longer than 39 characters loads.
 -h, --help Show this help.
