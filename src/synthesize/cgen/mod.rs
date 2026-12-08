@@ -352,7 +352,8 @@ impl SynthGlobals {
 
     /// Sets the shared state back to what `snapshot` copied, for a call that renders again.
     pub fn restore(&self, snapshot: &Self) {
-        *self.lock() = snapshot.lock().clone();
+        let copy = snapshot.lock().clone();
+        *self.lock() = copy;
     }
 
     /// A voice was selected (`espeak_SetVoiceByName` and its relatives); the next call
@@ -850,6 +851,18 @@ mod tests {
     use super::*;
     use crate::synthesize::Synthesizer;
     use crate::test_data;
+
+    #[test]
+    fn restoring_globals_from_themselves_returns() {
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let globals = SynthGlobals::default();
+            globals.restore(&globals.clone());
+            done.send(()).ok();
+        });
+        let wait = std::time::Duration::from_secs(5);
+        assert!(finished.recv_timeout(wait).is_ok());
+    }
 
     #[test]
     fn a_huge_relative_embedded_value_stops_at_the_limit() {
