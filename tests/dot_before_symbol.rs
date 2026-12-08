@@ -1,12 +1,4 @@
-// tests/dot_before_symbol.rs
-//
-// C keeps a `.` that follows a blank or the clause start in the word buffer with
-// the symbols after it (`TranslateClause`, translate.c).  The run is then read by
-// the list entry or the characters' own readings, so `.´` is silent in Hindi instead of
-// falling back to the English name "dot".
-//
-// Expectations are from upstream espeak-ng master (f0fb11a8), `-q --ipa`.  The checks are
-// skipped when the espeak-ng data is absent.
+// Expectations: espeak-ng f0fb11a8 `-q --ipa` (TranslateClause, translate.c).
 
 mod repo_data;
 
