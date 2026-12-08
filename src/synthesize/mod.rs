@@ -1686,6 +1686,13 @@ fn unpack_transition(data1: u32, data2: u32) -> Transition {
 }
 
 /// Scale a frame's formant heights so its RMS becomes `new_rms` (heights ∝ √rms).
+fn scale_lengths(frames: &mut [phondata::SpectFrame], scale256: usize) {
+    for fr in frames {
+        let scaled = (usize::from(fr.length).saturating_mul(scale256) / 256).max(1);
+        fr.length = u16::try_from(scaled).unwrap_or(u16::MAX);
+    }
+}
+
 fn set_frame_rms(fr: &mut phondata::SpectFrame, new_rms: i32) {
     if new_rms <= 0 {
         return;
@@ -2259,7 +2266,7 @@ fn synthesize_phoneme_info(
             let end = onset_count.min(seq.frames.len());
             for fr in &mut seq.frames[..end] {
                 fr.length = ((fr.length as f64 * ms_to_stepsize * speed_factor).round() as usize)
-                    .clamp(1, 255) as u8;
+                    .clamp(1, 255) as u16;
             }
         }
 
@@ -2279,10 +2286,7 @@ fn synthesize_phoneme_info(
                 let scaled_sum = (raw_sum as f64 * 64.0 * speed_factor) as usize;
                 if scaled_sum > 0 {
                     let scale256 = target_samples * 256 / scaled_sum.max(1);
-                    for fr in &mut seq.frames[body_start..body_end - 1] {
-                        let new_len = (fr.length as usize * scale256 / 256).max(1) as u8;
-                        fr.length = new_len;
-                    }
+                    scale_lengths(&mut seq.frames[body_start..body_end - 1], scale256);
                 }
             }
             // The VWLEND tail (and the last body frame whose length fmt2[0] set)
@@ -2292,7 +2296,7 @@ fn synthesize_phoneme_info(
                 for fr in &mut seq.frames[body_end - 1..n] {
                     fr.length = ((fr.length as f64 * ms_to_stepsize * speed_factor).round()
                         as usize)
-                        .clamp(1, 255) as u8;
+                        .clamp(1, 255) as u16;
                 }
             }
         }
@@ -2304,7 +2308,7 @@ fn synthesize_phoneme_info(
         for fr in &mut seq.frames {
             let new_len =
                 ((fr.length as f64 * ms_to_stepsize * speed_factor).round() as usize).max(1);
-            fr.length = new_len.min(255) as u8;
+            fr.length = new_len.min(255) as u16;
         }
     }
 
@@ -2383,6 +2387,16 @@ fn agc_clip(samples: &[i32]) -> Vec<i16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_frame_scaled_past_a_byte_keeps_its_length() {
+        let mut frames = [phondata::SpectFrame {
+            length: 200,
+            ..Default::default()
+        }];
+        scale_lengths(&mut frames, 512);
+        assert_eq!(usize::from(frames[0].length), 400);
+    }
 
     #[test]
     fn stress_amp_ratio_unset_is_identity() {

@@ -46,8 +46,9 @@ pub struct SpectFrame {
     pub frflags: u16,
     /// Formant frequencies F0–F6 in Hz
     pub ffreq: [i16; 7],
-    /// Frame duration in STEPSIZE units (64 samples ≈ 2.9 ms at 22050 Hz)
-    pub length: u8,
+    /// Frame duration in STEPSIZE units (64 samples ≈ 2.9 ms at 22050 Hz).
+    /// `phondata` stores one byte; scaling for synthesis can exceed it.
+    pub length: u16,
     /// Relative amplitude (root-mean-square)
     pub rms: u8,
     /// Formant heights (amplitude of each formant), F0–F7
@@ -82,7 +83,7 @@ impl SpectFrame {
     fn from_common_bytes(data: &[u8]) -> Self {
         let mut f = SpectFrame {
             frflags: u16::from_le_bytes([data[0], data[1]]),
-            length: data[16],
+            length: u16::from(data[16]),
             rms: data[17],
             ..SpectFrame::default()
         };
@@ -106,7 +107,7 @@ impl SpectFrame {
         for i in 0..7 {
             d[2 + i * 2..4 + i * 2].copy_from_slice(&self.ffreq[i].to_le_bytes());
         }
-        d[16] = self.length;
+        d[16] = u8::try_from(self.length).unwrap_or(u8::MAX);
         d[17] = self.rms;
         d[18..26].copy_from_slice(&self.fheight);
         d[26..32].copy_from_slice(&self.fwidth);
@@ -172,7 +173,22 @@ impl SpectFrame {
 /// [`SpectSeq::parse`], and the acoustic-data half of the phoneme compiler
 /// (`compiledata.c`, §1.6).  Header = `length_total(i16)` (sum of frame lengths)
 /// + `n_frames(u8)` + `sqflags(u8)`, followed by the 44-byte `frame_t2` entries.
-pub fn compile_spect_seq(frames: &[SpectFrame]) -> Vec<u8> {
+///
+/// # Errors
+/// [`Error::InvalidData`](crate::Error::InvalidData) unless there are 1 to [`N_SEQ_FRAMES`] frames,
+/// each with a `length` that fits a byte.
+pub fn compile_spect_seq(frames: &[SpectFrame]) -> crate::Result<Vec<u8>> {
+    if frames.iter().any(|f| u8::try_from(f.length).is_err()) {
+        let message = "spectral frame length over 255".to_string();
+        return Err(crate::Error::InvalidData(message));
+    }
+    let count = u8::try_from(frames.len())
+        .ok()
+        .filter(|_| (1..=N_SEQ_FRAMES).contains(&frames.len()))
+        .ok_or_else(|| {
+            let n = frames.len();
+            crate::Error::InvalidData(format!("spectral sequence of {n} frames"))
+        })?;
     // Klatt vs non-Klatt is chosen (and detected on read) from the first frame's
     // FRFLAG_KLATT bit, matching `SpectSeq::parse`.
     let is_klatt = frames
@@ -186,7 +202,7 @@ pub fn compile_spect_seq(frames: &[SpectFrame]) -> Vec<u8> {
     let length_total: i16 = frames.iter().map(|f| f.length as i16).sum();
     let mut out = Vec::with_capacity(4 + frames.len() * frame_size);
     out.extend_from_slice(&length_total.to_le_bytes());
-    out.push(frames.len() as u8);
+    out.push(count);
     out.push(0); // sqflags
     for f in frames {
         if is_klatt {
@@ -195,7 +211,7 @@ pub fn compile_spect_seq(frames: &[SpectFrame]) -> Vec<u8> {
             out.extend_from_slice(&f.to_bytes_t2());
         }
     }
-    out
+    Ok(out)
 }
 
 // ---------------------------------------------------------------------------
@@ -297,7 +313,7 @@ mod tests {
         f2.length = 25;
 
         let frames = vec![f1.clone(), f2.clone()];
-        let bytes = compile_spect_seq(&frames);
+        let bytes = compile_spect_seq(&frames).expect("compile");
         let seq = SpectSeq::parse(&bytes, 0).expect("parse compiled SPECT_SEQ");
 
         assert!(!seq.is_klatt);
@@ -307,6 +323,26 @@ mod tests {
         assert_eq!(seq.frames[1].to_bytes_t2(), f2.to_bytes_t2());
         assert_eq!(seq.frames[0].length, 20);
         assert_eq!(seq.frames[1].ffreq[1], 700);
+    }
+
+    #[test]
+    fn a_sequence_without_frames_or_with_too_many_is_rejected() {
+        let longest = SpectFrame {
+            length: u16::from(u8::MAX),
+            ..SpectFrame::default()
+        };
+        let compiles = |n| compile_spect_seq(&vec![longest.clone(); n]).is_ok();
+        let counts = [0, 1, N_SEQ_FRAMES, N_SEQ_FRAMES + 1];
+        assert_eq!(counts.map(compiles), [false, true, true, false]);
+    }
+
+    #[test]
+    fn a_frame_length_past_a_byte_is_rejected() {
+        let frame = SpectFrame {
+            length: u16::from(u8::MAX) + 1,
+            ..SpectFrame::default()
+        };
+        assert!(compile_spect_seq(&[frame]).is_err());
     }
 
     #[test]
@@ -325,7 +361,7 @@ mod tests {
         };
 
         let frames = vec![f.clone(), f.clone()];
-        let bytes = compile_spect_seq(&frames);
+        let bytes = compile_spect_seq(&frames).expect("compile");
         let seq = SpectSeq::parse(&bytes, 0).expect("parse compiled SPECT_SEQK");
         assert!(seq.is_klatt, "should be detected as a Klatt sequence");
         assert_eq!(seq.frames.len(), 2);

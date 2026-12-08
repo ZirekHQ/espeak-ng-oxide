@@ -32,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A vowel frame stretched past 255 steps keeps its length instead of wrapping (#18).
+- **Breaking:** `compile_spect_seq` and `compile_wav_sample` return a `Result` and reject input their header fields cannot hold, and `SpectFrame::length` is a `u16` (#18).
 - A voice file with `clarity` below -1 renders as `clarity -1` instead of panicking; C reads outside its peak array there (#17).
 - `SynthGlobals::restore` from a clone of itself returns instead of deadlocking (#17).
 - Each render inside `with_isolated_state` starts from fresh synthesizer state, so two calls in one closure return the same audio as one call each (#28).
