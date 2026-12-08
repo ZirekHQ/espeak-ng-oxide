@@ -2302,8 +2302,9 @@ impl Builder {
 
     /// Override the espeak-ng data directory.
     ///
-    /// Defaults to `ESPEAK_DATA_PATH` environment variable, then
-    /// `/usr/share/espeak-ng-data`.
+    /// Defaults to [`default_data_dir`](crate::translate::default_data_dir):
+    /// `ESPEAK_DATA_PATH`, `$HOME/espeak-ng-data`, `espeak-ng-data/` beside the
+    /// executable or in the current directory, then `/usr/share/espeak-ng-data`.
     pub fn data_dir(mut self, path: &Path) -> Self {
         self.data_dir = Some(path.to_path_buf());
         self
