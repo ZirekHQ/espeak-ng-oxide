@@ -1,4 +1,5 @@
 """Self-test of parity.py: python3 -I tests/parity/test_parity.py."""
+import os
 import sys
 import tempfile
 import unittest
@@ -32,6 +33,35 @@ class CompileProbe(unittest.TestCase):
         self.compile("int main(void) { return 0; }\n")
         self.assertEqual(parity.sh([self.output]), b"")
         self.assertEqual(sorted(path.name for path in self.home.iterdir()), ["probe", "probe.c"])
+
+    def test_a_rebuild_does_not_write_into_the_probe_another_run_holds(self):
+        self.compile("int main(void) { return 0; }\n")
+        held = self.home / "held"
+        os.link(self.output, held)
+        built = held.read_bytes()
+        self.compile("int main(void) { return 1; }\n")
+        self.assertEqual(held.read_bytes(), built)
+        self.assertNotEqual(self.output.read_bytes(), built)
+
+
+class LinkLibrary(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.home = Path(scratch.name)
+        self.shared = self.home / "lib.so"
+        parity.link_library(self.shared, self.home / "old")
+
+    def test_a_failed_relink_leaves_the_library_other_runs_load(self):
+        with mock.patch.object(Path, "symlink_to", side_effect=OSError):
+            with self.assertRaises(OSError):
+                parity.link_library(self.shared, self.home / "new")
+        self.assertEqual(os.readlink(self.shared), str(self.home / "old"))
+
+    def test_a_relink_leaves_only_the_new_link(self):
+        parity.link_library(self.shared, self.home / "new")
+        self.assertEqual(os.readlink(self.shared), str(self.home / "new"))
+        self.assertEqual([path.name for path in self.home.iterdir()], ["lib.so"])
 
 
 if __name__ == "__main__":
