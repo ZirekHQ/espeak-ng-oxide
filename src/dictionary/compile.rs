@@ -1115,7 +1115,8 @@ world   w'3:ld
         phdata.select_table_by_name("en").expect("en table");
 
         // Write a synthetic dictsource dir (<lang>_list + <lang>_rules).
-        let src = crate::scratch::Scratch::new();
+        let src = std::env::temp_dir().join("espeak_rs_dictsource");
+        std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join("tx_list"), "hello\th@l'oU\nworld\tw'3:ld\n").unwrap();
         std::fs::write(src.join("tx_rules"), ".group a\n\ta\t@\n").unwrap();
 
@@ -1131,6 +1132,8 @@ world   w'3:ld
             dict.groups.groups1[b'a' as usize].is_some(),
             "rule group 'a' registered"
         );
+
+        let _ = std::fs::remove_dir_all(&src);
     }
 
     #[test]

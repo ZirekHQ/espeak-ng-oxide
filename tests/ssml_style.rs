@@ -1,13 +1,10 @@
 // `<tts:style>` punctuation and capitals, against C espeak-ng master (f0fb11a8).
 // Expected values: whole stdout of `espeak-ng -q -m -v en --ipa|-x <text>`.
 
-#[path = "common/cli.rs"]
-mod cli;
-#[path = "common/scratch.rs"]
-mod scratch;
+use std::process::Command;
 
 fn run(flag: &str, text: &str) -> String {
-    let out = cli::espeak_cli()
+    let out = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-q", "-m", "-v", "en", flag, text])
         .output()
         .expect("run");
@@ -41,9 +38,13 @@ fn check(cases: &[Case]) {
 }
 
 fn samples(text: &str) -> usize {
-    let dir = scratch::Scratch::new();
-    let path = dir.join("out.wav");
-    let status = cli::espeak_cli()
+    let dir = std::env::temp_dir().join(format!("ssml_style_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let path = dir.join(format!(
+        "{:x}.wav",
+        text.bytes().map(usize::from).sum::<usize>() * 31 + text.len()
+    ));
+    let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-m", "-v", "en", "-w"])
         .arg(&path)
         .arg(text)
@@ -51,6 +52,7 @@ fn samples(text: &str) -> usize {
         .expect("run");
     assert!(status.success());
     let bytes = std::fs::read(&path).expect("wav").len();
+    let _ = std::fs::remove_file(&path);
     bytes.saturating_sub(44) / 2
 }
 

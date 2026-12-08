@@ -12,8 +12,7 @@ use std::sync::{Arc, Mutex};
 
 use espeak_ng::{EspeakNg, EventKind, Parameter};
 
-/// The hash `capi/tests/c/probe.c` prints; its seed is not the FNV-1a offset basis.
-fn probe_hash(pcm: &[i16]) -> u64 {
+fn fnv(pcm: &[i16]) -> u64 {
     let bytes = pcm.iter().flat_map(|s| s.to_le_bytes());
     bytes.fold(1_469_598_103_934_665_603, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
@@ -41,7 +40,7 @@ fn check(voice: &str, calls: &[(&str, usize, u64)]) {
         }
         let (pcm, _) = e.synth(text).expect("synth");
         assert_eq!(
-            (pcm.len(), probe_hash(&pcm)),
+            (pcm.len(), fnv(&pcm)),
             (*samples, *hash),
             "{voice}: {text:?}"
         );
@@ -78,7 +77,7 @@ fn each_render_in_one_isolated_scope_matches_a_first_c_call() {
     let renders = e.with_isolated_state(|| {
         [(); 2].map(|()| {
             let (pcm, _) = e.synth("ggy").expect("synth");
-            (pcm.len(), probe_hash(&pcm))
+            (pcm.len(), fnv(&pcm))
         })
     });
     assert_eq!(renders, [(2248, 0x9241_82db_5d6d_fe43); 2]);
@@ -86,7 +85,7 @@ fn each_render_in_one_isolated_scope_matches_a_first_c_call() {
 
 fn render(e: &EspeakNg) -> (usize, u64) {
     let (pcm, _) = e.synth("ggy").expect("nested synth");
-    (pcm.len(), probe_hash(&pcm))
+    (pcm.len(), fnv(&pcm))
 }
 
 #[test]
@@ -138,7 +137,7 @@ fn a_refused_ssml_clause_leaves_cs_state_after_a_callback_stop() {
     e.synth_streaming_with_events("<speak>ggy! jó napot! ggy!</speak>", |_, _, _| true)
         .expect("streamed synth");
     let (pcm, _) = e.synth("ggy").expect("synth");
-    assert_eq!((pcm.len(), probe_hash(&pcm)), (2265, 0x95df_707b_504a_bf3b));
+    assert_eq!((pcm.len(), fnv(&pcm)), (2265, 0x95df_707b_504a_bf3b));
 }
 
 #[test]

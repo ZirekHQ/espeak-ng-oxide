@@ -2,16 +2,18 @@
 // Expected values are the sample counts of `espeak-ng -m -v en -w out.wav <text>`
 // ((file bytes - 44) / 2).
 
-#[path = "common/cli.rs"]
-mod cli;
+use std::process::Command;
+
 mod repo_data;
-#[path = "common/scratch.rs"]
-mod scratch;
 
 fn samples(text: &str) -> usize {
-    let dir = scratch::Scratch::new();
-    let path = dir.join("out.wav");
-    let status = cli::espeak_cli()
+    let dir = std::env::temp_dir().join(format!("ssml_clause_audio_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let path = dir.join(format!(
+        "{:x}.wav",
+        text.len() * 131 + text.bytes().map(usize::from).sum::<usize>()
+    ));
+    let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(["-m", "-v", "en", "-w"])
         .arg(&path)
         .arg(text)
@@ -19,6 +21,7 @@ fn samples(text: &str) -> usize {
         .expect("run");
     assert!(status.success());
     let bytes = std::fs::read(&path).expect("wav").len();
+    let _ = std::fs::remove_file(&path);
     bytes.saturating_sub(44) / 2
 }
 

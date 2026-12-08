@@ -2,10 +2,6 @@
 // text is, the file header is patched at the end, and a pipe gets upstream's
 // placeholder sizes.
 
-#[path = "common/scratch.rs"]
-mod scratch;
-
-use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const SENTENCES: &str = "The quick brown fox jumps over the lazy dog, then 42 cats sat quietly. \
@@ -15,8 +11,8 @@ fn data() -> &'static str {
     concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data")
 }
 
-fn input(dir: &Path, bytes: usize) -> PathBuf {
-    let path = dir.join("input.txt");
+fn input(name: &str, bytes: usize) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("robustness_wav_{name}.txt"));
     std::fs::write(&path, SENTENCES.repeat(bytes / SENTENCES.len() + 1)).expect("write input");
     path
 }
@@ -27,9 +23,8 @@ fn u32_at(b: &[u8], at: usize) -> u32 {
 
 #[test]
 fn file_header_sizes_match_the_audio() {
-    let dir = scratch::Scratch::new();
-    let text = input(&dir, 2_000);
-    let wav = dir.join("header.wav");
+    let text = input("header", 2_000);
+    let wav = std::env::temp_dir().join("robustness_wav_header.wav");
     let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args([
             "-w",
@@ -42,6 +37,7 @@ fn file_header_sizes_match_the_audio() {
         .expect("run cli");
     assert!(status.success());
     let bytes = std::fs::read(&wav).expect("read wav");
+    let _ = std::fs::remove_file(&wav);
     assert_eq!(u32_at(&bytes, 40) as usize, bytes.len() - 44);
     assert_eq!(u32_at(&bytes, 4) as usize, bytes.len() - 8);
 }
@@ -63,8 +59,7 @@ fn piped_stdout_gets_upstream_placeholder_sizes() {
 #[cfg(target_os = "linux")]
 #[test]
 fn long_text_wav_fits_in_a_small_address_space() {
-    let dir = scratch::Scratch::new();
-    let text = input(&dir, 100_000);
+    let text = input("memory", 100_000);
     let status = Command::new("sh")
         .args(["-c", "ulimit -v 250000; exec \"$0\" --stdout -f \"$1\""])
         .arg(env!("CARGO_BIN_EXE_espeak_cli"))

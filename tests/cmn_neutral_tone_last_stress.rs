@@ -4,17 +4,16 @@
 // the FNV-1a hash of the 22050 Hz WAV from C espeak-ng master (f0fb11a8):
 // `espeak-ng -w out.wav -v cmn <text>`.
 
-#[path = "common/fnv.rs"]
-mod fnv;
-#[path = "common/scratch.rs"]
-mod scratch;
-
-use fnv::fnv1a;
 use std::process::Command;
 
-fn wav(text: &str) -> Vec<u8> {
-    let dir = scratch::Scratch::new();
-    let path = dir.join("out.wav");
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+fn wav(text: &str, tag: &str) -> Vec<u8> {
+    let path = std::env::temp_dir().join(format!("cmn_neutral_{}_{tag}.wav", std::process::id()));
     let data = concat!(env!("CARGO_MANIFEST_DIR"), "/espeak-ng-data");
     let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args([
@@ -29,7 +28,9 @@ fn wav(text: &str) -> Vec<u8> {
         .status()
         .expect("run cli");
     assert!(status.success());
-    std::fs::read(&path).expect("wav written")
+    let bytes = std::fs::read(&path).expect("wav written");
+    let _ = std::fs::remove_file(&path);
+    bytes
 }
 
 /// (text, WAV length in bytes, FNV-1a of the WAV)
@@ -42,8 +43,8 @@ const CASES: &[(&str, usize, u64)] = &[
 
 #[test]
 fn neutral_tone_final_syllable_gets_the_clause_final_contour() {
-    for (text, len, hash) in CASES {
-        let bytes = wav(text);
+    for (i, (text, len, hash)) in CASES.iter().enumerate() {
+        let bytes = wav(text, &i.to_string());
         assert_eq!((bytes.len(), fnv1a(&bytes)), (*len, *hash), "{text:?}");
     }
 }

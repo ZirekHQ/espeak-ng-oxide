@@ -9,7 +9,7 @@
 
 #![cfg(unix)]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[path = "common/fnv.rs"]
 mod fnv;
@@ -18,7 +18,6 @@ mod repo_data;
 mod wav;
 
 use fnv::fnv1a;
-use wav::scratch::Scratch;
 
 const VOICES: &[(&str, &str)] = &[
     ("samp", "name kwsamp\nlanguage en\nstressAmp 10 12 30 30 20 22 28 25\n"),
@@ -53,8 +52,9 @@ fn link_entries(from: &Path, to: &Path, skip: &str) {
     }
 }
 
-fn scratch_data() -> Scratch {
-    let root = Scratch::new();
+fn scratch_data(tag: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("espeak-rs-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
     let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("espeak-ng-data");
     let ours = root.join("espeak-ng-data");
     link_entries(&data, &ours, "voices");
@@ -77,7 +77,7 @@ fn voice_named_by_path_matches_c_byte_for_byte() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
-    let root = scratch_data();
+    let root = scratch_data("vpath");
     let bad: Vec<String> = CASES
         .iter()
         .filter_map(|&(voice, n, hash)| {
@@ -86,6 +86,7 @@ fn voice_named_by_path_matches_c_byte_for_byte() {
                 .then(|| format!("{voice}: {} samples (C {n})", pcm.len() / 2))
         })
         .collect();
+    let _ = std::fs::remove_dir_all(&root);
     assert!(bad.is_empty(), "differs from C:\n{}", bad.join("\n"));
 }
 
@@ -95,8 +96,9 @@ fn clarity_below_minus_one_renders_as_minus_one() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
-    let root = scratch_data();
+    let root = scratch_data("clarity");
     let (below, floor) = (render(&root, "kw/clar2"), render(&root, "kw/clar1"));
+    let _ = std::fs::remove_dir_all(&root);
     assert!(floor.iter().any(|&byte| byte != 0), "silent render");
     assert!(below == floor, "clarity -2 differs from clarity -1");
 }

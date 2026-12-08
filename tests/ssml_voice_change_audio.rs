@@ -7,20 +7,24 @@
 // hash of the PCM samples the C binary writes, plus its sample count.  The female variants
 // (`f2`, `f3`) have a roughness that C draws from `rand()`, so their runs only agree in length.
 
-#[path = "common/cli.rs"]
-mod cli;
-#[path = "common/fnv.rs"]
-mod fnv;
-mod repo_data;
-#[path = "common/scratch.rs"]
-mod scratch;
+use std::path::PathBuf;
+use std::process::Command;
 
-use fnv::fnv1a;
+mod repo_data;
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
 
 fn render(args: &[&str], text: &str) -> Vec<u8> {
-    let dir = scratch::Scratch::new();
-    let out = dir.join("out.wav");
-    let status = cli::espeak_cli()
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static N: AtomicU32 = AtomicU32::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    let out: PathBuf =
+        std::env::temp_dir().join(format!("espeak-rs-svca-{}-{n}.wav", std::process::id()));
+    let status = Command::new(env!("CARGO_BIN_EXE_espeak_cli"))
         .args(args)
         .arg("-w")
         .arg(&out)
@@ -29,6 +33,7 @@ fn render(args: &[&str], text: &str) -> Vec<u8> {
         .expect("run");
     assert!(status.success());
     let bytes = std::fs::read(&out).expect("read wav");
+    let _ = std::fs::remove_file(&out);
     bytes[44..].to_vec()
 }
 

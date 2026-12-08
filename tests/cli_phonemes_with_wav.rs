@@ -7,31 +7,40 @@
 // Expected values come from a C espeak-ng built from f0fb11a8: FNV-1a 64 over
 // the whole file, and for `-w stdout` the phoneme text followed by the WAV.
 
-use std::process::Output;
+use std::path::PathBuf;
+use std::process::{Command, Output};
 
-#[path = "common/cli.rs"]
-mod cli;
-#[path = "common/fnv.rs"]
-mod fnv;
 mod repo_data;
-#[path = "common/scratch.rs"]
-mod scratch;
 
-use fnv::fnv1a as fnv;
+fn bin() -> &'static str {
+    env!("CARGO_BIN_EXE_espeak_cli")
+}
+
+fn tmp(name: &str) -> PathBuf {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static N: AtomicU32 = AtomicU32::new(0);
+    let n = N.fetch_add(1, Ordering::Relaxed);
+    std::env::temp_dir().join(format!("espeak-rs-pw-{}-{n}-{name}", std::process::id()))
+}
+
+fn fnv(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
 
 fn have_data() -> bool {
     repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_some()
 }
 
 fn run(args: &[&str]) -> Output {
-    cli::espeak_cli().args(args).output().expect("run")
+    Command::new(bin()).args(args).output().expect("run")
 }
 
 /// Run `args` with `-w <tmp file>`; return stdout text and the file's bytes, if any.
 fn with_file(args: &[&str]) -> (String, Option<Vec<u8>>) {
-    let dir = scratch::Scratch::new();
-    let path = dir.join("out.wav");
-    let out = cli::espeak_cli()
+    let path = tmp("out.wav");
+    let out = Command::new(bin())
         .args(args)
         .arg("-w")
         .arg(&path)
@@ -39,6 +48,7 @@ fn with_file(args: &[&str]) -> (String, Option<Vec<u8>>) {
         .expect("run");
     assert!(out.status.success());
     let bytes = std::fs::read(&path).ok();
+    let _ = std::fs::remove_file(&path);
     (String::from_utf8(out.stdout).unwrap(), bytes)
 }
 
@@ -211,7 +221,7 @@ fn unwritable_wav_target_with_x_reports_and_exits_zero() {
 
 fn run_with_stdin(args: &[&str], stdin: &str) -> Output {
     use std::io::Write;
-    let mut child = cli::espeak_cli()
+    let mut child = Command::new(bin())
         .args(args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -234,13 +244,13 @@ fn assert_stdout(args: &[&str], stdin: &str, len: usize, hash: u64) {
 
 /// Run `args -w <file>` with `stdin`; the file's bytes, if the run wrote one.
 fn file_with_stdin(args: &[&str], stdin: &str) -> (String, Option<Vec<u8>>) {
-    let dir = scratch::Scratch::new();
-    let path = dir.join("stdin.wav");
+    let path = tmp("stdin.wav");
     let mut full = args.to_vec();
     let target = path.to_string_lossy().into_owned();
     full.extend(["-w", &target]);
     let out = run_with_stdin(&full, stdin);
     let bytes = std::fs::read(&path).ok();
+    let _ = std::fs::remove_file(&path);
     (String::from_utf8(out.stdout).unwrap(), bytes)
 }
 
@@ -604,19 +614,21 @@ fn split_sends_the_wav_to_a_numbered_file_not_to_stdout() {
     if !have_data() {
         return;
     }
-    let dir = scratch::Scratch::new();
-    let out = cli::espeak_cli()
+    let dir = tmp("split-dir");
+    std::fs::create_dir_all(&dir).unwrap();
+    let out = Command::new(bin())
         .args(["--split=1", "-x", "-w", "stdout", "hello world"])
         .env(
             "ESPEAK_DATA_PATH",
             std::fs::canonicalize("espeak-ng-data").unwrap(),
         )
-        .current_dir(&*dir)
+        .current_dir(&dir)
         .output()
         .expect("run");
     assert_eq!(out.stdout, b"h@l'oU w'3:ld\n");
     let part = std::fs::read(dir.join("stdout_01")).expect("stdout_01 written");
     assert_eq!((part.len(), fnv(&part)), (45394, 0xc422_762e_6983_c708));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
