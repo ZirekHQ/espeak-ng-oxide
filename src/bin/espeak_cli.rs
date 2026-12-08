@@ -525,7 +525,8 @@ fn run_compile_intonations(cli: &Cli) -> std::io::Result<()> {
 }
 
 /// `--compile[=<voice>]`: compile the dictionary of the voice (`lang_arg`,
-/// else `-v`) from `<data>/<dictionary>_*` into `<data>/<dictionary>_dict`.
+/// else `-v`) from `<dictionary>_*` in the working directory into
+/// `<data>/<dictionary>_dict`.
 fn run_compile(lang_arg: &str, cli: &Cli) -> std::io::Result<()> {
     use espeak_ng::dictionary::compile_files::{compile_for_voice, CompileVoice};
 
@@ -536,8 +537,8 @@ fn run_compile(lang_arg: &str, cli: &Cli) -> std::io::Result<()> {
         lang_arg
     };
     let voice = CompileVoice::named(&data_dir, name);
-    let source = data_dir.join("");
-    match compile_for_voice(&data_dir, &voice, source.as_os_str(), &voice.dictionary) {
+    let working_directory = std::ffi::OsStr::new("");
+    match compile_for_voice(&data_dir, &voice, working_directory, &voice.dictionary) {
         Ok((out, size)) => {
             eprintln!(
                 "Compiled {} → {} ({size} bytes)",
@@ -1695,7 +1696,7 @@ or text is spoken from stdin, read separately one line by line at a time.
 \t   directory. <voice name> specifies the language
 --compile-debug=<voice name>
 \t   Compile pronunciation rules and dictionary from the current
-\t   directory, including line numbers for use with -X.
+\t   directory. Same as --compile.
 \t   <voice name> specifies the language
 --compile-intonations
 \t   Compile the intonation data

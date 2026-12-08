@@ -44,7 +44,7 @@ or text is spoken from stdin, read separately one line by line at a time.
 	   directory. <voice name> specifies the language
 --compile-debug=<voice name>
 	   Compile pronunciation rules and dictionary from the current
-	   directory, including line numbers for use with -X.
+	   directory. Same as --compile.
 	   <voice name> specifies the language
 --compile-intonations
 	   Compile the intonation data
