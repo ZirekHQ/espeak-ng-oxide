@@ -136,7 +136,7 @@ class ParityGates(unittest.TestCase):
             self.parse("--gates", "--ceilings")
 
     def test_nextest_runs_the_tests_and_cargo_keeps_the_doctests(self):
-        with mock.patch.object(self.parity.shutil, "which", lambda name: "/bin/cargo-nextest"):
+        with mock.patch.object(self.parity.shutil, "which", return_value="/bin/cargo-nextest"):
             commands = dict(self.parity.test_gates())
         self.assertEqual(commands["tests"][:3], ["cargo", "nextest", "run"])
         self.assertIn("--doc", commands["doctests"])
@@ -145,7 +145,7 @@ class ParityGates(unittest.TestCase):
         self.assertEqual(commands["capi-tests"][-2:], ["-p", "espeak-ng-oxide-capi"])
 
     def test_without_nextest_cargo_runs_every_test(self):
-        with mock.patch.object(self.parity.shutil, "which", lambda name: None):
+        with mock.patch.object(self.parity.shutil, "which", return_value=None):
             commands = dict(self.parity.test_gates())
         self.assertEqual(list(commands), ["tests"])
         self.assertEqual(commands["tests"][:2], ["cargo", "test"])
