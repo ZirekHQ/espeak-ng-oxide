@@ -82,6 +82,25 @@ fn replaying_an_audio_tag_is_bounded() {
 }
 
 #[test]
+fn streamed_markup_texts_share_the_bound() {
+    let Some(mut eng) = engine() else { return };
+    let icon = write_huge_icon("espeak_rs_it_replay_stream.wav");
+    eng.set_markup(true);
+    let tags = format!("<audio src=\"{}\"/> ", icon.display()).repeat(6);
+    let mut heard = 0;
+
+    eng.synth_streaming_texts(&[&tags, &tags], |chunk, _| {
+        heard += chunk.len();
+        false
+    })
+    .expect("stream");
+
+    assert!(heard > 8 * LONG_CLIP, "{heard}");
+    assert!(heard < 9 * LONG_CLIP, "{heard}");
+    let _ = std::fs::remove_file(&icon);
+}
+
+#[test]
 fn replaying_a_punctuation_icon_is_bounded() {
     let Some(mut eng) = engine() else { return };
     let icon = write_huge_icon("espeak_rs_it_replay_punct.wav");

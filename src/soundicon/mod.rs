@@ -107,7 +107,7 @@ impl SoundIconTable {
     /// `soundicon <char> <file>` voice directive; returns the icon index.
     ///
     /// `base_dir` resolves relative paths (typically `<data>/soundicons`).  The
-    /// read does not count against the table's 256 MiB.
+    /// read is charged to a fresh budget, not to a render's [`IconBudget`].
     pub fn register_punct(
         &mut self,
         ch: char,
@@ -685,7 +685,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Overflows a 32-bit `usize` unless the chunk offsets saturate.
     #[test]
     fn a_chunk_longer_than_the_file_ends_the_scan() {
         let mut bytes = b"RIFF\0\0\0\0WAVEjunk".to_vec();
