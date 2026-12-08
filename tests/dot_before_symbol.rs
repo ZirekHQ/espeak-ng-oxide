@@ -37,6 +37,11 @@ fn a_dot_after_a_clause_end_opens_the_next_clause() {
 }
 
 #[test]
+fn a_dot_after_a_rate_command_opens_the_symbol_run() {
+    check!("hi", "\u{1}175S.$", "dˈɔlɾ");
+}
+
+#[test]
 fn a_dot_after_a_word_and_blank_does_not_read_dot() {
     check!("hi", "a .〈", "(en)ˈeɪ(hi)");
 }

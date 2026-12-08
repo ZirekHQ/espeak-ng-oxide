@@ -12049,7 +12049,7 @@ fn dot_opens_run(tokens: &[Token], at: usize) -> bool {
     matches!(tokens.get(at), Some(Token::Punctuation('.')))
         && matches!(
             at.checked_sub(1).and_then(|p| tokens.get(p)),
-            None | Some(Token::Space | Token::ClauseBoundary(_))
+            None | Some(Token::Space | Token::ClauseBoundary(_) | Token::Embedded(_))
         )
         && tokens.get(at + 1).and_then(symbol_char).is_some()
 }
