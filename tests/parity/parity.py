@@ -39,6 +39,7 @@ GATES = (
     ("ratchet-selftest", [sys.executable, "-I", "tests/golden/test_ratchet.py"]),
     ("wav-events-selftest", [sys.executable, "-I", "tests/golden/test_wav_events.py"]),
     ("tools-selftest", [sys.executable, "-I", "tests/golden/test_tools.py"]),
+    ("parity-selftest", [sys.executable, "-I", "tests/parity/test_parity.py"]),
     ("wav-events", [sys.executable, "-I", "tests/golden/wav_events.py"]),
 )
 
@@ -113,7 +114,10 @@ def build_c(repo, home):
 
 
 def compile_probe(include, output, libraries):
-    sh(["gcc", "-O1", "-I", include, "-o", output, HERE / "probe.c", *libraries])
+    with tempfile.TemporaryDirectory(dir=output.parent) as staging:
+        built = Path(staging) / output.name
+        sh(["gcc", "-O1", "-I", include, "-o", built, HERE / "probe.c", *libraries])
+        built.replace(output)
 
 
 def c_engine(options):
