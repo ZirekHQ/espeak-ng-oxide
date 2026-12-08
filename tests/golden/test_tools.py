@@ -427,7 +427,7 @@ class ParityShards(unittest.TestCase):
 
     def test_a_run_saved_without_a_shard_can_still_be_resumed(self):
         self.assertIn("shard", self.parity.SAVED)
-        self.assertEqual(self.parity.with_added_defaults({})["shard"], None)
+        self.assertIsNone(self.parity.with_added_defaults({})["shard"])
 
 
 class ParityNeeded(unittest.TestCase):
