@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
 
+### Security
+
+- Sound icons and SSML `<audio src>` read only regular files of at most 16 MiB with a sample rate of 4 to 384 kHz, and one table holds at most 32 Mi decoded samples. A refused clip is treated like a missing one, so the text inside the tag is spoken. One render plays at most 32 Mi sound-icon samples; an `<audio>` or punctuation icon that no longer fits is skipped, without the `<audio>` fallback text. One render also stops opening sound files after reading 256 MiB. `synth_streaming_texts` with punctuation icons or post-processing renders each text on its own; with markup alone all texts form one render. A WAV with an oversized chunk length no longer hangs or panics on 32-bit targets. The public `ClauseExtras` struct gains an `icon_budget` field.
+
 ### Fixed
 
 - Each render inside `with_isolated_state` starts from fresh synthesizer state, so two calls in one closure return the same audio as one call each (#28).

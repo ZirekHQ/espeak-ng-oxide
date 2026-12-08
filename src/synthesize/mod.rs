@@ -40,6 +40,7 @@ pub mod wavegen;
 
 use crate::error::{Error, Result};
 use crate::phoneme::{PH_PAUSE, PH_VOWEL};
+use crate::soundicon::IconBudget;
 
 /// Extra duration a `:` length modifier adds to a vowel, in ms — C looks up
 /// `phoneme_tab[phonLENGTHEN]->std_length`, which is 50 in every shipped table.
@@ -374,6 +375,7 @@ pub struct Synthesizer {
     globals: cgen::SynthGlobals,
     stop: Option<(usize, Option<usize>)>,
     unspoken: usize,
+    icon_budget: Option<IconBudget>,
 }
 
 impl Synthesizer {
@@ -384,7 +386,16 @@ impl Synthesizer {
             globals: cgen::SynthGlobals::default(),
             stop: None,
             unspoken: 0,
+            icon_budget: None,
         }
+    }
+
+    /// Share one sound-icon budget with the other renders of the same call.  Without
+    /// it, each render gets its own.
+    #[must_use]
+    pub fn with_icon_budget(mut self, budget: &IconBudget) -> Self {
+        self.icon_budget = Some(budget.clone());
+        self
     }
 
     /// Do not generate the first `clauses` clauses: they come before the start position.
@@ -403,6 +414,7 @@ impl Synthesizer {
         cgen::ClauseExtras {
             voices,
             icons,
+            icon_budget: self.icon_budget.clone().unwrap_or_default(),
             globals: &self.globals,
             stop: self.stop,
             unspoken: self.unspoken,
