@@ -12058,7 +12058,7 @@ fn dot_opens_run(tokens: &[Token], at: usize) -> bool {
         && tokens.get(at + 1).and_then(symbol_char).is_some()
 }
 
-/// True when the `.` at `at` has a symbol on both sides, so the run continues across it: C does not end a word at a dot that follows a non-letter.
+/// True when the `.` at `at` has a symbol on both sides, so the symbol run continues across it.
 fn dot_between_symbols(tokens: &[Token], at: usize) -> bool {
     matches!(tokens.get(at), Some(Token::Punctuation('.')))
         && at
@@ -15819,7 +15819,8 @@ impl<'a> CodeBuilder<'a> {
         let (token, entry) = (&clause.tokens[token_ix], &clause.entries[token_ix]);
         let emphasized_silent = self.option_emphasis >= 3
             && ((matches!(token, Token::Punctuation('.'))
-                && !dot_opens_run(&clause.tokens, token_ix))
+                && !dot_opens_run(&clause.tokens, token_ix)
+                && !dot_between_symbols(&clause.tokens, token_ix))
                 || clause.silent_words.get(token_ix) == Some(&true));
         if entry.phonemes.is_empty() && !emphasized_silent {
             return false;
