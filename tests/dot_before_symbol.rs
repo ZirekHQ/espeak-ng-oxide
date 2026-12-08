@@ -32,6 +32,11 @@ fn a_dot_before_a_named_symbol_reads_the_run() {
 }
 
 #[test]
+fn a_dot_after_a_clause_end_opens_the_next_clause() {
+    check!("hi", "नमस्ते! .$", "nəmˈʌsteː\ndˈɔlɾ");
+}
+
+#[test]
 fn a_dot_after_a_word_and_blank_does_not_read_dot() {
     check!("hi", "a .〈", "(en)ˈeɪ(hi)");
 }
