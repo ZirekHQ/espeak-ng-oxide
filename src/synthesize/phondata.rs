@@ -101,33 +101,41 @@ impl SpectFrame {
     /// Serialize a non-Klatt `frame_t2` to 44 bytes — the inverse of
     /// [`from_bytes_t2`](Self::from_bytes_t2).  Part of the `phondata`
     /// acoustic-data compiler (§1.6).
-    pub fn to_bytes_t2(&self) -> [u8; FRAME_T2_SIZE] {
+    ///
+    /// # Errors
+    /// [`Error::InvalidData`](crate::Error::InvalidData) if `length` does not fit a byte.
+    pub fn to_bytes_t2(&self) -> crate::Result<[u8; FRAME_T2_SIZE]> {
+        let length = u8::try_from(self.length)
+            .map_err(|_| crate::Error::InvalidData("spectral frame length over 255".into()))?;
         let mut d = [0u8; FRAME_T2_SIZE];
         d[0..2].copy_from_slice(&self.frflags.to_le_bytes());
         for i in 0..7 {
             d[2 + i * 2..4 + i * 2].copy_from_slice(&self.ffreq[i].to_le_bytes());
         }
-        d[16] = u8::try_from(self.length).unwrap_or(u8::MAX);
+        d[16] = length;
         d[17] = self.rms;
         d[18..26].copy_from_slice(&self.fheight);
         d[26..32].copy_from_slice(&self.fwidth);
         d[32..35].copy_from_slice(&self.fright);
         d[35..39].copy_from_slice(&self.bw);
         d[39..44].copy_from_slice(&self.klattp);
-        d
+        Ok(d)
     }
 
     /// Serialize a Klatt `frame_t` to 64 bytes — the inverse of
     /// [`from_bytes_t`](Self::from_bytes_t).  The first 44 bytes match
     /// [`to_bytes_t2`](Self::to_bytes_t2); the tail adds the Klatt parameters.
-    pub fn to_bytes_t(&self) -> [u8; FRAME_T_SIZE] {
+    ///
+    /// # Errors
+    /// As [`to_bytes_t2`](Self::to_bytes_t2).
+    pub fn to_bytes_t(&self) -> crate::Result<[u8; FRAME_T_SIZE]> {
         let mut d = [0u8; FRAME_T_SIZE];
-        d[..FRAME_T2_SIZE].copy_from_slice(&self.to_bytes_t2());
+        d[..FRAME_T2_SIZE].copy_from_slice(&self.to_bytes_t2()?);
         d[44..49].copy_from_slice(&self.klattp2);
         d[49..56].copy_from_slice(&self.klatt_ap);
         d[56..63].copy_from_slice(&self.klatt_bp);
         // d[63] = spare (0)
-        d
+        Ok(d)
     }
 
     /// Parse a Klatt frame_t from 64 bytes.
@@ -178,10 +186,6 @@ impl SpectFrame {
 /// [`Error::InvalidData`](crate::Error::InvalidData) unless there are 1 to [`N_SEQ_FRAMES`] frames,
 /// each with a `length` that fits a byte.
 pub fn compile_spect_seq(frames: &[SpectFrame]) -> crate::Result<Vec<u8>> {
-    if frames.iter().any(|f| u8::try_from(f.length).is_err()) {
-        let message = "spectral frame length over 255".to_string();
-        return Err(crate::Error::InvalidData(message));
-    }
     let count = u8::try_from(frames.len())
         .ok()
         .filter(|_| (1..=N_SEQ_FRAMES).contains(&frames.len()))
@@ -206,9 +210,9 @@ pub fn compile_spect_seq(frames: &[SpectFrame]) -> crate::Result<Vec<u8>> {
     out.push(0); // sqflags
     for f in frames {
         if is_klatt {
-            out.extend_from_slice(&f.to_bytes_t());
+            out.extend_from_slice(&f.to_bytes_t()?);
         } else {
-            out.extend_from_slice(&f.to_bytes_t2());
+            out.extend_from_slice(&f.to_bytes_t2()?);
         }
     }
     Ok(out)
@@ -319,8 +323,9 @@ mod tests {
         assert!(!seq.is_klatt);
         assert_eq!(seq.frames.len(), 2);
         // Full byte-level round-trip of each frame.
-        assert_eq!(seq.frames[0].to_bytes_t2(), f1.to_bytes_t2());
-        assert_eq!(seq.frames[1].to_bytes_t2(), f2.to_bytes_t2());
+        let bytes_of = |f: &SpectFrame| f.to_bytes_t2().expect("serialize");
+        assert_eq!(bytes_of(&seq.frames[0]), bytes_of(&f1));
+        assert_eq!(bytes_of(&seq.frames[1]), bytes_of(&f2));
         assert_eq!(seq.frames[0].length, 20);
         assert_eq!(seq.frames[1].ffreq[1], 700);
     }
@@ -342,6 +347,8 @@ mod tests {
             length: u16::from(u8::MAX) + 1,
             ..SpectFrame::default()
         };
+        assert!(frame.to_bytes_t2().is_err());
+        assert!(frame.to_bytes_t().is_err());
         assert!(compile_spect_seq(&[frame]).is_err());
     }
 
@@ -365,7 +372,8 @@ mod tests {
         let seq = SpectSeq::parse(&bytes, 0).expect("parse compiled SPECT_SEQK");
         assert!(seq.is_klatt, "should be detected as a Klatt sequence");
         assert_eq!(seq.frames.len(), 2);
-        assert_eq!(seq.frames[0].to_bytes_t(), f.to_bytes_t());
+        let bytes_of = |f: &SpectFrame| f.to_bytes_t().expect("serialize");
+        assert_eq!(bytes_of(&seq.frames[0]), bytes_of(&f));
         assert_eq!(seq.frames[0].klatt_bp, [8, 9, 10, 11, 12, 13, 14]);
     }
 

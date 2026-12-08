@@ -1795,7 +1795,8 @@ fn smooth_spect(frames: &mut [phondata::SpectFrame], centre: usize) {
             let diff = f2 - f1;
             let mut allowed = if diff > 0 { f1 * 2 + f2 } else { f1 + f2 * 2 };
             allowed = allowed * rate / 3000;
-            allowed = allowed * len / 256;
+            let spread = i64::from(allowed) * i64::from(len) / 256;
+            allowed = i32::try_from(spread).unwrap_or(i32::MAX);
             if diff > allowed {
                 frames[cur].ffreq[pk] = (f1 + allowed).clamp(0, i16::MAX as i32) as i16;
             } else if diff < -allowed {
@@ -2387,6 +2388,18 @@ fn agc_clip(samples: &[i32]) -> Vec<i16> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smoothing_a_longest_frame_leaves_a_reachable_formant_alone() {
+        let frame = |hz| phondata::SpectFrame {
+            length: u16::MAX,
+            ffreq: [hz; 7],
+            ..Default::default()
+        };
+        let mut frames = [frame(30_000), frame(1_000)];
+        smooth_spect(&mut frames, 1);
+        assert_eq!(frames[0].ffreq, [30_000; 7]);
+    }
 
     #[test]
     fn a_frame_scaled_past_a_byte_keeps_its_length() {
