@@ -2,6 +2,7 @@
 //! dictionary and needs the rules file, as `espeak_ng_CompileDictionary` does
 //! (`compiledict.c`, `voices.c` `new_dictionary`).
 
+use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -20,12 +21,30 @@ fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+/// A directory named for this process id, removed when dropped.
+struct Scratch(PathBuf);
+
+impl Deref for Scratch {
+    type Target = Path;
+
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// A private data directory with the voice files and a stand-in `en_dict`.
-fn data_dir(name: &str) -> Option<PathBuf> {
+fn data_dir(name: &str) -> Option<Scratch> {
     let data =
         repo_data::load(|dir| std::fs::metadata(dir.join("phontab")).map(|_| dir.to_path_buf()))?;
-    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    let _ = std::fs::remove_dir_all(&dir);
+    let unique = format!("{name}-{}", std::process::id());
+    let dir = Scratch(Path::new(env!("CARGO_TARGET_TMPDIR")).join(unique));
+    std::fs::create_dir(&*dir).expect("new scratch dir");
     copy_tree(&data.join("lang"), &dir.join("lang"));
     for file in ["phontab", "phonindex", "intonations"] {
         std::fs::copy(data.join(file), dir.join(file)).expect("copy data file");

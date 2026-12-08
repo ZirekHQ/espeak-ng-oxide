@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Sound icons and SSML `<audio src>` read only regular files of at most 16 MiB with a sample rate of 4 to 384 kHz, and one table holds at most 32 Mi decoded samples. A refused clip is treated like a missing one, so the text inside the tag is spoken. One render plays at most 32 Mi sound-icon samples; an `<audio>` or punctuation icon that no longer fits is skipped, without the `<audio>` fallback text. One render also stops opening sound files after reading 256 MiB. `synth_streaming_texts` with punctuation icons or post-processing renders each text on its own; with markup alone all texts form one render. A WAV with an oversized chunk length no longer hangs or panics on 32-bit targets. The public `ClauseExtras` struct gains an `icon_budget` field.
+- Sound icons and SSML `<audio src>` read only regular files of at most 16 MiB with a sample rate of 4 to 384 kHz, and one table holds at most 32 Mi decoded samples. A refused clip is treated like a missing one, so the text inside the tag is spoken. One render plays at most 32 Mi sound-icon samples; an `<audio>` or punctuation icon that no longer fits is skipped, without the `<audio>` fallback text. One render also stops opening sound files after reading 256 MiB. `synth_streaming_texts` with punctuation icons or post-processing renders each text on its own; with markup alone all texts form one render. A WAV with an oversized chunk length no longer hangs or panics on 32-bit targets. The public `ClauseExtras` struct gains an `icon_budget` field. On Unix the library now depends on the `libc` crate in every build.
 
 ### Fixed
 

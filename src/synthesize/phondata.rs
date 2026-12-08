@@ -98,6 +98,11 @@ impl SpectFrame {
         f
     }
 
+    fn length_byte(&self) -> crate::Result<u8> {
+        u8::try_from(self.length)
+            .map_err(|_| crate::Error::InvalidData("spectral frame length over 255".into()))
+    }
+
     /// Serialize a non-Klatt `frame_t2` to 44 bytes — the inverse of
     /// [`from_bytes_t2`](Self::from_bytes_t2).  Part of the `phondata`
     /// acoustic-data compiler (§1.6).
@@ -105,8 +110,7 @@ impl SpectFrame {
     /// # Errors
     /// [`Error::InvalidData`](crate::Error::InvalidData) if `length` does not fit a byte.
     pub fn to_bytes_t2(&self) -> crate::Result<[u8; FRAME_T2_SIZE]> {
-        let length = u8::try_from(self.length)
-            .map_err(|_| crate::Error::InvalidData("spectral frame length over 255".into()))?;
+        let length = self.length_byte()?;
         let mut d = [0u8; FRAME_T2_SIZE];
         d[0..2].copy_from_slice(&self.frflags.to_le_bytes());
         for i in 0..7 {
@@ -203,7 +207,9 @@ pub fn compile_spect_seq(frames: &[SpectFrame]) -> crate::Result<Vec<u8>> {
     } else {
         FRAME_T2_SIZE
     };
-    let length_total: i16 = frames.iter().map(|f| f.length as i16).sum();
+    let length_total = frames.iter().try_fold(0i16, |total, f| {
+        f.length_byte().map(|length| total + i16::from(length))
+    })?;
     let mut out = Vec::with_capacity(4 + frames.len() * frame_size);
     out.extend_from_slice(&length_total.to_le_bytes());
     out.push(count);
@@ -350,6 +356,15 @@ mod tests {
         assert!(frame.to_bytes_t2().is_err());
         assert!(frame.to_bytes_t().is_err());
         assert!(compile_spect_seq(&[frame]).is_err());
+    }
+
+    #[test]
+    fn frame_lengths_that_overflow_the_header_total_are_rejected() {
+        let frame = SpectFrame {
+            length: 20_000,
+            ..SpectFrame::default()
+        };
+        assert!(compile_spect_seq(&[frame.clone(), frame]).is_err());
     }
 
     #[test]

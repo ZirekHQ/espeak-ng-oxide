@@ -207,6 +207,11 @@ mod tests {
     }
 
     #[test]
+    fn ints_narrow_to_int_as_glibc_sscanf_does() {
+        assert_eq!(ints("-2147483649 4294967294", 8), vec![i32::MAX, -2]);
+    }
+
+    #[test]
     fn a_low_clarity_keeps_the_harmonic_peak_count_an_index() {
         let peaks = |clarity: &str| {
             load(&[format!("language en\nclarity {clarity}\n")], &[])

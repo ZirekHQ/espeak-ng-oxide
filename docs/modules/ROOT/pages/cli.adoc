@@ -46,12 +46,12 @@ To add a new pronunciation in `en_list`, compile it, and verify the result:
 [source,bash]
 ----
 # 1. Work on a copy of an already-compiled espeak-ng-data/ directory (compiling
-#    overwrites its en_dict). Change into a directory holding upstream
-#    dictsource/en_* (revision f0fb11a8). Use -x on an existing word to see its
-#    eSpeak phoneme mnemonics, then add an entry such as "zorblat h@l'oU" to en_list.
+#    overwrites its en_dict). Use -x on an existing word to see its eSpeak phoneme
+#    mnemonics, then add an entry such as "zorblat h@l'oU" to en_list.
 espeak-ng-rs --path=/path/to/copy/espeak-ng-data -q -x -v en "hello"
 
-# 2. Compile the English dictionary:
+# 2. From upstream's dictsource/ directory (the one that holds en_rules and en_list),
+#    compile the English dictionary:
 espeak-ng-rs --path=/path/to/copy/espeak-ng-data --compile=en
 
 # 3. Synthesize speech to hear the updated pronunciation:

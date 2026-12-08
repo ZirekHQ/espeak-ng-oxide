@@ -27,6 +27,7 @@
 //! [`EspeakNg::set_markup`](crate::EspeakNg::set_markup).
 
 use std::collections::HashMap;
+use std::fs::File;
 use std::io::Read;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
@@ -213,26 +214,47 @@ fn resolve_path(fname: &Path, base_dir: &Path) -> PathBuf {
     }
 }
 
-/// The file type is checked before `open`, which would block on a FIFO.
 fn read_bounded(path: &Path, budget: &IconBudget) -> Result<Vec<u8>> {
-    let refuse =
-        |why: &str| Error::InvalidData(format!("soundicon file {why}: {}", path.display()));
-    let meta = std::fs::metadata(path).map_err(Error::Io)?;
-    if !meta.is_file() {
-        return Err(refuse("is not a regular file"));
-    }
-    if meta.len() > MAX_FILE_BYTES {
-        return Err(refuse("is too large"));
-    }
-    if !budget.can_read() {
-        return Err(refuse("exceeds the read limit"));
-    }
-    let file = std::fs::File::open(path).map_err(Error::Io)?;
+    check_before_open(path, budget)?;
+    let file = open_regular(path)
+        .map_err(Error::Io)?
+        .ok_or_else(|| refused(path, "is not a regular file"))?;
     let bytes = read_charged(file, budget).map_err(Error::Io)?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(refuse("is too large"));
+        return Err(refused(path, "is too large"));
     }
     Ok(bytes)
+}
+
+fn refused(path: &Path, why: &str) -> Error {
+    Error::InvalidData(format!("soundicon file {why}: {}", path.display()))
+}
+
+/// Refuses without opening: opening a device can have side effects.
+fn check_before_open(path: &Path, budget: &IconBudget) -> Result<()> {
+    let meta = std::fs::metadata(path).map_err(Error::Io)?;
+    if !meta.is_file() {
+        return Err(refused(path, "is not a regular file"));
+    }
+    if meta.len() > MAX_FILE_BYTES {
+        return Err(refused(path, "is too large"));
+    }
+    if !budget.can_read() {
+        return Err(refused(path, "exceeds the read limit"));
+    }
+    Ok(())
+}
+
+/// `None` unless the opened file is regular.  On Unix the open does not block on a
+/// FIFO that replaced `path` after [`check_before_open`].
+fn open_regular(path: &Path) -> std::io::Result<Option<File>> {
+    let mut options = File::options();
+    options.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut options, libc::O_NONBLOCK);
+    let file = options.open(path)?;
+    let regular = file.metadata()?.is_file();
+    Ok(regular.then_some(file))
 }
 
 /// Reads one byte past the file limit at most, for a file that grows or reports no
@@ -504,7 +526,11 @@ impl IconBudget {
 }
 
 fn resampled_len(frames: usize, src_rate: u32, dst_rate: u32) -> usize {
-    (frames as f64 * (dst_rate as f64 / src_rate as f64)).round() as usize
+    if src_rate == dst_rate || frames == 0 {
+        return frames;
+    }
+    let scaled = frames as f64 * (dst_rate as f64 / src_rate as f64);
+    (scaled.round() as usize).max(1)
 }
 
 /// Linear resampler from `src_rate` to `dst_rate`.
@@ -513,7 +539,7 @@ fn resample_linear(input: &[f32], src_rate: u32, dst_rate: u32) -> Vec<f32> {
         return input.to_vec();
     }
     let ratio = dst_rate as f64 / src_rate as f64;
-    let out_len = resampled_len(input.len(), src_rate, dst_rate).max(1);
+    let out_len = resampled_len(input.len(), src_rate, dst_rate);
     let mut out = Vec::with_capacity(out_len);
     for i in 0..out_len {
         let src_pos = i as f64 / ratio;
@@ -638,6 +664,22 @@ mod tests {
         assert!(error.contains("not a regular file"), "{error}");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_fifo_swapped_in_after_the_type_check_does_not_block_the_open() {
+        let dir = scratch_dir("fifo-swap");
+        let pipe = dir.join("pipe.wav");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.is_ok_and(|status| status.success()));
+
+        let (sent, opened) = std::sync::mpsc::channel();
+        std::thread::spawn(move || sent.send(open_regular(&pipe).map(|file| file.is_none())));
+        let refused = opened.recv_timeout(std::time::Duration::from_secs(10));
+
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(matches!(refused, Ok(Ok(true))), "{refused:?}");
+    }
+
     #[test]
     fn an_oversized_file_is_rejected() {
         let dir = scratch_dir("oversized");
@@ -727,6 +769,15 @@ mod tests {
         assert_eq!(loaded, 8);
         assert!(held <= 32 << 20, "{held}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_clip_that_resamples_to_one_sample_does_not_fit_a_full_table() {
+        let wav = make_wav(&[500i16], 384_000, 1);
+        let full = decode_bounded(&wav, 22_050, 0).map(|samples| samples.len());
+        let one_left = decode_bounded(&wav, 22_050, 1).map(|samples| samples.len());
+        assert!(full.is_err(), "{full:?}");
+        assert_eq!(one_left.ok(), Some(1));
     }
 
     #[test]
