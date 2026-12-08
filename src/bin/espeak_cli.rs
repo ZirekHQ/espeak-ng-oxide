@@ -52,10 +52,10 @@ struct Cli {
     compile: Option<String>,
     /// `--compile-phonemes[=<source>]`: compile a phoneme-table source file into
     /// the binary `phontab`.  `Some("")` = the data dir's `phonemes` file.
-    compile_phonemes: Option<String>,
+    compile_phonemes: Option<OsString>,
     /// `--compile-mbrola=<source>`: compile an MBROLA phoneme-translation source
     /// into `<data>/mbrola_ph/<name>_phtrans`.
-    compile_mbrola: Option<String>,
+    compile_mbrola: Option<OsString>,
     /// `--pho`: write the MBROLA `.pho` phoneme/duration/pitch script instead of
     /// speaking.
     pho: bool,
@@ -559,7 +559,7 @@ fn run_compile(lang_arg: &str, cli: &Cli) -> std::io::Result<()> {
 /// `parse_phoneme_dsl` + `compile_phontab`.  `src_arg` empty → the data dir's
 /// `phonemes` file.  Only the phoneme *table* is produced (the `phonindex` /
 /// `phondata` program+acoustic data are compiled separately and not regenerated).
-fn run_compile_phonemes(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
+fn run_compile_phonemes(src_arg: &OsStr, cli: &Cli) -> std::io::Result<()> {
     use espeak_ng::phoneme::parse_phoneme_dsl;
     use espeak_ng::phoneme::table::compile_phontab;
 
@@ -622,7 +622,7 @@ fn run_compile_phonemes(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
 /// `espeak-ng.c`'s `--compile-mbrola` via `espeak_ng_CompileMbrolaVoice`.
 ///
 /// The output file is named after the source file, as in C.
-fn run_compile_mbrola(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
+fn run_compile_mbrola(src_arg: &OsStr, cli: &Cli) -> std::io::Result<()> {
     use espeak_ng::mbrola::MbrolaTable;
 
     let src_path = PathBuf::from(src_arg);
@@ -632,10 +632,8 @@ fn run_compile_mbrola(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
             format!("mbrola source not found: {}", src_path.display()),
         ));
     }
-    let name = src_path
-        .file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+    let mut name = src_path.file_name().unwrap_or_default().to_os_string();
+    name.push("_phtrans");
 
     let source = std::fs::read_to_string(&src_path)?;
     let table = MbrolaTable::compile(&source);
@@ -643,7 +641,7 @@ fn run_compile_mbrola(src_arg: &str, cli: &Cli) -> std::io::Result<()> {
     let data_dir = resolved_data_dir(cli.path_override.as_deref());
     let out_dir = data_dir.join("mbrola_ph");
     std::fs::create_dir_all(&out_dir)?;
-    let out = out_dir.join(format!("{name}_phtrans"));
+    let out = out_dir.join(name);
     let bytes = table.to_bytes();
     std::fs::write(&out, &bytes)?;
     eprintln!(
@@ -1161,12 +1159,33 @@ fn part_is_writable(path: &Path) -> bool {
 
 /// The file of part `number`: `out.wav` → `out_01.wav`, `out` → `out_01`.
 fn split_part_path(path: &Path, number: usize) -> PathBuf {
-    let name = path.to_string_lossy().into_owned();
-    let (stem, ext) = match name.rfind('.') {
-        Some(ix) if name.len() - ix <= 4 => (&name[..ix], &name[ix..]),
-        _ => (name.as_str(), ""),
-    };
-    PathBuf::from(format!("{stem}_{number:02}{ext}"))
+    let bytes = path.as_os_str().as_encoded_bytes();
+    let dot = bytes.iter().rposition(|&b| b == b'.');
+    let at = dot
+        .filter(|ix| bytes.len() - ix <= 4)
+        .unwrap_or(bytes.len());
+    let (mut part, extension) = split_name(path.as_os_str(), at);
+    part.push(format!("_{number:02}"));
+    part.push(extension);
+    PathBuf::from(part)
+}
+
+#[cfg(unix)]
+fn split_name(name: &OsStr, at: usize) -> (OsString, OsString) {
+    use std::os::unix::ffi::OsStrExt;
+    let (stem, extension) = name.as_bytes().split_at(at);
+    (
+        OsStr::from_bytes(stem).to_os_string(),
+        OsStr::from_bytes(extension).to_os_string(),
+    )
+}
+
+#[cfg(not(unix))]
+fn split_name(name: &OsStr, at: usize) -> (OsString, OsString) {
+    let text = name.to_string_lossy();
+    let stem = text.get(..at).unwrap_or(&text);
+    let extension = text.get(at..).unwrap_or("");
+    (stem.into(), extension.into())
 }
 
 /// C's 60 ms output buffer in samples (`outbuf_size / 2` for `buflength` 0).
@@ -1360,19 +1379,32 @@ impl WavOut for LazyWavFile {
         use std::io::{Seek, SeekFrom, Write};
         let file = self.file()?;
         file.flush()?;
-        if file.seek(SeekFrom::Start(0)).is_err() {
-            return Ok(false);
-        }
+        match file.seek(SeekFrom::Start(0)) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotSeekable => return Ok(false),
+            sought => sought?,
+        };
         file.write_all(header)?;
         file.flush()?;
         Ok(true)
     }
 }
 
-/// Opening a pipe or device to probe it would end its reader's stream early.
+/// Opening a pipe to probe it would end its reader's stream early.
 fn wave_is_writable(path: &Path) -> bool {
-    let special = std::fs::metadata(path).is_ok_and(|m| !m.is_file() && !m.is_dir());
-    special || part_is_writable(path)
+    match std::fs::metadata(path) {
+        Ok(found) if is_pipe(&found) => !found.permissions().readonly(),
+        _ => part_is_writable(path),
+    }
+}
+
+#[cfg(unix)]
+fn is_pipe(found: &std::fs::Metadata) -> bool {
+    std::os::unix::fs::FileTypeExt::is_fifo(&found.file_type())
+}
+
+#[cfg(not(unix))]
+fn is_pipe(_found: &std::fs::Metadata) -> bool {
+    false
 }
 
 impl WavOut for std::io::BufWriter<std::io::Stdout> {
@@ -1527,6 +1559,8 @@ fn apply_path_option(cli: &mut Cli, opt: &getopt::Opt) -> bool {
         (Some('w'), _) => set_wave_out(cli, path.unwrap_or_default()),
         (None, "path") => cli.path_override = path,
         (None, "phonout") => cli.phonout = path,
+        (None, "compile-mbrola") => cli.compile_mbrola = Some(source_argument(opt)),
+        (None, "compile-phonemes") => cli.compile_phonemes = Some(source_argument(opt)),
         (Some('v'), _) => {
             cli.voice_file = path;
             return false;
@@ -1534,6 +1568,10 @@ fn apply_path_option(cli: &mut Cli, opt: &getopt::Opt) -> bool {
         _ => return false,
     }
     true
+}
+
+fn source_argument(opt: &getopt::Opt) -> OsString {
+    opt.arg.clone().unwrap_or_default()
 }
 
 fn apply_short(cli: &mut Cli, c: char, arg: &str) -> bool {
@@ -1588,16 +1626,8 @@ fn apply_long(cli: &mut Cli, name: &str, arg: Option<&str>) -> bool {
         }
         "compile" | "compile-debug" => return set_compile(cli, name, arg),
         // Deferred to the end of parsing so a later `--path` still applies.
-        "compile-mbrola" => {
-            cli.compile_mbrola = Some(arg.unwrap_or("").to_string());
-            return false;
-        }
         "compile-intonations" => {
             cli.compile_intonations = true;
-            return false;
-        }
-        "compile-phonemes" => {
-            cli.compile_phonemes = Some(arg.unwrap_or("").to_string());
             return false;
         }
         _ => {

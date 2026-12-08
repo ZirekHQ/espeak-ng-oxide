@@ -10,7 +10,10 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(tag: &str) -> Self {
         let dir = std::env::temp_dir().join(format!("espeak-{tag}-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).expect("scratch dir");
+        if let Err(err) = std::fs::remove_dir_all(&dir) {
+            assert_eq!(err.kind(), std::io::ErrorKind::NotFound, "{err}");
+        }
+        std::fs::create_dir(&dir).expect("scratch dir");
         Scratch(dir)
     }
 }
@@ -84,6 +87,57 @@ fn a_named_pipe_receives_the_wave_with_placeholder_sizes() {
     let streamed = run(&[OsStr::new("--stdout"), OsStr::new("hello")]);
     assert!(piped.len() > 44);
     assert_eq!(piped, streamed.stdout);
+}
+
+#[test]
+fn split_parts_keep_a_name_that_is_not_utf8() {
+    let dir = Scratch::new("non-utf8-split");
+    let wave = non_utf8(&dir.0, b"out-\xfe.wav");
+    let out = run(&[
+        OsStr::new("--split"),
+        OsStr::new("-w"),
+        wave.as_os_str(),
+        OsStr::new("hello"),
+    ]);
+    assert_ran(&out);
+    let part = non_utf8(&dir.0, b"out-\xfe_01.wav");
+    assert!(std::fs::read(part).expect("part").len() > 44);
+}
+
+#[test]
+fn an_mbrola_table_keeps_a_source_name_that_is_not_utf8() {
+    let dir = Scratch::new("non-utf8-mbrola");
+    let source = non_utf8(&dir.0, b"db-\xff");
+    std::fs::write(&source, "").expect("source");
+    let out = run(&[
+        &attached("--path=", &dir.0),
+        &attached("--compile-mbrola=", &source),
+    ]);
+    assert_ran(&out);
+    assert!(non_utf8(&dir.0, b"mbrola_ph/db-\xff_phtrans").is_file());
+}
+
+fn assert_cannot_write(target: &Path) {
+    let out = run(&[OsStr::new("-w"), target.as_os_str(), OsStr::new("hello")]);
+    assert_ran(&out);
+    let err = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert!(err.contains("Can't write to"), "{err}");
+}
+
+#[test]
+fn a_socket_or_read_only_pipe_is_reported_as_unwritable() {
+    let dir = Scratch::new("wave-unwritable");
+    let socket = dir.0.join("out.sock");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).expect("socket");
+    assert_cannot_write(&socket);
+    let pipe = dir.0.join("closed.fifo");
+    let made = Command::new("mkfifo")
+        .args(["-m", "444"])
+        .arg(&pipe)
+        .status()
+        .expect("mkfifo");
+    assert!(made.success());
+    assert_cannot_write(&pipe);
 }
 
 #[test]
