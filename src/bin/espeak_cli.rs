@@ -1074,13 +1074,13 @@ fn decode_input(cli: &Cli, bytes: &[u8]) -> String {
         .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned())
 }
 
-/// Default stdin mode: announces each `fgets(buf, 1000)` line as it arrives, as C does.
+/// Lines longer than 999 bytes split as `fgets(buf, 1000)` splits them.
 fn stream_stdin_text_outputs(cli: &Cli) -> std::io::Result<()> {
     use std::io::BufRead as _;
     let mut input = std::io::stdin().lock();
     loop {
         let mut line = Vec::new();
-        if (&mut input).take(999).read_until(b'\n', &mut line)? == 0 {
+        if input.by_ref().take(999).read_until(b'\n', &mut line)? == 0 {
             return Ok(());
         }
         text_output(cli, &decode_input(cli, &line), true)?;
