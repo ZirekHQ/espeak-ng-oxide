@@ -5,6 +5,8 @@ mod scratch;
 
 use scratch::Scratch;
 use std::ffi::{OsStr, OsString};
+// APFS rejects file names that are not UTF-8, so macOS skips the tests that make them.
+#[cfg(not(target_os = "macos"))]
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -25,16 +27,19 @@ fn assert_ran(out: &Output) {
     );
 }
 
+#[cfg(not(target_os = "macos"))]
 fn non_utf8(dir: &Path, name: &[u8]) -> PathBuf {
     dir.join(OsStr::from_bytes(name))
 }
 
+#[cfg(not(target_os = "macos"))]
 fn attached(option: &str, path: &Path) -> OsString {
     let mut word = OsString::from(option);
     word.push(path);
     word
 }
 
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn file_names_that_are_not_utf8_are_used_as_given() {
     let dir = Scratch::new();
@@ -72,6 +77,7 @@ fn a_named_pipe_receives_the_wave_with_placeholder_sizes() {
     assert_eq!(piped, streamed.stdout);
 }
 
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn split_parts_keep_a_name_that_is_not_utf8() {
     let dir = Scratch::new();
@@ -87,6 +93,7 @@ fn split_parts_keep_a_name_that_is_not_utf8() {
     assert!(std::fs::read(part).expect("part").len() > 44);
 }
 
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn an_mbrola_table_keeps_a_source_name_that_is_not_utf8() {
     let dir = Scratch::new();

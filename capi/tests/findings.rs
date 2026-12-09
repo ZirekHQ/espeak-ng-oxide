@@ -566,6 +566,8 @@ fn compiling_writes_the_dictionary_of_the_current_voice() {
     assert!(!data.join("en-us_dict").exists());
 }
 
+// APFS rejects file names that are not UTF-8.
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn data_and_source_paths_need_not_be_utf8() {
     if !have_data() {
