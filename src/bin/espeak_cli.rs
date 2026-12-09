@@ -218,11 +218,13 @@ fn run() -> std::io::Result<()> {
         }
     }
 
-    let texts = gather_texts(&cli)?;
-    let text = texts.concat();
-
     let mbrola_pho = cli.pho && espeak_ng::voices::load_mbrola_voice(&data, &cli.voice).is_some();
     let spoken = speaks_to_wav(&cli, mbrola_pho);
+    if text_outputs && !spoken && reads_stdin_lines(&cli) {
+        return stream_stdin_text_outputs(&cli);
+    }
+    let texts = gather_texts(&cli)?;
+    let text = texts.concat();
     // C splits `-w stdout` into the file `stdout_01`: only the bare name is the stream.
     let split = cli.split_minutes.filter(|&m| spoken && m > 0).map(|m| {
         (
@@ -1059,6 +1061,32 @@ fn fgets_chunks(bytes: &[u8]) -> Vec<&[u8]> {
         rest = &rest[end..];
     }
     out
+}
+
+fn reads_stdin_lines(cli: &Cli) -> bool {
+    cli.file_input.is_none() && cli.positionals.is_empty() && !cli.stdin_all
+}
+
+fn decode_input(cli: &Cli, bytes: &[u8]) -> String {
+    let (enc, mode) = input_encoding(cli.input_encoding);
+    espeak_ng::TextDecoder::terminated(bytes, enc, mode)
+        .map(|mut d| d.decode_to_string())
+        .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned())
+}
+
+/// Default stdin mode: each `fgets` line of at most 999 bytes is announced
+/// as it arrives, so output does not wait for EOF as in C.
+fn stream_stdin_text_outputs(cli: &Cli) -> std::io::Result<()> {
+    use std::io::BufRead as _;
+    let mut input = std::io::stdin().lock();
+    loop {
+        let mut line = Vec::new();
+        if (&mut input).take(999).read_until(b'\n', &mut line)? == 0 {
+            return Ok(());
+        }
+        text_output(cli, &decode_input(cli, &line), true)?;
+        std::io::stdout().flush()?;
+    }
 }
 
 fn read_stdin() -> std::io::Result<Vec<u8>> {
