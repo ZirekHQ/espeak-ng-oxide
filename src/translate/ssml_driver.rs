@@ -3,8 +3,8 @@
 //! clause that carried it.
 
 use super::readclause::ssml_tag::{
-    NameData, SsmlEnv, SsmlState, N_SPEECH_PARAM, P_CAPITALS, P_PUNCTUATION, P_RATE,
-    P_SSML_BREAK_MUL,
+    NameData, SsmlEnv, SsmlState, N_SPEECH_PARAM, P_CAPITALS, P_PITCH, P_PUNCTUATION, P_RANGE,
+    P_RATE, P_SSML_BREAK_MUL, P_VOLUME,
 };
 use super::readclause::voice_stack::{BaseVoice, EntryCatalog};
 use super::readclause::{
@@ -217,6 +217,12 @@ pub struct SsmlSettings {
     pub rate_wpm: i32,
     /// `espeakSSML_BREAK_MUL` as a percentage.
     pub break_mul: i32,
+    /// `espeakVOLUME`, the amplitude that `<prosody volume>` scales.
+    pub volume: i32,
+    /// `espeakPITCH`, the base pitch that `<prosody pitch>` scales.
+    pub pitch: i32,
+    /// `espeakRANGE`, the pitch range that `<prosody range>` scales.
+    pub range: i32,
     /// The `+variant` of the base voice as it was named (`m3`, `whisper`, `3`); empty for none.
     pub base_variant: String,
 }
@@ -226,6 +232,9 @@ impl Default for SsmlSettings {
         SsmlSettings {
             rate_wpm: 175,
             break_mul: 100,
+            volume: 100,
+            pitch: 50,
+            range: 50,
             base_variant: String::new(),
         }
     }
@@ -479,9 +488,9 @@ impl Translator {
     fn speech_defaults(&self, settings: &SsmlSettings) -> [i32; N_SPEECH_PARAM] {
         let mut d = [0; N_SPEECH_PARAM];
         d[P_RATE] = settings.rate_wpm;
-        d[2] = 100;
-        d[3] = 50;
-        d[4] = 50;
+        d[P_VOLUME] = settings.volume;
+        d[P_PITCH] = settings.pitch;
+        d[P_RANGE] = settings.range;
         d[P_PUNCTUATION] = i32::from(self.options.punct.is_some());
         d[P_CAPITALS] = i32::from(self.options.capitals);
         d[P_SSML_BREAK_MUL] = settings.break_mul;

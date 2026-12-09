@@ -996,6 +996,9 @@ fn markup_phoneme_lines(
     let settings = espeak_ng::translate::ssml_driver::SsmlSettings {
         rate_wpm: cli.rate.map_or(175, |r| r as i32),
         break_mul: cli.ssml_break.map_or(100, |b| b as i32),
+        volume: cli.amplitude.map_or(100, |v| v as i32),
+        pitch: cli.pitch.map_or(50, |p| p as i32),
+        range: cli.range.map_or(50, |r| r as i32),
         base_variant: espeak_ng::translate::split_voice_variant(&cli.voice)
             .1
             .unwrap_or_default()
