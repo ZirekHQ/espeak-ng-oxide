@@ -798,7 +798,14 @@ impl Translator {
         if own == "en" {
             return None;
         }
-        let english = Translator::new("en", Some(&self.data_dir)).ok()?;
+        let english = self
+            .english
+            .get_or_init(|| {
+                Translator::new("en", Some(&self.data_dir))
+                    .ok()
+                    .map(Box::new)
+            })
+            .as_deref()?;
         let name = english.decoded_name(&english.listed_char_name_phonemes(c)?)?;
         Some(format!(
             "[{}_^_en {name} _^_{own}]]",

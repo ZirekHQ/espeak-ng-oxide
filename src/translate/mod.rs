@@ -13888,6 +13888,8 @@ pub struct Translator {
     phoneme_input: bool,
     /// For a switched translator: C's `FLAG_EMPHASIZED` on the word it re-reads.
     switched_emphasized: bool,
+    /// The English translator that names characters this language leaves unnamed.
+    english: std::sync::OnceLock<Option<Box<Translator>>>,
 }
 
 /// The dictionary and selected phoneme table for one language, loaded once per
@@ -13933,6 +13935,7 @@ impl Translator {
             loaded: std::sync::Mutex::new(None),
             phoneme_input: false,
             switched_emphasized: false,
+            english: std::sync::OnceLock::new(),
         })
     }
 
