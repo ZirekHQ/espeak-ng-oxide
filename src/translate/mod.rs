@@ -9850,9 +9850,6 @@ fn unpronounceable_remainder<'a>(
         rest = &rest[c.len_utf8()..];
         posn += 1;
         length = rest.chars().count();
-        if posn > 16 {
-            break;
-        }
     }
     (posn > 0).then_some(rest)
 }
@@ -9874,6 +9871,7 @@ fn spell_unpronounceable<'a>(
     let mut out: Vec<u8> = Vec::new();
     let mut rest = word;
     let mut posn = 0usize;
+    let mut kept = 0usize;
     let mut encoded = false;
     let mut length = 999usize;
     while (length < 3 && length > 0)
@@ -9909,13 +9907,14 @@ fn spell_unpronounceable<'a>(
         } else {
             without_leading_break(&wr.phonemes, stress_opts)
         };
-        out.extend(name.iter().copied().filter(|&b| b != 0));
+        let name: Vec<u8> = name.iter().copied().filter(|&b| b != 0).collect();
+        if fits_word_buffer(out.len() + kept, 1 + name.len()) {
+            out.extend(name);
+            kept += 1;
+        }
         rest = &rest[c.len_utf8()..];
         posn += 1;
         length = rest.chars().count();
-        if posn > 16 {
-            break;
-        }
     }
     if posn == 0 {
         return None;
