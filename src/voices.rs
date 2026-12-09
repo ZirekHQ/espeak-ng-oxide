@@ -235,9 +235,7 @@ pub fn resolve_voice(value: &str, data_dir: &Path) -> Option<String> {
         return Some(with_variant(&tag));
     }
     let v = find_catalog_voice(base, data_dir)?;
-    let stem = crate::translate::resolve_dict_stem(data_dir, &v.language)
-        .unwrap_or_else(|| v.language.clone());
-    Some(with_variant(&stem))
+    Some(with_variant(&v.language))
 }
 
 /// C's `ScoreVoice` for a language-only request (`spec` is lower-cased).

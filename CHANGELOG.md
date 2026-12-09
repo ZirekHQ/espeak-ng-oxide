@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `-v "English (America)"` and the other catalogue voice names keep the voice's own language instead of falling back to the plain dictionary voice (#21). `-P` and `EngineBuilder::range` reach the renderer as C's `EMBED_R` (#19).
 - **Breaking:** `Encoding::from_name` accepts only the names in C's table, compared exactly: `utf-8`, `UTF8`, `ASCII`, `LATIN1` and `UCS-2` are now `Encoding::Unknown` (#147).
 - **Breaking:** UTF-8 decodes as C decodes it, including the number of bytes consumed. `TextDecoder::new` and `TextDecoder::utf8` read their buffer as C reads an explicit length, so a multibyte character that ends it decodes to U+FFFD. The new `TextDecoder::terminated` reads a whole string; the C ABI and `espeak-ng-rs` use it (#147).
 - Data paths, dictionary source paths and the file given to `espeak_SetVoiceByFile` need not be UTF-8 on Unix, and `espeak_Info` returns the data path's own bytes (#147).
