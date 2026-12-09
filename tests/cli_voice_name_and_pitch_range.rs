@@ -49,6 +49,22 @@ fn a_catalogue_name_keeps_the_american_voice() {
 }
 
 #[test]
+fn catalogue_names_that_share_a_language_keep_their_own_dictrules() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("yue_dict"))).is_none() {
+        return;
+    }
+    let text = "hello 你好";
+    assert_eq!(
+        ipa("Chinese (Cantonese)", text),
+        "(en)hə1lˈəʊəʊ(yue) nˈei5 hˈou2"
+    );
+    assert_eq!(
+        ipa("Chinese (Cantonese, latin as Jyutping)", text),
+        "he1llˈo1 nˈei5 hˈou2"
+    );
+}
+
+#[test]
 fn the_pitch_range_option_changes_the_audio_as_in_c() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
