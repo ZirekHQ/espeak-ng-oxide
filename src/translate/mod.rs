@@ -11907,6 +11907,119 @@ fn lookup_symbol_name(
     (Vec::new(), false)
 }
 
+/// C's `langopts.param[LOPT_COMBINE_WORDS]` from `tr_languages.c`: the low five
+/// bits cap the syllables of a joined word, `0x100` requires the next word to
+/// carry `$alt`, and `0x200` refuses the last word of the clause.
+fn combine_words_param(lang: &str) -> u32 {
+    match primary_bcp47_subtag(lang) {
+        "en" => 2,
+        "pl" => 4 + 0x100,
+        "cs" | "sk" => 4,
+        _ => 0,
+    }
+}
+
+/// The next word a `$combine` word may join: the word after a single space or
+/// hyphen, when it starts with a letter.
+fn combine_partner(tokens: &[Token], token_ix: usize) -> Option<(usize, &str)> {
+    let next_ix = token_ix + 2;
+    match (tokens.get(token_ix + 1), tokens.get(next_ix)) {
+        (Some(Token::Space | Token::WordJoin), Some(Token::Word(w)))
+            if w.chars().next().is_some_and(char::is_alphabetic) =>
+        {
+            Some((next_ix, w.as_str()))
+        }
+        _ => None,
+    }
+}
+
+fn count_syllables(phonemes: &[u8], phdata: &PhonemeData) -> usize {
+    phonemes
+        .iter()
+        .take_while(|&&c| c != 0)
+        .filter(|&&c| {
+            phdata
+                .get(c)
+                .is_some_and(|p| p.typ == crate::phoneme::PH_VOWEL)
+        })
+        .count()
+}
+
+/// C's `CombineFlag`: a word flagged `$combine` is joined to the next word with a
+/// hyphen and translated as one word, which then covers the next word.  `None`
+/// keeps the words apart.
+fn combine_flag(
+    voice: letters::Ctx,
+    tokens: &[Token],
+    token_ix: usize,
+    word: &str,
+    expect: PosExpect,
+    at_end: &[bool],
+) -> Option<WordResult> {
+    let sylimit = combine_words_param(&voice.options.lang);
+    let (next_ix, next) = combine_partner(tokens, token_ix)?;
+    // `-k2` puts the spoken "capital" before the next word as phoneme input.
+    if voice.options.capitals == 2 && next.chars().next().is_some_and(char::is_uppercase) {
+        return None;
+    }
+    let next = lowercase_for_lang(next, &voice.options.lang);
+    let lang = voice.options.lang.as_str();
+    let last_word = at_end.get(next_ix).copied().unwrap_or(false);
+    let after = PosExpect {
+        next_word: next_word_opening(tokens, next_ix + 1, lang),
+        follow: follow_text(tokens, next_ix + 1, lang),
+        ..PosExpect::default()
+    };
+    let second = word_to_phonemes_pos(
+        &next,
+        voice.dict,
+        voice.phdata,
+        voice.stress,
+        voice.options,
+        PosExpect {
+            at_clause_end: last_word,
+            ..after
+        },
+    );
+    let unpronounceable = !second.found_in_list
+        && unpronounceable_remainder(&next, &after.next_word, voice.dict, voice.options).is_some();
+    let refused = unpronounceable
+        || second.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH)
+        || (sylimit & 0x100 != 0 && second.dict_flags & crate::dictionary::FLAG_ALT_TRANS == 0)
+        || (sylimit & 0x200 != 0 && last_word);
+    if refused {
+        return None;
+    }
+    let joined = PosExpect {
+        all_upper: false,
+        next_word: after.next_word,
+        follow: after.follow,
+        ..expect
+    };
+    let mut combined = word_to_phonemes_pos(
+        &format!("{word}-{next}"),
+        voice.dict,
+        voice.phdata,
+        voice.stress,
+        voice.options,
+        joined,
+    );
+    if sylimit > 0 && count_syllables(&combined.phonemes, voice.phdata) > (sylimit & 0x1f) as usize
+    {
+        return None;
+    }
+    // `TranslateWord3` has already placed the end-of-clause stress from the joined
+    // word's own flags.
+    if combined.dict_flags == 0 {
+        combined.dict_flags = second.dict_flags
+            & !(crate::dictionary::FLAG_STRESS_END
+                | crate::dictionary::FLAG_STRESS_END2
+                | FLAG_UNSTRESS_END);
+    }
+    combined.skip_words = 1;
+    Some(combined)
+}
+
 /// Lower-case a word the way the language does — C's `towlower2`.
 ///
 /// Two differences from Rust's `char::to_lowercase`, which applies the *full*
@@ -12631,6 +12744,19 @@ pub(crate) fn build_translate_entries(
                     key_digit_run(&lower).filter(|_| wr.phonemes.iter().all(|&b| b == 0))
                 {
                     wr.phonemes = spelled_group_word(run, &[], dict, phdata, stress_opts);
+                }
+                if wr.dict_flags & crate::dictionary::FLAG_COMBINE != 0 {
+                    let voice = letters::Ctx {
+                        dict,
+                        phdata,
+                        stress: stress_opts,
+                        options,
+                    };
+                    if let Some(combined) =
+                        combine_flag(voice, tokens, token_ix, &lower, expect, &at_end)
+                    {
+                        wr = combined;
+                    }
                 }
                 let mut spelled_with_switch = false;
                 let mut spelled_by_letters = false;
@@ -15607,7 +15733,16 @@ impl<'a> CodeBuilder<'a> {
             self.emit_punctuation(token_ix, *c);
         }
         self.separate_word(token_ix);
-        let capital_pitch = self.announce_capital(token);
+        let swallowed = self
+            .clause
+            .entries
+            .get(token_ix)
+            .is_some_and(TranslateEntry::is_swallowed);
+        let capital_pitch = if swallowed {
+            0
+        } else {
+            self.announce_capital(token)
+        };
         let pause_opens_clause = if silent {
             silent_opens_clause
         } else {
