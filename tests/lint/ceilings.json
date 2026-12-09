@@ -1,4 +1,4 @@
 {
-  "clippy::indexing_slicing": 1648,
+  "clippy::indexing_slicing": 1646,
   "clippy::unwrap_used": 33
 }

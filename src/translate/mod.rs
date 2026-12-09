@@ -2147,6 +2147,8 @@ fn is_punctuation_command(cmd: EmbeddedCmd) -> bool {
 
 /// Blanks C's `ReadClause` leaves for `\x01B`, before one per listed punctuation character.
 pub(crate) const PUNCTUATION_COMMAND_BLANKS: usize = 3;
+/// The fewest bytes of an embedded command: `\x01` and its letter.
+const EMBEDDED_COMMAND_MIN_BLANKS: usize = 2;
 
 /// C's `N_PUNCTLIST`: a punctuation list holds at most one character fewer.
 const PUNCTUATION_LIST_MAX: usize = 59;
@@ -2479,6 +2481,7 @@ impl Tokenizer<'_, '_> {
                     end_clause_at_voice_change(&mut self.chars, &mut self.tokens);
                     self.before = None;
                 } else {
+                    self.add_blanks(EMBEDDED_COMMAND_MIN_BLANKS);
                     self.tokens.push(Token::Embedded(with_default_value(cmd)));
                 }
                 None
@@ -2497,13 +2500,19 @@ impl Tokenizer<'_, '_> {
             self.before = self.before.and_then(|last| char_before_next(last, next));
             blanks += 1;
         }
-        let joins = matches!(self.tokens.last(), Some(Token::Space));
+        self.add_blanks(blanks);
+        self.tokens.push(Token::Space);
+    }
+
+    /// C `TranslateClause` overwrites an embedded command with spaces, so the blanks
+    /// around it and the command make one run.
+    fn add_blanks(&mut self, blanks: usize) {
+        let joins = matches!(self.tokens.last(), Some(Token::Space | Token::Embedded(_)));
         self.blank_run = if joins {
             self.blank_run + blanks
         } else {
             blanks
         };
-        self.tokens.push(Token::Space);
     }
 
     /// C `TranslateClause`: whether the next character completes a phoneme input opener. The
@@ -2716,7 +2725,7 @@ impl Tokenizer<'_, '_> {
         }
         // After a word and two or more blanks C does not read `-5` as a sign: the
         // rules see one word break (`_) - (_D`), not two (`__) - (_D`).
-        // `hyphen_after_blanks` finds this token again.
+        // `hyphen_after_word` finds this token again.
         if self.blank_run >= 2 && word_before_blanks(&self.tokens) {
             return Some(Token::Punctuation('-'));
         }
@@ -8527,6 +8536,7 @@ fn closes_dash_pair(tokens: &[Token], ix: usize) -> bool {
 fn stays_a_word(tokens: &[Token], ix: usize) -> bool {
     match tokens.get(ix) {
         Some(Token::Word(_) | Token::Operator(_)) => true,
+        Some(Token::Punctuation('-')) if hyphen_after_word(tokens, ix) => true,
         Some(Token::Punctuation('-')) => {
             let follower = tokens.get(ix + 1);
             !closes_dash_pair(tokens, ix)
@@ -9001,12 +9011,13 @@ pub(crate) fn closes_after_mark(text: &str) -> bool {
         && before.chars().rev().skip(1).any(char::is_alphanumeric)
 }
 
-/// Whether a digit directly follows a leading `-`, so the hyphen is a unary
-/// minus (`-5`).  A currency symbol in between (`-$5`) is not: C drops the sign.
-/// Takes a clone of the tokenizer iterator positioned just past the `-`.
-/// The last token that is no blank, when it is a word.
+/// The last token that is no blank and no embedded command, when it is a word.
 fn last_word(tokens: &[Token]) -> Option<&str> {
-    match tokens.iter().rev().find(|t| !matches!(t, Token::Space)) {
+    match tokens
+        .iter()
+        .rev()
+        .find(|t| !matches!(t, Token::Space | Token::Embedded(_)))
+    {
         Some(Token::Word(w)) => Some(w),
         _ => None,
     }
@@ -9020,16 +9031,22 @@ fn word_before(tokens: &[Token], ix: usize) -> Option<&str> {
     last_word(&tokens[..ix])
 }
 
-/// The hyphen token the tokenizer leaves between a word's blanks and a number
-/// (see `word_before_blanks`): C reads it with the word's own end as rule context.
-fn hyphen_after_blanks(tokens: &[Token], ix: usize) -> bool {
+/// The hyphen token the tokenizer leaves after a word and before a number, which C's
+/// `TranslateClause` makes a word of its own: `cat-1`, `cat- 1`, or after the word's blanks
+/// (see `word_before_blanks`). C reads it with the word's own end as rule context.
+fn hyphen_after_word(tokens: &[Token], ix: usize) -> bool {
+    let after = match tokens.get(ix + 1) {
+        Some(Token::Space) => tokens.get(ix + 2),
+        next => next,
+    };
     matches!(tokens.get(ix), Some(Token::Punctuation('-')))
-        && matches!(tokens.get(ix + 1), Some(Token::Number(_)))
-        && ix > 0
-        && matches!(tokens[ix - 1], Token::Space)
-        && word_before_blanks(&tokens[..ix])
+        && matches!(after, Some(Token::Number(_)))
+        && word_before(tokens, ix).is_some()
 }
 
+/// Whether a digit directly follows a leading `-`, so the hyphen is a unary
+/// minus (`-5`).  A currency symbol in between (`-$5`) is not: C drops the sign.
+/// Takes a clone of the tokenizer iterator positioned just past the `-`.
 fn minus_precedes_number<I>(chars: &I) -> bool
 where
     I: Iterator<Item = char> + Clone,
@@ -13385,13 +13402,13 @@ pub(crate) fn build_translate_entries(
             }
             Token::Operator(c) | Token::Punctuation(c)
                 if matches!(token, Token::Operator(_))
-                    || hyphen_after_blanks(tokens, token_ix)
+                    || hyphen_after_word(tokens, token_ix)
                     || is_spoken_symbol(*c)
                     || punct_covers(options, *c)
                     || (*c != '\'' && dict_names_symbol(dict, *c, options.dict_condition))
                     || (!is_clause_punctuation(*c) && english_word(*c, false).is_some()) =>
             {
-                let blank_hyphen = hyphen_after_blanks(tokens, token_ix);
+                let blank_hyphen = hyphen_after_word(tokens, token_ix);
                 // Technical symbols read as their name by default (# $ % & * + / = @ ~),
                 // as does any character the dictionary names (see `dict_names_symbol`).
                 let mode = if matches!(token, Token::Operator(_)) || blank_hyphen {

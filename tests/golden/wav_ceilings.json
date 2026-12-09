@@ -36,8 +36,8 @@
     "wav": 0
   },
   "bg": {
-    "events": 5,
-    "wav": 3
+    "events": 2,
+    "wav": 0
   },
   "bn": {
     "events": 3,
@@ -164,8 +164,8 @@
     "wav": 0
   },
   "eu": {
-    "events": 2,
-    "wav": 3
+    "events": 0,
+    "wav": 0
   },
   "fa": {
     "events": 3,
@@ -508,8 +508,8 @@
     "wav": 0
   },
   "sl": {
-    "events": 3,
-    "wav": 3
+    "events": 1,
+    "wav": 1
   },
   "smj": {
     "events": 0,
