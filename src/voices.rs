@@ -575,7 +575,9 @@ fn parse_voice_file(root: &Path, path: &Path) -> Option<VoiceEntry> {
             }
             "phonemes" => phonemes = it.next().map(str::to_string),
             // Condition numbers selecting variant dict/rule groups (`dictrules 2`).
-            "dictrules" => dict_rules.extend(it.filter_map(|n| n.parse::<u8>().ok())),
+            "dictrules" => {
+                dict_rules.extend(it.filter_map(|n| n.parse::<u8>().ok()).filter(|&n| n < 32))
+            }
             "brackets" => brackets = it.next().and_then(|n| n.parse().ok()),
             "bracketsannounced" | "bracketsAnnounced" => {
                 brackets_announced = it.next().and_then(|n| n.parse().ok())
