@@ -13669,6 +13669,7 @@ pub(crate) fn promote_translate_entries(
                         TranslateEntryKind::Word
                             | TranslateEntryKind::LangSwitch
                             | TranslateEntryKind::Silent
+                            | TranslateEntryKind::Stream
                     ) || e.is_swallowed()
                         || (own_group.is_some() && e.word_group == own_group)
                 });
