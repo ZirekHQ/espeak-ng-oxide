@@ -1169,6 +1169,7 @@ impl EspeakNg {
             chunks: parts.chunks,
             events,
             phoneme_lines: parts.lines,
+            replace_lines: parts.replaced,
             uri_clauses: parts.uri_clauses,
             skipped_clauses: parts.skipped,
         })
@@ -1290,7 +1291,11 @@ impl EspeakNg {
         let base = self.soundicon_base_dir();
         let load = soundicon_loader(&table, &base);
         let uri_hook = self.uri_hook();
-        let doc = translator.translate_message(text, settings, reading, &load, uri_hook)?;
+        let translate = || translator.translate_message(text, settings, reading, &load, uri_hook);
+        let doc = match trace {
+            Some(_) => crate::translate::replace_trace::tracing(translate)?,
+            None => translate()?,
+        };
         let icons: Vec<Vec<i16>> = (0..table.borrow().len())
             .map(|ix| table.borrow().samples(ix).to_vec())
             .collect();
@@ -1328,6 +1333,7 @@ impl EspeakNg {
             chunks: Vec::new(),
             named: named.collect(),
             lines,
+            replaced: doc.replace_lines(),
             uri_clauses: doc.uri_clauses.clone(),
             skipped,
         })
@@ -2123,6 +2129,9 @@ pub struct MarkupSynthesis {
     pub events: Vec<SynthEvent>,
     /// One phoneme line per clause; empty without a [`PhonemeTrace`].
     pub phoneme_lines: Vec<String>,
+    /// The `Replace:` lines C prints before each clause's phoneme line; empty without a
+    /// [`PhonemeTrace`].
+    pub replace_lines: Vec<Vec<String>>,
     /// The clause the reader was in at each URI callback, in call order.
     pub uri_clauses: Vec<usize>,
     /// How many leading clauses come before the start position; their chunks are empty.
@@ -2133,6 +2142,7 @@ struct MarkupParts {
     chunks: Vec<PcmBuffer>,
     named: Vec<NamedEvent>,
     lines: Vec<String>,
+    replaced: Vec<Vec<String>>,
     uri_clauses: Vec<usize>,
     skipped: usize,
 }

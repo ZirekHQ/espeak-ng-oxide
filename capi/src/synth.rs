@@ -101,10 +101,12 @@ impl Session {
         })
     }
 
-    fn replaced_lines(&self) -> Vec<Vec<String>> {
-        match self.plain_text() && self.prints_trace() {
-            true => ops::replace_lines(&self.job.settings, &self.job.text, self.trace_mode),
-            false => Vec::new(),
+    fn replaced_lines(&self, rendered: &Rendered) -> Vec<Vec<String>> {
+        let traced = self.trace_mode & crate::phonemes::PHONEMES_TRACE != 0;
+        match (&rendered.markup, self.prints_trace()) {
+            (Some(markup), true) if traced => markup.replaced.clone(),
+            (None, true) => ops::replace_lines(&self.job.settings, &self.job.text, self.trace_mode),
+            _ => Vec::new(),
         }
     }
 
@@ -117,7 +119,7 @@ impl Session {
         };
         Trace {
             lines,
-            replaced: self.replaced_lines(),
+            replaced: self.replaced_lines(rendered),
             print: self.prints_trace(),
             stream: self.trace_stream,
             callback: self.callbacks.phoneme,

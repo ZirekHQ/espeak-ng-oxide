@@ -280,6 +280,20 @@ impl SsmlDocument<'_> {
         voice.checked_sub(1).map(|ix| self.others[ix].0.as_str())
     }
 
+    /// The `Replace:` lines of each clause; empty unless the translation ran traced.
+    pub fn replace_lines(&self) -> Vec<Vec<String>> {
+        let lines = |c: &TranslatedClause| {
+            c.codes
+                .iter()
+                .filter_map(|code| match &code.marker {
+                    Some(CodeMarker::Replaced(line)) => Some(line.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        self.clauses.iter().map(lines).collect()
+    }
+
     /// One `--ipa` line per clause, empty clauses included (C prints `"%s\n"` per clause).
     pub fn ipa_lines(&self, preserve_punctuation: bool) -> Result<Vec<String>> {
         let line = |c: &TranslatedClause| {

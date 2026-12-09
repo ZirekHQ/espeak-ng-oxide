@@ -12,7 +12,7 @@ thread_local! {
 }
 
 /// Runs `f` with the lines recorded, so the clause codes it makes carry them.
-fn tracing<T>(f: impl FnOnce() -> T) -> T {
+pub(crate) fn tracing<T>(f: impl FnOnce() -> T) -> T {
     let was = ACTIVE.replace(true);
     let out = f();
     ACTIVE.set(was);
