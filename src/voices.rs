@@ -213,7 +213,8 @@ pub fn find_catalog_voice(value: &str, data_dir: &Path) -> Option<VoiceEntry> {
 
 /// Resolve a `-v` value (a `+variant` suffix passes through) to something the
 /// engine loads: a language with data is kept as given, an MBROLA voice keeps
-/// its name, any other voice becomes the language that has data for it.
+/// its name, a catalogue voice resolves to its own language, and any other
+/// value becomes the language that has data for it.
 /// `None` is C's "voice does not exist".
 pub fn resolve_voice(value: &str, data_dir: &Path) -> Option<String> {
     let (base, variant) = crate::translate::split_voice_variant(value);
@@ -575,9 +576,10 @@ fn parse_voice_file(root: &Path, path: &Path) -> Option<VoiceEntry> {
             }
             "phonemes" => phonemes = it.next().map(str::to_string),
             // Condition numbers selecting variant dict/rule groups (`dictrules 2`).
-            "dictrules" => {
-                dict_rules.extend(it.filter_map(|n| n.parse::<u8>().ok()).filter(|&n| n < 32))
-            }
+            "dictrules" => dict_rules.extend(
+                it.filter_map(|n| n.parse::<u8>().ok())
+                    .filter(|n| (1..32).contains(n)),
+            ),
             "brackets" => brackets = it.next().and_then(|n| n.parse().ok()),
             "bracketsannounced" | "bracketsAnnounced" => {
                 brackets_announced = it.next().and_then(|n| n.parse().ok())

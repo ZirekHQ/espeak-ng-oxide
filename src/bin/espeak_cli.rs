@@ -1074,8 +1074,7 @@ fn decode_input(cli: &Cli, bytes: &[u8]) -> String {
         .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned())
 }
 
-/// Default stdin mode: each `fgets` line of at most 999 bytes is announced
-/// as it arrives, so output does not wait for EOF as in C.
+/// Default stdin mode: announces each `fgets(buf, 1000)` line as it arrives, as C does.
 fn stream_stdin_text_outputs(cli: &Cli) -> std::io::Result<()> {
     use std::io::BufRead as _;
     let mut input = std::io::stdin().lock();
@@ -1110,12 +1109,7 @@ fn read_input_file(path: &Path) -> Vec<u8> {
 /// `--stdin` as one, the first word of the command line as one, otherwise one
 /// per line of stdin.
 fn gather_texts(cli: &Cli) -> std::io::Result<Vec<String>> {
-    let (enc, mode) = input_encoding(cli.input_encoding);
-    let decode = |bytes: &[u8]| -> String {
-        espeak_ng::TextDecoder::terminated(bytes, enc, mode)
-            .map(|mut d| d.decode_to_string())
-            .unwrap_or_else(|_| String::from_utf8_lossy(bytes).into_owned())
-    };
+    let decode = |bytes: &[u8]| decode_input(cli, bytes);
 
     if let Some(ref path) = cli.file_input {
         return Ok(vec![decode(&read_input_file(path))]);
