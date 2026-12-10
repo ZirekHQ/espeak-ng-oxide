@@ -166,17 +166,25 @@ fn word_group_starts(codes: &[PhonemeCode]) -> Vec<usize> {
 }
 
 /// C gives a word whose `CalcWordLength` read no `charix` (the alias text of `<sub>` past the
-/// reader's `charix_top`) a `sourceix` of 0: it starts no word in the phoneme list.
+/// reader's `charix_top`) a `sourceix` of 0: it starts no word in the phoneme list. A group
+/// with a source on any code was read from the clause, so it is never sourceless.
 fn mark_sourceless_words(codes: &mut [PhonemeCode], cut: &[super::c_words::CutWord]) {
     let starts = word_group_starts(codes);
     if starts.len() != cut.len() {
         return;
     }
     for (&at, word) in starts.iter().zip(cut) {
-        if word.sourceix == 0 && word.length == 0 && codes[at].source.is_none() {
+        if word.sourceix == 0 && word.length == 0 && !group_has_source(&codes[at..]) {
             codes[at].source = Some(super::SourceIx::default());
         }
     }
+}
+
+fn group_has_source(group: &[PhonemeCode]) -> bool {
+    group
+        .iter()
+        .take_while(|c| !c.is_boundary)
+        .any(|c| c.source.is_some())
 }
 
 fn variant_gender(gender: char) -> i32 {
