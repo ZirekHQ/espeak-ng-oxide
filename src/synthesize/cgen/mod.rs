@@ -76,7 +76,7 @@ impl Marker {
             .iter()
             .position(|&b| b == 0)
             .unwrap_or(self.name.len());
-        String::from_utf8_lossy(&self.name[..end]).into_owned()
+        String::from_utf8_lossy(self.name.get(..end).unwrap_or_default()).into_owned()
     }
 }
 
@@ -191,9 +191,9 @@ pub fn lang_synth(data_dir: &Path, voice: &VoiceParams, tunes: &[Tune]) -> LangS
     if let Some(l) = voice.stress_lengths {
         t.stress_lengths = l.map(|v| v as i32);
     }
-    for (i, &a) in voice.stress_amps.iter().enumerate() {
+    for (slot, &a) in t.stress_amps.iter_mut().zip(&voice.stress_amps) {
         if a > 0 {
-            t.stress_amps[i] = a;
+            *slot = a;
         }
     }
     if let Some(g) = crate::voices::voice_intonation(data_dir, lang) {
@@ -201,9 +201,9 @@ pub fn lang_synth(data_dir: &Path, voice: &VoiceParams, tunes: &[Tune]) -> LangS
     }
     if let Some(names) = read_tunes_line(data_dir, lang) {
         t.intonation_group = 0;
-        for (ix, n) in names.iter().take(6).enumerate() {
+        for (slot, n) in t.tunes.iter_mut().zip(&names) {
             if let Some(k) = tunes.iter().position(|tu| &tu.name == n) {
-                t.tunes[ix] = k;
+                *slot = k;
             }
         }
     }
@@ -222,12 +222,12 @@ pub fn wvoice(voice: &VoiceParams) -> WVoice {
     if let Some((p1, p2)) = voice.voice_pitch {
         v.set_pitch(p1, p2);
     }
-    for i in 0..7 {
-        let (f, h, w) = (
-            voice.formant_freq_pct[i],
-            voice.formant_height_pct[i],
-            voice.formant_width_pct[i],
-        );
+    let pcts = voice
+        .formant_freq_pct
+        .iter()
+        .zip(&voice.formant_height_pct)
+        .zip(&voice.formant_width_pct);
+    for (i, ((&f, &h), &w)) in pcts.enumerate() {
         if (f, h, w) != (100, 100, 100) {
             v.set_formant(i, f, h, w, 0);
         }
@@ -619,15 +619,19 @@ impl<'a> Renderer<'a> {
         );
         if let Some(k) = clause.counters {
             let end = c.list.len().saturating_sub(2);
-            c.list[end].source = Some(crate::translate::SourceIx {
-                ix: u32::from(k.end_ix),
-                len: 0,
-            });
+            if let Some(ph) = c.list.get_mut(end) {
+                ph.source = Some(crate::translate::SourceIx {
+                    ix: u32::from(k.end_ix),
+                    len: 0,
+                });
+            }
         }
         Self::inherit_closing_pauses(&self.globals.lock().slots, &mut c.list);
         pitches::calc_pitches(&mut c.list, &self.tr, &self.tunes, clause_type, phdata);
         let speeds = speeds_along(&c.list, &mut self.wpm_s, &self.voice);
-        lengths::calc_lengths(&mut c.list, &self.tr, &|i| speeds[i.min(speeds.len() - 1)]);
+        lengths::calc_lengths(&mut c.list, &self.tr, &|i| {
+            speeds.get(i).or(speeds.last()).copied().unwrap_or_default()
+        });
         c
     }
 

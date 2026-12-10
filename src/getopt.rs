@@ -1,6 +1,7 @@
 //! A GNU `getopt_long` emulation for the command-line front end: option
 //! permutation, `--` termination, unique-prefix abbreviations of long options,
 //! clustered short options, and glibc's diagnostics.
+#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::ffi::{OsStr, OsString};
 
@@ -57,12 +58,11 @@ pub struct Parsed {
 pub fn parse(args: &[OsString], shorts: &str, longs: &[LongOpt]) -> Parsed {
     let mut out = Parsed::default();
     let mut i = 0;
-    while i < args.len() && out.error.is_none() {
-        let word = &args[i];
+    while let (Some(word), None) = (args.get(i), &out.error) {
         i += 1;
         let bytes = word.as_encoded_bytes();
         if bytes == b"--" {
-            out.positionals.extend(args[i..].iter().cloned());
+            out.positionals.extend(args.iter().skip(i).cloned());
             break;
         }
         if bytes.starts_with(b"--") {
@@ -80,12 +80,12 @@ pub fn parse(args: &[OsString], shorts: &str, longs: &[LongOpt]) -> Parsed {
 #[cfg(unix)]
 fn tail(word: &OsStr, at: usize) -> OsString {
     use std::os::unix::ffi::OsStrExt;
-    OsStr::from_bytes(&word.as_bytes()[at..]).to_os_string()
+    OsStr::from_bytes(word.as_bytes().get(at..).unwrap_or_default()).to_os_string()
 }
 
 #[cfg(not(unix))]
 fn tail(word: &OsStr, at: usize) -> OsString {
-    String::from_utf8_lossy(&word.as_encoded_bytes()[at..])
+    String::from_utf8_lossy(word.as_encoded_bytes().get(at..).unwrap_or_default())
         .into_owned()
         .into()
 }
@@ -166,7 +166,11 @@ fn lookup<'a>(name: &str, longs: &'a [LongOpt]) -> Lookup<'a> {
 fn take_long(word: &OsStr, next: Option<&OsString>, longs: &[LongOpt], out: &mut Parsed) -> usize {
     let bytes = word.as_encoded_bytes();
     let equals = bytes.iter().position(|&b| b == b'=');
-    let name = String::from_utf8_lossy(&bytes[2..equals.unwrap_or(bytes.len())]);
+    let name = String::from_utf8_lossy(
+        bytes
+            .get(2..equals.unwrap_or(bytes.len()))
+            .unwrap_or_default(),
+    );
     let value = equals.map(|at| tail(word, at + 1));
     match lookup(&name, longs) {
         Lookup::Unknown => {

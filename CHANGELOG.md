@@ -33,6 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `async_synth`, `dictionary::transpose`, `engine`, `phoneme::{feature,table}`, `synthesize::setlengths` and `translate::{compat,ipa_table}` deny `clippy::indexing_slicing` and `clippy::unwrap_used` again, and `dictionary::transpose` and `phoneme::table` deny `clippy::cast_possible_truncation`. A new `clippy.toml` allows both lints in tests. Output does not change (#37).
 - `dictionary::{lookup,phonemes}`, `encoding`, `phoneme::load`, `synthesize::phondata` and `voices` deny `clippy::indexing_slicing` and `clippy::unwrap_used` too, and `dictionary::file`, `phoneme::source` and `voices` deny `clippy::cast_possible_truncation`. A variant `formant` line whose index does not fit a byte is ignored, as C ignores it, instead of setting formant `index % 256` (#37).
 - `dictionary::file` denies `clippy::indexing_slicing` and `clippy::unwrap_used`, and `phoneme::load` denies `clippy::cast_possible_truncation`. Output does not change (#37).
+- `getopt`, `synthesize::cgen::{breath,speed,voicefile}` and `translate::{accent,dotted_abbrev,mandarin_sandhi,ordinal,readclause::reader,say_as}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`, and `synthesize::cgen` reads its own tables with checked access. Output does not change (#37).
 
 ### Security
 
