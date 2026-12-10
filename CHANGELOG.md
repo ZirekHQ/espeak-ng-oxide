@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - With `espeak_SetPhonemeTrace` bit 3 set, SSML requests print the same `Replace:` lines as C (#82). `MarkupSynthesis` carries them in `replace_lines`.
+- A run of symbols is one word read by the language's rules across the whole run, as in C: `a != b` says "not equals", and `/:/` stays one word. `!`, `,`, `;` and `?` inside a run no longer split it, unless `--punct` announces them. An announced mark that neither the language nor English names, such as `【`, is silent, as in C (#6).
 - Markup reads the English dictionary once per translator for characters the language leaves unnamed, not once per character (#176).
 - SSML `<prosody volume>`, `<prosody pitch>` and `<prosody range>` scale the engine's volume, pitch and range (`-a`, `-p`, `-P`), as in C, not the defaults (#199). `SsmlSettings` gains `volume`, `pitch` and `range`.
 - An unpronounceable word of more than 17 letters is spelled to its end, as in C, instead of switching to the spelling rules after 17 letters. Once the letter names fill the 200-byte word buffer, C drops the letters that no longer fit (#181).

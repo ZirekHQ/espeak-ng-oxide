@@ -1222,7 +1222,8 @@ pub struct RulesResult {
 }
 
 thread_local! {
-    static SYMBOL_UNMATCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static SYMBOL_SCAN: std::cell::RefCell<SymbolScan> =
+        std::cell::RefCell::new(SymbolScan::default());
     static UNCOVERED_BRACKET_WORDS: std::cell::RefCell<std::collections::HashSet<String>> =
         std::cell::RefCell::new(std::collections::HashSet::new());
     static RECORDING: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
@@ -1387,7 +1388,7 @@ pub fn translate_rules_ext(
     want_ending: bool,
     expect_verb: bool,
 ) -> RulesResult {
-    SYMBOL_UNMATCHED.with(|u| u.set(false));
+    SYMBOL_SCAN.with(|s| *s.borrow_mut() = SymbolScan::default());
     let state = TranslatorState::new(&dict.lang, expect_verb);
     if dict.rules().is_empty() {
         return RulesResult::default();
@@ -1559,6 +1560,7 @@ pub fn translate_rules_ext(
             }
         }
 
+        let single_chain = !found;
         if !found {
             // Single-letter chain
             if let Some(g1_rules) = dict.group1(c) {
@@ -1636,6 +1638,7 @@ pub fn translate_rules_ext(
                             *word_vowel_count = 0;
                             *word_stressed_count = 0;
                             pos = word_start;
+                            SYMBOL_SCAN.with(|s| *s.borrow_mut() = SymbolScan::default());
                         }
                         continue;
                     }
@@ -1784,7 +1787,11 @@ pub fn translate_rules_ext(
         }
 
         if match1.points == 0 && !is_alpha_c(wc) && !(0x300..=0x36f).contains(&wc) {
-            SYMBOL_UNMATCHED.with(|u| u.set(true));
+            let at = out_phonemes.len();
+            let symbol = char::from_u32(wc).unwrap_or(char::REPLACEMENT_CHARACTER);
+            SYMBOL_SCAN.with(|s| s.borrow_mut().push(at, symbol));
+        } else if single_chain && match1.points > 0 {
+            SYMBOL_SCAN.with(|s| s.borrow_mut().rule_after_last = true);
         }
         // Advance position.
         if match1.points == 0 && !group_exists {
@@ -1817,10 +1824,40 @@ pub fn translate_rules_ext(
     }
 }
 
-/// Whether the last [`translate_rules_ext`] call on this thread met a character that is neither
-/// a letter nor a combining accent and that no rule read: C asks `LookupLetter` for its name.
-pub(crate) fn last_call_left_symbol_unmatched() -> bool {
-    SYMBOL_UNMATCHED.with(std::cell::Cell::get)
+/// A character that is neither a letter nor a combining accent, that no rule read, and that C's
+/// `TranslateRules` hands to `LookupLetter`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct UnmatchedSymbol {
+    /// The length of the rule phonemes before it: C appends the `LookupLetter` reading there.
+    pub at: usize,
+    pub symbol: char,
+    /// A single-letter or default-group rule matched since the previous unmatched symbol,
+    /// which resets C's `phonemes_repeat_count`.
+    pub after_rule: bool,
+}
+
+/// The unmatched symbols of the last [`translate_rules_ext`] call on this thread, in word order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct SymbolScan {
+    pub symbols: Vec<UnmatchedSymbol>,
+    /// A single-letter or default-group rule matched after the last unmatched symbol.
+    pub rule_after_last: bool,
+}
+
+impl SymbolScan {
+    fn push(&mut self, at: usize, symbol: char) {
+        self.symbols.push(UnmatchedSymbol {
+            at,
+            symbol,
+            after_rule: self.rule_after_last,
+        });
+        self.rule_after_last = false;
+    }
+}
+
+/// What the last [`translate_rules_ext`] call on this thread left for `LookupLetter`.
+pub(crate) fn last_call_symbol_scan() -> SymbolScan {
+    SYMBOL_SCAN.with(|s| s.borrow().clone())
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2028,7 +2065,7 @@ mod tests {
         let rules_offset = u32::try_from(data.len()).unwrap();
         data[4..8].copy_from_slice(&rules_offset.to_le_bytes());
         let dict = Dictionary::from_bytes("xx", data).unwrap();
-        SYMBOL_UNMATCHED.with(|u| u.set(true));
+        SYMBOL_SCAN.with(|s| s.borrow_mut().push(0, '*'));
         let _ = translate_rules_ext(
             &dict,
             b" a \0",
@@ -2043,7 +2080,7 @@ mod tests {
             false,
             false,
         );
-        assert!(!last_call_left_symbol_unmatched());
+        assert_eq!(last_call_symbol_scan(), SymbolScan::default());
     }
 
     #[test]

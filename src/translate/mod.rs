@@ -2285,6 +2285,26 @@ fn announce_clause_punctuation(tokens: Vec<Token>, options: &LangOptions) -> Vec
     out
 }
 
+/// C's `ReadClause` announces a mark that `--punct` covers before `TranslateClause` builds
+/// words, so the mark never joins a run of symbols: a blank separates it from them.
+fn separate_announced_marks(tokens: Vec<Token>, options: &LangOptions) -> Vec<Token> {
+    let announced = |t: &Token| {
+        matches!(t, Token::Punctuation(c) if punct_covers(options, *c)) && symbol_char(t).is_some()
+    };
+    let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        let joins = out.last().is_some_and(|prev| {
+            (announced(prev) && symbol_char(&token).is_some())
+                || (announced(&token) && symbol_char(prev).is_some())
+        });
+        if joins {
+            out.push(Token::Space);
+        }
+        out.push(token);
+    }
+    out
+}
+
 fn split_overlong_clauses(tokens: Vec<Token>) -> Vec<Token> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut used = 0usize;
@@ -11324,7 +11344,9 @@ impl TimeScan<'_> {
             .as_deref()
             .is_some_and(|word| hour_zero_omitted(word, padded));
         self.normalize_last_hour(drops_zero);
-        self.out.push(Token::Space);
+        if before.is_some() || self.out.last().and_then(symbol_char).is_none() {
+            self.out.push(Token::Space);
+        }
         match before.zip(after) {
             Some((before, after)) => self.out.extend(colon_word(&before, &after)),
             None => {
@@ -12233,9 +12255,7 @@ fn follow_emphasis(tokens: &[Token], emphasized: &[bool], from: usize) -> u32 {
 /// end the clause.
 fn is_symbol_run_char(c: char) -> bool {
     if c.is_ascii() {
-        return c.is_ascii_punctuation()
-            && !matches!(c, '.' | '-' | '\'' | '_' | ',' | '!' | '?' | ';')
-            && !is_bracket(c);
+        return c.is_ascii_punctuation() && !matches!(c, '.' | '-' | '\'' | '_') && !is_bracket(c);
     }
     is_non_ascii_symbol(c) && !is_bracket(c)
 }
@@ -12396,21 +12416,20 @@ fn symbols_after_word(tokens: &[Token], at: usize) -> Option<(usize, String)> {
     ))
 }
 
-/// The unstressed reading of one symbol of a run: C's rules first, then `LookupLetter` with a
-/// next byte of -1, which takes the character's own list entry.  C's `Lookup` reads only the
-/// first word of a replacement text.  `None` when the character needs another language, which
-/// re-translates the whole word in C.
-fn run_symbol_reading(
-    c: char,
+/// The unstressed phonemes C's `TranslateRules` gives a word of symbols: its rules, which may
+/// read several symbols at once (`!=`), with the `LookupLetter` reading of each symbol no rule
+/// read put where the symbol stands.  `Err` holds a language switch, which re-translates the
+/// whole word in C.
+fn symbol_run_rules(
+    run: &str,
     dict: &Dictionary,
     phdata: &PhonemeData,
     stress_opts: &StressOpts,
     options: &LangOptions,
     english_word: &dyn Fn(char) -> Option<String>,
     repeat: &mut Max3Run,
-) -> Option<Vec<u8>> {
-    let key = c.to_string();
-    let buf = format!(" {key} \0");
+) -> std::result::Result<Vec<u8>, Vec<u8>> {
+    let buf = format!(" {run} \0");
     let (mut vowels, mut stressed) = (0, 0);
     let by_rules = translate_rules_phdata(
         dict,
@@ -12425,19 +12444,60 @@ fn run_symbol_reading(
         Some(phdata),
         false,
     );
+    let scan = crate::dictionary::rules::last_call_symbol_scan();
+    let rule_phonemes: Vec<u8> = by_rules
+        .phonemes
+        .into_iter()
+        .take_while(|&b| b != 0)
+        .collect();
+    let rule_switch = rule_phonemes.first() == Some(&crate::phoneme::PHON_SWITCH);
+    let mut phonemes = Vec::new();
+    let mut from = 0;
+    for symbol in &scan.symbols {
+        let at = symbol.at.min(rule_phonemes.len()).max(from);
+        phonemes.extend_from_slice(rule_phonemes.get(from..at).unwrap_or_default());
+        from = at;
+        if symbol.after_rule {
+            repeat.clear();
+        }
+        let reading = lookup_letter_reading(
+            symbol.symbol,
+            dict,
+            phdata,
+            stress_opts,
+            options,
+            english_word,
+            repeat,
+        )
+        .ok_or_else(|| vec![crate::phoneme::PHON_SWITCH, b'e', b'n'])?;
+        phonemes.extend(reading);
+    }
+    if rule_switch {
+        return Err(rule_phonemes);
+    }
+    phonemes.extend_from_slice(rule_phonemes.get(from..).unwrap_or_default());
+    if scan.rule_after_last {
+        repeat.clear();
+    }
+    Ok(phonemes)
+}
+
+/// The unstressed reading C's `LookupLetter` gives a symbol with a next byte of -1, which takes
+/// the character's own list entry.  C's `Lookup` reads only the first word of a replacement
+/// text.  `None` when the character needs another language.
+fn lookup_letter_reading(
+    c: char,
+    dict: &Dictionary,
+    phdata: &PhonemeData,
+    stress_opts: &StressOpts,
+    options: &LangOptions,
+    english_word: &dyn Fn(char) -> Option<String>,
+    repeat: &mut Max3Run,
+) -> Option<Vec<u8>> {
+    let key = c.to_string();
     let spoken = |phonemes: Vec<u8>| {
         (phonemes.first() != Some(&crate::phoneme::PHON_SWITCH)).then_some(phonemes)
     };
-    if !crate::dictionary::rules::last_call_left_symbol_unmatched() {
-        repeat.clear();
-        return spoken(
-            by_rules
-                .phonemes
-                .into_iter()
-                .take_while(|&b| b != 0)
-                .collect(),
-        );
-    }
     let ctx = LookupCtx {
         lookup_symbol: true,
         dict_condition: options.dict_condition,
@@ -12518,23 +12578,28 @@ fn symbol_run_word(
     if lookup(dict, run, &ctx).is_some_and(|r| r.flags1.found()) {
         return listed;
     }
-    let mut phonemes = Vec::new();
-    for c in run.chars() {
-        let Some(reading) =
-            run_symbol_reading(c, dict, phdata, stress_opts, options, english_word, repeat)
-        else {
-            let phonemes = vec![crate::phoneme::PHON_SWITCH, b'e', b'n', 0];
+    let mut phonemes = match symbol_run_rules(
+        run,
+        dict,
+        phdata,
+        stress_opts,
+        options,
+        english_word,
+        repeat,
+    ) {
+        Ok(phonemes) => phonemes,
+        Err(mut switch) => {
+            switch.push(0);
             return WordResult {
-                phonemes,
+                phonemes: switch,
                 dict_flags: 0,
                 found_in_list: false,
                 prefix: None,
                 skip_words: 0,
                 late_suffix: Vec::new(),
             };
-        };
-        phonemes.extend(reading);
-    }
+        }
+    };
     if !phonemes.is_empty() {
         phonemes.push(0);
         set_word_stress(&mut phonemes, phdata, stress_opts, Some(0), -1, 0);
@@ -13575,10 +13640,16 @@ pub(crate) fn build_translate_entries(
                         ..PosExpect::default()
                     },
                 );
-                let english_reading = (mode == SymbolName::Inline
+                let announced = mode == SymbolName::Announce && !symbol_from_dict;
+                let english_reading = ((mode == SymbolName::Inline || announced)
                     && phonemes.first() == Some(&crate::phoneme::PHON_SWITCH)
                     && !dict_names_symbol(dict, *c, options.dict_condition))
-                .then(|| english_word(*c, *c != '.' && symbol_ends_clause(tokens, token_ix)));
+                .then(|| {
+                    english_word(
+                        *c,
+                        announced || (*c != '.' && symbol_ends_clause(tokens, token_ix)),
+                    )
+                });
                 let phonemes = if english_reading == Some(None) {
                     Vec::new()
                 } else {
@@ -14963,6 +15034,7 @@ impl Translator {
         merge_digit_follow(&mut tokens, dict);
         expand_dotted_phrases(&mut tokens, dict, lang, start_emphasis);
         tokens = announce_clause_punctuation(tokens, &self.translation_options(mode));
+        tokens = separate_announced_marks(tokens, &self.translation_options(mode));
         suppress_abbreviation_periods(&mut tokens);
         join_dot_hyphen(&mut tokens);
         join_odd_dash_run(&mut tokens);
