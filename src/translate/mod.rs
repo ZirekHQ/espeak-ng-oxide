@@ -12080,6 +12080,7 @@ fn lowercase_for_lang(word: &str, lang: &str) -> String {
 fn next_word_opening(tokens: &[Token], from: usize, lang: &str) -> [u8; 8] {
     let mut out = [0u8; 8];
     let word_ends_alphabetic = matches!(from.checked_sub(1).map(|i| &tokens[i]), Some(Token::Word(w)) if w.ends_with(char::is_alphabetic));
+    let mut paused = false;
     let Some(next) = tokens[from..]
         .iter()
         .take_while(|t| !matches!(t, Token::ClauseBoundary(_)))
@@ -12097,12 +12098,26 @@ fn next_word_opening(tokens: &[Token], from: usize, lang: &str) -> [u8; 8] {
                 Token::Punctuation(c) if matches!(c, '$' | '€' | '£' | '¥' | '¢') => {
                     c.to_string()
                 }
+                _ if symbol_word_end(tokens, from + skipped).is_some() => {
+                    let at = from + skipped;
+                    symbol_word_end(tokens, at)
+                        .and_then(|end| tokens.get(at..end))
+                        .map(|run| run.iter().filter_map(run_char).collect())
+                        .unwrap_or_default()
+                }
+                Token::Punctuation(c) if pauses_as_space(tokens, from + skipped, *c) => {
+                    paused = true;
+                    return None;
+                }
+                Token::Punctuation('-') => " -".to_string(),
+                Token::Punctuation(c) if is_bracket(*c) => c.to_string(),
                 _ => return None,
             })
         })
     else {
         return out;
     };
+    let next = if paused { format!(" {next}") } else { next };
     let b = next.as_bytes();
     let n = (0..=b.len().min(8))
         .rev()
@@ -12238,6 +12253,35 @@ fn dot_opens_run(tokens: &[Token], at: usize) -> bool {
             None | Some(Token::Space | Token::ClauseBoundary(_) | Token::Embedded(_))
         )
         && tokens.get(at + 1).and_then(symbol_char).is_some()
+}
+
+/// C `TranslateClause` turns a spaced or doubled `-`, or a quoting apostrophe, into a blank with
+/// `pre_pause_add`, and then puts an extra space before the next word.
+fn pauses_as_space(tokens: &[Token], at: usize, c: char) -> bool {
+    let prev = at.checked_sub(1).and_then(|p| tokens.get(p));
+    match c {
+        '-' => {
+            matches!(prev, None | Some(Token::Space | Token::Punctuation('-')))
+                && matches!(
+                    tokens.get(at + 1),
+                    None | Some(Token::Space | Token::Punctuation('-'))
+                )
+        }
+        '\'' => !matches!(prev, Some(Token::Word(w)) if w.ends_with('s')),
+        _ => false,
+    }
+}
+
+/// The end of the word that `TranslateClause` keeps for a symbol run, or for a `.` after a blank.
+fn symbol_word_end(tokens: &[Token], at: usize) -> Option<usize> {
+    symbol_run_end(tokens, at).or_else(|| {
+        (matches!(tokens.get(at), Some(Token::Punctuation('.')))
+            && matches!(
+                at.checked_sub(1).and_then(|p| tokens.get(p)),
+                None | Some(Token::Space | Token::ClauseBoundary(_) | Token::Embedded(_))
+            ))
+        .then_some(at + 1)
+    })
 }
 
 /// True when the `.` at `at` has a symbol on both sides, so the symbol run continues across it.
