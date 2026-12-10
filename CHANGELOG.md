@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `translate::default_data_dir` returns a `PathBuf`, and `dictionary::rules::translate_rules_phdata` and `translate_rules_ext` take `expect_verb`.
 - **Breaking:** the public `STRESSPOSN_*` and `S_*` constants in `dictionary` are removed; nothing read them and their values did not match C (#152).
 - Workflows install the Rust toolchain with `rustup` instead of the `dtolnay/rust-toolchain` action, whose moving `v1` tag failed the `Zizmor` pin check.
+- `async_synth`, `dictionary::transpose`, `engine`, `phoneme::{feature,table}`, `synthesize::setlengths` and `translate::{compat,ipa_table}` deny `clippy::indexing_slicing` and `clippy::unwrap_used` again, and `dictionary::transpose` and `phoneme::table` deny `clippy::cast_possible_truncation`. A new `clippy.toml` allows both lints in tests. Output does not change (#37).
 
 ### Security
 

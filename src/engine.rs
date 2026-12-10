@@ -35,6 +35,7 @@
 //! engine.set_parameter(espeak_ng::Parameter::Pitch, 60);
 //! # Ok::<(), espeak_ng::Error>(())
 //! ```
+#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
@@ -1990,8 +1991,8 @@ impl EspeakNg {
                 }
             }
             flutter = vp.flutter.unwrap_or(0).max(0);
-            for (i, &a) in vp.stress_amp.iter().take(8).enumerate() {
-                stress_amps[i] = a.max(0);
+            for (slot, &a) in stress_amps.iter_mut().zip(vp.stress_amp.iter()) {
+                *slot = a.max(0);
             }
             if let Some(points) = vp.tone {
                 tone_adjust = crate::synthesize::wavegen::set_tone_adjust(&points);
@@ -2235,17 +2236,18 @@ fn variant_formant_pct(
 ) {
     for f in &variant.formants {
         let i = f.index as usize;
-        if i >= freq.len() {
+        let (Some(fr), Some(h), Some(w)) = (freq.get_mut(i), height.get_mut(i), width.get_mut(i))
+        else {
             continue;
-        }
+        };
         if f.freq > 0 {
-            freq[i] = f.freq.clamp(25, 400);
+            *fr = f.freq.clamp(25, 400);
         }
         if f.height > 0 {
-            height[i] = f.height.clamp(25, 400);
+            *h = f.height.clamp(25, 400);
         }
         if f.width > 0 {
-            width[i] = f.width.clamp(25, 400);
+            *w = f.width.clamp(25, 400);
         }
     }
 }
