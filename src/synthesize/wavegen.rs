@@ -534,13 +534,7 @@ pub fn wavegen_segment(
         if seg.voiced {
             cbytes += 1;
             let hf_total = hf_peaks_total(&peak_harmonic, &peak_height, waveph, hf_factor, cbytes);
-            total = main_peaks_total(
-                hf_total,
-                &tables.htab[tables.hswitch],
-                waveph,
-                tables.maxh,
-                f0_hz,
-            );
+            total = main_peaks_total(hf_total, tables.playing(), waveph, tables.maxh, f0_hz);
         }
 
         if seg.noise_frac > 0.0 {
@@ -588,13 +582,16 @@ fn initial_hf_peaks(seg: &SynthSegment, f0_hz: f64, hmax_sr: u32) -> ([u32; N_HF
     (peak_harmonic, peak_height)
 }
 
-/// The two harmonic amplitude tables the segment interpolates between, with
-/// the low-harmonic increments applied every 8 samples.
+/// C `Wavegen`'s two harmonic tables: the playing table (`harmspect`, limit `maxh`)
+/// moves towards the table built for the next block (`hspect[hswitch]`, limit `maxh2`)
+/// in low-harmonic increments applied every 8 samples.
 struct HarmonicTables {
     htab: [[i32; MAX_HARMONIC]; 2],
     harm_inc: [i32; N_LOWHARM],
     hswitch: usize,
+    playing: usize,
     maxh: usize,
+    maxh2: usize,
 }
 
 impl HarmonicTables {
@@ -603,11 +600,17 @@ impl HarmonicTables {
             htab: [[0i32; MAX_HARMONIC]; 2],
             harm_inc: [0i32; N_LOWHARM],
             hswitch: 0,
+            playing: 0,
             maxh: 0,
+            maxh2: 0,
         }
     }
 
-    /// Every 64 samples: rebuild the table for the next block.
+    fn playing(&self) -> &[i32; MAX_HARMONIC] {
+        &self.htab[self.playing]
+    }
+
+    /// Every 64 samples: play the table built last and build the next one.
     fn refresh(
         &mut self,
         i: usize,
@@ -622,32 +625,28 @@ impl HarmonicTables {
 
         if i == 0 {
             self.hswitch = 0;
-            let hm = peaks_to_harmspect(&interp_peaks, pitch_hz16, &mut self.htab[0], tone_adjust);
-            self.hswitch ^= 1;
-            self.maxh = hm;
-            return;
+            self.maxh2 =
+                peaks_to_harmspect(&interp_peaks, pitch_hz16, &mut self.htab[0], tone_adjust);
         }
-        let maxh2 = peaks_to_harmspect(
+        self.maxh = self.maxh2;
+        self.playing = self.hswitch;
+        self.hswitch ^= 1;
+        self.maxh2 = peaks_to_harmspect(
             &interp_peaks,
             pitch_hz16,
             &mut self.htab[self.hswitch],
             tone_adjust,
         );
-
-        let other = self.hswitch ^ 1;
-        let n_lo = N_LOWHARM.min(maxh2).min(self.maxh);
-        for h in 1..n_lo {
-            self.harm_inc[h] = (self.htab[self.hswitch][h] - self.htab[other][h]) >> 3;
+        for h in 1..N_LOWHARM {
+            self.harm_inc[h] = (self.htab[self.hswitch][h] - self.htab[self.playing][h]) >> 3;
         }
-
-        self.hswitch ^= 1;
-        self.maxh = maxh2;
     }
 
     fn interpolate_low_harmonics(&mut self) {
-        for h in 1..N_LOWHARM.min(self.maxh) {
-            self.htab[self.hswitch][h] =
-                self.htab[self.hswitch][h].saturating_add(self.harm_inc[h]);
+        let last = (N_LOWHARM - 1).min(self.maxh).min(self.maxh2);
+        for h in 1..=last {
+            self.htab[self.playing][h] =
+                self.htab[self.playing][h].saturating_add(self.harm_inc[h]);
         }
     }
 }
@@ -962,7 +961,8 @@ mod tests {
     fn formant_scaling_shifts_energy_upward() {
         // Same voiced frames + pitch; only the per-formant scale differs.  Raising
         // the formants by 60 % moves F2 from 1400 Hz to ~2240 Hz, so the spectral
-        // energy *at 2240 Hz* (normalised by total energy) must grow markedly.
+        // energy at the harmonic nearest 2240 Hz (normalised by total energy) must
+        // grow markedly.
         let frames: Vec<SpectFrame> = (0..8).map(|_| full_voiced_frame(400, 1400, 2400)).collect();
         let amps = vec![1.0; frames.len()];
         let pitch = vec![120.0; frames.len()];
@@ -979,9 +979,10 @@ mod tests {
             goertzel_power(&s, f_hz, SR) / total
         };
 
-        // Probe at the *raised* F2 location (1400 × 1.6 ≈ 2240 Hz).
-        let base = probe_energy([100; 7], 2240.0);
-        let raised = probe_energy([160; 7], 2240.0);
+        // Between harmonics, the probe measures spectral leakage rather than the formant.
+        let raised_f2_harmonic = 19.0 * 120.0;
+        let base = probe_energy([100; 7], raised_f2_harmonic);
+        let raised = probe_energy([160; 7], raised_f2_harmonic);
         assert!(
             raised > base * 2.0,
             "raising formants should push energy to the higher band: base {base:.3e} vs raised {raised:.3e}"
@@ -1013,6 +1014,26 @@ mod tests {
             boosted > base * 1.5,
             "boosting F2 height should raise its band's power: base {base:.3e} vs boosted {boosted:.3e}"
         );
+    }
+
+    #[test]
+    fn first_block_of_a_voiced_segment_is_not_silent() {
+        let mut frame = full_voiced_frame(500, 1500, 2500);
+        frame.fheight[N_HARMONIC_PEAKS + 1..].fill(0);
+        let seg = SynthSegment {
+            fr1: frame.clone(),
+            fr2: frame,
+            n_samples: 512,
+            voiced: true,
+            noise_frac: 0.0,
+            amp_factor: 1.0,
+            rand_seed: 0,
+            tone_adjust: set_tone_adjust(&DEFAULT_TONE_POINTS),
+        };
+        let mut phase = i32::MAX;
+        let s = wavegen_segment(&seg, 120.0, 1.0, &mut phase);
+        assert!(s.iter().skip(64).any(|&x| x != 0), "silent segment");
+        assert!(s.iter().take(64).any(|&x| x != 0), "first block is silent");
     }
 
     #[test]
