@@ -147,6 +147,19 @@ impl Resonator {
 // Voice parameters
 // ---------------------------------------------------------------------------
 
+/// What C keeps of `espeak_SetParameter(espeakINTONATION)` (setlengths.c `SetParameter`) and of
+/// the `intonation` keyword of the voices loaded since.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IntonationParam {
+    /// The current voice's `langopts.intonation_group`, from the last value with a non-zero
+    /// low byte.  A voice selected afterwards takes its own group, so selecting one clears it.
+    pub group: Option<usize>,
+    /// C's global `option_tone_flags`: the last value written by `SetParameter` or by a voice
+    /// file's `intonation` keyword.  `None` leaves the flags the voice file gives, or, for a voice
+    /// switched to inside the text, the ones the previous voice left.
+    pub tone_flags: Option<i32>,
+}
+
 /// Voice configuration.
 ///
 /// A subset of `voice_t` from voice.h; synthesis-relevant fields only.
@@ -169,6 +182,9 @@ pub struct VoiceParams {
     pub stress_lengths: Option<[u32; 8]>,
     /// `langopts.intonation_group` — selects a row of `punct_to_tone`.
     pub intonation_group: usize,
+    /// `espeak_SetParameter(espeakINTONATION)`, applied after the voice file is
+    /// loaded.  `None` when it was never called.
+    pub intonation_param: Option<IntonationParam>,
     /// Formant frequency scale factor (100 = normal)
     pub formant_scale: u32,
     /// Sample rate in Hz (always 22050 for espeak-ng)
@@ -280,6 +296,7 @@ impl Default for VoiceParams {
             pitch_range_units: 3888.0, // espeak's default `pitch 82 118`
             stress_lengths: None,
             intonation_group: 1,
+            intonation_param: None,
             pitch_range: 100,
             formant_scale: 100,
             sample_rate: 22050,

@@ -38,6 +38,7 @@
 
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use crate::synthesize::cgen::SynthGlobals;
 
@@ -158,6 +159,14 @@ pub enum Parameter {
     ///
     /// C: `espeakSSML_BREAK_MUL`
     SsmlBreak,
+    /// Intonation group / tone flags (`espeakINTONATION`).
+    ///
+    /// A non-zero low byte selects the current voice's intonation group; a voice
+    /// selected later takes its own.  The full value is C's `option_tone_flags`, which the
+    /// `intonation` keyword of a voice file loaded later overwrites:
+    /// `0x100` emphasizes words in capitals, `0x200` moves the emphasis to the
+    /// penultimate stressed syllable.
+    Intonation,
 }
 
 // ---------------------------------------------------------------------------
@@ -412,10 +421,22 @@ pub struct EspeakNg {
     /// `espeakSSML_BREAK_MUL` (`--ssml-break`) as a percentage: scales every
     /// SSML `<break time=…>`.  100 = the duration as written.
     ssml_break: u32,
+    /// The current voice's `intonation_group` from `espeak_SetParameter(espeakINTONATION)`;
+    /// `None` keeps the voice file's.  Selecting a voice drops it.
+    intonation_group: Option<usize>,
+    /// C's global `option_tone_flags`, written by `espeak_SetParameter(espeakINTONATION)` and by
+    /// the `intonation` keyword of each voice file loaded.
+    tone_flags: i32,
+    /// The last value given to `espeak_SetParameter(espeakINTONATION)`.
+    intonation_value: i32,
     /// A `pitch <base> <range>` taken from a voice *file* rather than from the
     /// data directory (`--load`).  `None` = look the language's up as usual.
     voice_pitch: Option<(i32, i32)>,
     voice_file: Option<crate::voices::VoiceEntry>,
+    /// The installed voice list, parsed at most once per engine. `voice_tone_flags` needs the
+    /// entry the selected language names; caching it keeps that fallback off the path that runs
+    /// on every voice selection.
+    installed_voices_cache: OnceLock<Vec<VoiceEntry>>,
     /// Post-synthesis tempo scale (libsonic, `1.0` = off): `>1` faster/shorter,
     /// pitch preserved.  Applied to the final PCM in [`synth`](Self::synth).
     post_tempo: f64,
@@ -479,7 +500,7 @@ impl EspeakNg {
                 data_dir.display()
             )));
         }
-        Ok(EspeakNg {
+        let mut engine = EspeakNg {
             voice_spec: VoiceSpec::by_name(lang),
             rate: 175,
             volume: 100,
@@ -497,12 +518,18 @@ impl EspeakNg {
             phoneme_input: false,
             phoneme_events: 0,
             ssml_break: 100,
+            intonation_group: None,
+            tone_flags: 0,
+            intonation_value: 0,
             voice_pitch: None,
             voice_file: None,
+            installed_voices_cache: OnceLock::new(),
             post_tempo: 1.0,
             post_pitch: 1.0,
             uri_callback: None,
-        })
+        };
+        engine.load_tone_flags();
+        Ok(engine)
     }
 
     /// Set a post-synthesis libsonic **tempo** scale (`1.0` = off): the final PCM
@@ -589,12 +616,72 @@ impl EspeakNg {
         self.data_dir.join("soundicons")
     }
 
+    /// C's `DoVoiceChange`: queue the voice for the wave generator, and give it a new
+    /// translator, which keeps no intonation group set for the previous voice. Loading the
+    /// voice's files overwrites `option_tone_flags` when they have an `intonation` keyword; the
+    /// flags a call's markup voices left stay when they have none.
+    fn voice_selected(&mut self) {
+        self.globals.mark_voice_changed();
+        if let Some(flags) = self.globals.take_tone_flags() {
+            self.tone_flags = flags;
+        }
+        self.intonation_group = None;
+        self.load_tone_flags();
+    }
+
+    /// The `intonation` keyword of the selected voice's files, which loading the voice writes to
+    /// C's `option_tone_flags`; `None` when they have none.
+    pub fn voice_tone_flags(&self) -> Option<i32> {
+        // `voice_file` names a file selected explicitly; without one the installed voice the
+        // language selects supplies it, as C's `LoadVoice` reads `<data>/lang/…`. The installed
+        // list is cached per engine, so this fallback does not parse the data directory again
+        // on every voice selection.
+        let installed = self.installed_voices();
+        let entry = self.base_voice_entry(&installed);
+        let files = self.voice_file_texts(&self.voice_spec, entry.as_ref());
+        crate::synthesize::cgen::voicefile::tone_flags(&files)
+    }
+
+    fn load_tone_flags(&mut self) {
+        if let Some(flags) = self.voice_tone_flags() {
+            self.tone_flags = flags;
+        }
+    }
+
+    /// Restore what `espeak_SetParameter(espeakINTONATION)` and the voices loaded since left:
+    /// the current voice's intonation group, when a value set one, and C's `option_tone_flags`.
+    /// Selecting a voice drops the group and lets its files overwrite the flags, so a caller
+    /// that rebuilds an engine restores this after the voice. The value
+    /// `get_parameter(Parameter::Intonation)` returns is the last one passed to
+    /// `set_parameter`, which this leaves alone.
+    pub fn set_intonation_state(&mut self, group: Option<usize>, tone_flags: i32) {
+        self.intonation_group = group;
+        self.tone_flags = tone_flags;
+        self.globals.take_tone_flags();
+        self.globals.restore_intonation_group();
+    }
+
+    /// C's `option_tone_flags` now: what a call's markup voices left, else what
+    /// `espeak_SetParameter(espeakINTONATION)` and the voice files loaded set.
+    fn current_tone_flags(&self) -> i32 {
+        self.call_globals().tone_flags().unwrap_or(self.tone_flags)
+    }
+
+    /// Keep the flags the voices selected in the text of a call left, for the calls after it.
+    fn keep_markup_tone_flags(&self, flags: Option<i32>) {
+        if let Some(flags) = flags {
+            self.call_globals().set_tone_flags(flags);
+        }
+    }
+
     /// Select a voice by language code or voice name.
     ///
     /// Equivalent to `espeak_ng_SetVoiceByName(name)`.
     pub fn set_voice(&mut self, lang: &str) {
         self.voice_spec = VoiceSpec::by_name(lang);
-        self.globals.mark_voice_changed();
+        // A file passed to `set_voice_file` belonged to the previous selection.
+        self.voice_file = None;
+        self.voice_selected();
     }
 
     /// Select a voice by detailed criteria.
@@ -602,7 +689,8 @@ impl EspeakNg {
     /// Equivalent to `espeak_ng_SetVoiceByProperties(voice_selector)`.
     pub fn set_voice_by_spec(&mut self, spec: VoiceSpec) {
         self.voice_spec = spec;
-        self.globals.mark_voice_changed();
+        self.voice_file = None;
+        self.voice_selected();
     }
 
     /// Select the best-matching installed voice for a property query (language /
@@ -617,7 +705,10 @@ impl EspeakNg {
         match crate::voices::find_voice(&voices, query) {
             Some(v) => {
                 self.voice_spec = VoiceSpec::by_name(&v.language);
-                self.globals.mark_voice_changed();
+                // Keep the file the query matched, so its `intonation` keyword is the one read
+                // even when two installed files declare the same language.
+                self.voice_file = Some(v.clone());
+                self.voice_selected();
                 true
             }
             None => false,
@@ -644,6 +735,19 @@ impl EspeakNg {
             }
             Parameter::Capitals => self.capitals = value.clamp(0, 255) as u8,
             Parameter::SsmlBreak => self.ssml_break = value.clamp(0, 10_000) as u32,
+            Parameter::Intonation => {
+                if value & 0xff != 0 {
+                    self.intonation_group = Some((value & 0xff) as usize);
+                } else if self.globals.intonation_group_dropped() {
+                    // A `<voice>` in the last call replaced C's translator, which keeps no
+                    // group; a value that names none must not bring the old one back.
+                    self.intonation_group = None;
+                }
+                self.tone_flags = value;
+                self.globals.take_tone_flags();
+                self.globals.restore_intonation_group();
+                self.intonation_value = value;
+            }
         }
     }
 
@@ -668,6 +772,7 @@ impl EspeakNg {
             Parameter::Punctuation => self.punct.is_some() as i32,
             Parameter::Capitals => self.capitals as i32,
             Parameter::SsmlBreak => self.ssml_break as i32,
+            Parameter::Intonation => self.intonation_value,
         }
     }
 
@@ -689,8 +794,23 @@ impl EspeakNg {
 
     /// Use a voice definition read from a file (`--load`) for the acoustic
     /// keywords it sets (`stressAdd`, `speed`, `klatt`, …).
+    ///
+    /// A file is a voice selection as in C's `espeak_ng_SetVoiceByFile`: it drops the intonation
+    /// group set for the previous voice, and an `intonation` keyword in it overwrites the tone
+    /// flags.  `None` only goes back to looking the voice up.
     pub fn set_voice_file(&mut self, voice: Option<crate::voices::VoiceEntry>) {
+        let selected = voice.is_some();
+        // Only clearing a file that was set goes back to the installed voice's keyword; with no
+        // file set there is nothing to reload, so the flags set since must stay.
+        let cleared = self.voice_file.is_some() && !selected;
         self.voice_file = voice;
+        if selected {
+            self.voice_selected();
+        } else if cleared {
+            // Back to the installed voice: read its files' `intonation` keyword again instead of
+            // keeping the one the explicit file set.
+            self.load_tone_flags();
+        }
     }
 
     /// Suppress (or restore) the end-of-utterance trailing silence (`-z`).
@@ -975,7 +1095,7 @@ impl EspeakNg {
         F: FnMut(&[i16], bool, &[SynthEvent]) -> bool,
     {
         let installed = self.installed_voices();
-        let translator = self.make_translator(&installed)?;
+        let mut translator = self.make_translator(&installed)?;
         let phdata = self.load_selected_phdata()?;
         let settings = self.ssml_settings();
         let budget = IconBudget::default();
@@ -985,6 +1105,9 @@ impl EspeakNg {
         let uri_hook = self.uri_hook();
         let mut clauses = Vec::new();
         let mut names: Vec<String> = Vec::new();
+        let mut flags = None;
+        let mut clause_switched: Vec<bool> = Vec::new();
+        let mut clause_tone_flags: Vec<Option<i32>> = Vec::new();
         let catalog = OnceCell::new();
         let mut voices: std::collections::HashMap<String, VoiceParams> =
             std::collections::HashMap::new();
@@ -995,6 +1118,18 @@ impl EspeakNg {
                 &load,
                 uri_hook,
             )?;
+            flags = doc.tone_flags.or(flags);
+            // The inputs run as one stream: C's `option_tone_flags` and the translator a `<voice>`
+            // replaced carry from one input into the next, so a later input that sets neither
+            // keeps what the earlier ones left.
+            let mut carried_flags = clause_tone_flags.last().copied().flatten();
+            let mut carried_switch = clause_switched.last().copied().unwrap_or(false);
+            for k in 0..doc.clauses.len() {
+                carried_flags = doc.tone_flags_through(k).or(carried_flags);
+                clause_tone_flags.push(carried_flags);
+                carried_switch = carried_switch || doc.voice_switched_through(k);
+                clause_switched.push(carried_switch);
+            }
             voices.extend(
                 doc.clauses
                     .iter()
@@ -1011,6 +1146,12 @@ impl EspeakNg {
                 &mut names,
             );
             clauses.extend(codes);
+            // The flags a `<voice>` of this input loaded reach the capitals emphasis of the next,
+            // as they do from one call to the next.
+            if let Some(f) = doc.tone_flags {
+                drop(doc);
+                translator.options.emphasize_allcaps = f & 0x100 != 0;
+            }
         }
         let icons: Vec<Vec<i16>> = (0..table.borrow().len())
             .map(|ix| table.borrow().samples(ix).to_vec())
@@ -1021,6 +1162,8 @@ impl EspeakNg {
             .with_icon_budget(&budget);
         let mut held: Vec<i16> = Vec::new();
         let mut stopped = false;
+        let mut delivered = 0usize;
+        let mut stopped_at: Option<usize> = None;
         let raw = synth.synthesize_clauses_each(
             &clauses,
             &phdata,
@@ -1030,11 +1173,30 @@ impl EspeakNg {
                 if last {
                     held = pcm.to_vec();
                 } else {
-                    stopped = callback(pcm, false, &[]);
+                    let refused = callback(pcm, false, &[]);
+                    if refused && stopped_at.is_none() {
+                        stopped_at = Some(delivered);
+                    }
+                    delivered += 1;
+                    stopped = stopped_at.is_some();
                 }
                 stopped
             },
         )?;
+        // C reads the inputs clause by clause, so a call the callback stops leaves only the flags
+        // of the voices it reached; a call that finished leaves the last input's flags.
+        let kept = match stopped_at {
+            Some(clause) => clause_tone_flags.get(clause).copied().flatten(),
+            None => flags,
+        };
+        self.keep_markup_tone_flags(kept);
+        let switched = match stopped_at {
+            Some(clause) => clause_switched.get(clause).copied().unwrap_or(false),
+            None => clause_switched.iter().any(|&switched| switched),
+        };
+        if switched {
+            self.call_globals().drop_intonation_group();
+        }
         if stopped {
             return Ok(());
         }
@@ -1171,6 +1333,10 @@ impl EspeakNg {
             phoneme_lines: parts.lines,
             uri_clauses: parts.uri_clauses,
             skipped_clauses: parts.skipped,
+            tone_flags: parts.tone_flags,
+            clause_tone_flags: parts.clause_tone_flags,
+            voice_switched: parts.voice_switched,
+            clause_voice_switched: parts.clause_voice_switched,
         })
     }
 
@@ -1310,6 +1476,28 @@ impl EspeakNg {
             .collect();
         let raw =
             synth.synthesize_clauses_each(&doc.clause_codes(), &phdata, &voices, &icons, sink)?;
+        // A call stopped in a clause read the markup only that far.
+        let kept = match stop {
+            Some((clause, _)) => doc.tone_flags_through(clause),
+            None => doc.tone_flags,
+        };
+        self.keep_markup_tone_flags(kept);
+        // C's `<voice>` gives the call a new translator, which carries no intonation group set
+        // for the previous voice; a call stopped before the switch keeps it.
+        let switched = match stop {
+            Some((clause, _)) => doc.voice_switched_through(clause),
+            None => doc.has_voice_switch(),
+        };
+        if switched {
+            self.call_globals().drop_intonation_group();
+        }
+        let clause_tone_flags = (0..doc.clauses.len())
+            .map(|k| doc.tone_flags_through(k))
+            .collect();
+        let clause_voice_switched = (0..doc.clauses.len())
+            .map(|k| doc.voice_switched_through(k))
+            .collect();
+        let voice_switched = doc.has_voice_switch();
         let named = raw.into_iter().map(|e| {
             use crate::synthesize::cgen::MarkerKind;
             let name = matches!(e.marker.kind, MarkerKind::Mark | MarkerKind::Play).then(|| {
@@ -1330,6 +1518,10 @@ impl EspeakNg {
             lines,
             uri_clauses: doc.uri_clauses.clone(),
             skipped,
+            tone_flags: doc.tone_flags,
+            clause_tone_flags,
+            voice_switched,
+            clause_voice_switched,
         })
     }
 
@@ -1749,7 +1941,9 @@ impl EspeakNg {
     // ── Helpers ──────────────────────────────────────────────────────────
 
     fn installed_voices(&self) -> Vec<VoiceEntry> {
-        crate::voices::list_voices(&self.data_dir)
+        self.installed_voices_cache
+            .get_or_init(|| crate::voices::list_voices(&self.data_dir))
+            .clone()
     }
 
     fn phoneme_translator(&self) -> Result<Translator> {
@@ -1767,6 +1961,7 @@ impl EspeakNg {
         // `-k` and `--punct` affect synthesis, not just `-x`/`--ipa`.
         t.options.word_gap = self.word_gap;
         t.options.capitals = self.capitals;
+        t.options.emphasize_allcaps = self.current_tone_flags() & 0x100 != 0;
         t.options.punct = self.punct.clone();
         if let Some(bits) = self.base_voice_entry(installed).and_then(|v| v.apostrophe) {
             t.options.number_grammar.apostrophe = bits as u8;
@@ -1826,36 +2021,32 @@ impl EspeakNg {
     }
 
     fn voice_file_texts(&self, spec: &VoiceSpec, entry: Option<&VoiceEntry>) -> Vec<String> {
-        let read = |p: std::path::PathBuf| {
-            std::fs::read(p)
-                .ok()
-                .map(|b| String::from_utf8_lossy(&b).into_owned())
-        };
-        let base = entry.and_then(|e| {
-            ["voices", "lang"]
-                .iter()
-                .find_map(|d| read(self.data_dir.join(d).join(&e.file)))
-                .or_else(|| read(std::path::PathBuf::from(&e.file)))
-        });
-        let variant = spec.variant.as_deref().and_then(|v| {
-            read(
-                self.data_dir
-                    .join("voices")
-                    .join("!v")
-                    .join(crate::voices::variant_file_name(v)),
-            )
-        });
-        base.map(|b| std::iter::once(b).chain(variant).collect())
-            .unwrap_or_default()
+        crate::voices::voice_file_texts(&self.data_dir, entry, spec.variant.as_deref())
     }
 
     fn make_voice_params(&self, installed: &[VoiceEntry]) -> VoiceParams {
-        self.voice_params_for(
+        let mut params = self.voice_params_for(
             &self.voice_spec,
             self.base_voice_entry(installed),
             self.voice_pitch,
             installed,
-        )
+        );
+        // `espeak_SetParameter(espeakINTONATION)` applies to the current voice only; a voice
+        // selected later takes its own group, and a `<voice>` inside an earlier call's markup
+        // replaced the translator, which drops the group the parameter set.
+        let group = if self.call_globals().intonation_group_dropped() {
+            None
+        } else {
+            self.intonation_group
+        };
+        if let Some(group) = group {
+            params.intonation_group = group;
+        }
+        params.intonation_param = Some(crate::synthesize::IntonationParam {
+            group,
+            tone_flags: Some(self.current_tone_flags()),
+        });
+        params
     }
 
     /// The parameters of the voice an SSML `<voice>` selected by `id` (a voice file name,
@@ -2010,10 +2201,13 @@ impl EspeakNg {
             klatt,
             // `intonation <n>` from the language's voice file, when it sets one
             // (upstream #1466: read the language configuration from data).
+            // `make_voice_params` applies `espeak_SetParameter(espeakINTONATION)` to the
+            // current voice only.
             intonation_group: language
                 .and_then(|v| v.intonation)
                 .map(usize::from)
                 .unwrap_or(1),
+            intonation_param: None,
             tone_adjust,
             formant_freq_pct,
             formant_height_pct,
@@ -2127,6 +2321,16 @@ pub struct MarkupSynthesis {
     pub uri_clauses: Vec<usize>,
     /// How many leading clauses come before the start position; their chunks are empty.
     pub skipped_clauses: usize,
+    /// C's `option_tone_flags` after the voices the markup selected loaded, when one of their
+    /// files has an `intonation` keyword; it outlives the call.
+    pub tone_flags: Option<i32>,
+    /// `tone_flags` once the reader had read each clause: what a call the synth callback stops
+    /// in that clause leaves.
+    pub clause_tone_flags: Vec<Option<i32>>,
+    /// The text selected a `<voice>`: C's new translator has no intonation group afterwards.
+    pub voice_switched: bool,
+    /// `voice_switched` once the reader had read each clause.
+    pub clause_voice_switched: Vec<bool>,
 }
 
 struct MarkupParts {
@@ -2135,6 +2339,10 @@ struct MarkupParts {
     lines: Vec<String>,
     uri_clauses: Vec<usize>,
     skipped: usize,
+    tone_flags: Option<i32>,
+    clause_tone_flags: Vec<Option<i32>>,
+    voice_switched: bool,
+    clause_voice_switched: Vec<bool>,
 }
 
 const WHOLE_MARKUP: Reading<'static> = Reading {

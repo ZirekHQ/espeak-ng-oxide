@@ -17,14 +17,18 @@ use crate::state::fault;
 use crate::types::{EspeakEvent, AUDIO_OUTPUT_SYNCHRONOUS, CHARS_UTF8, EE_INTERNAL_ERROR, EE_OK};
 
 /// The library state is process-global, so the tests take turns.
-static TURN: Mutex<()> = Mutex::new(());
-static SAMPLES: Mutex<Vec<i16>> = Mutex::new(Vec::new());
+pub(crate) static TURN: Mutex<()> = Mutex::new(());
+pub(crate) static SAMPLES: Mutex<Vec<i16>> = Mutex::new(Vec::new());
 
 const TEXT: &[u8] = b"Hello world. How are you today? Fine, thanks.\0";
 
 /// # Safety
 /// `wav` is null or holds `count` samples.
-unsafe extern "C" fn collect(wav: *mut i16, count: c_int, _events: *mut EspeakEvent) -> c_int {
+pub(crate) unsafe extern "C" fn collect(
+    wav: *mut i16,
+    count: c_int,
+    _events: *mut EspeakEvent,
+) -> c_int {
     if !wav.is_null() {
         let chunk = std::slice::from_raw_parts(wav, usize::try_from(count).unwrap_or(0));
         locked(&SAMPLES).extend_from_slice(chunk);
@@ -32,14 +36,14 @@ unsafe extern "C" fn collect(wav: *mut i16, count: c_int, _events: *mut EspeakEv
     0
 }
 
-fn data_parent() -> Option<CString> {
+pub(crate) fn data_parent() -> Option<CString> {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     repo_data::load_from(&root.join("espeak-ng-data"), |_| {
         CString::new(root.to_string_lossy().as_bytes())
     })
 }
 
-fn initialize(parent: &CString) -> c_int {
+pub(crate) fn initialize(parent: &CString) -> c_int {
     // SAFETY: both strings are NUL-terminated and `collect` matches the callback type.
     unsafe {
         let rate = espeak_Initialize(AUDIO_OUTPUT_SYNCHRONOUS, 0, parent.as_ptr(), 0);

@@ -52,9 +52,25 @@ pub fn select_voice(settings: &mut Settings, name: &str) -> bool {
     let Some(voice) = resolve_voice(&spelled, &settings.data_dir) else {
         return false;
     };
+    // C's new translator drops the intonation group set for the previous voice, and an
+    // `intonation` keyword in the selected voice's files overwrites `option_tone_flags`.
+    let before = (
+        settings.voice.clone(),
+        settings.current.clone(),
+        settings.voice_file.clone(),
+    );
     settings.voice = voice;
     adopt_entry(settings, entry, base, variant);
-    true
+    if settings.voice_changed() {
+        true
+    } else {
+        // The voice's files could not be read, so C's selection fails and the previous voice
+        // stays selected.
+        settings.voice = before.0;
+        settings.current = before.1;
+        settings.voice_file = before.2;
+        false
+    }
 }
 
 /// The name to resolve: as given for a voice file, else its language with any variant.
@@ -128,6 +144,11 @@ pub fn select_voice_file(settings: &mut Settings, path: &Path) -> bool {
         return false;
     };
     let want = v.dictionary.clone().unwrap_or_else(|| v.language.clone());
+    let before = (
+        settings.voice.clone(),
+        settings.current.clone(),
+        settings.voice_file.clone(),
+    );
     settings.voice = resolve_dict_stem(&settings.data_dir, &want).unwrap_or(want);
     let selected = VoiceEntry {
         file: path.to_string_lossy().into_owned(),
@@ -135,7 +156,14 @@ pub fn select_voice_file(settings: &mut Settings, path: &Path) -> bool {
     };
     settings.current = Some(keep_gender(selected, settings.current.as_ref()));
     settings.voice_file = Some(v);
-    true
+    if settings.voice_changed() {
+        true
+    } else {
+        settings.voice = before.0;
+        settings.current = before.1;
+        settings.voice_file = before.2;
+        false
+    }
 }
 
 /// `espeak_ListVoices`: all voices, or those compatible with `language`.
@@ -196,6 +224,14 @@ pub struct UriCall {
 pub struct MarkupReport {
     pub lines: Vec<String>,
     pub uri_calls: Vec<UriCall>,
+    /// `option_tone_flags` after the voices the markup selected, when one had an `intonation`.
+    pub tone_flags: Option<i32>,
+    /// `tone_flags` once the reader had read each clause.
+    pub clause_tone_flags: Vec<Option<i32>>,
+    /// The text selected a `<voice>`: C's new translator has no intonation group afterwards.
+    pub voice_switched: bool,
+    /// `voice_switched` once the reader had read each clause.
+    pub clause_voice_switched: Vec<bool>,
 }
 
 pub struct Rendered {
@@ -342,11 +378,45 @@ fn render_clauses(
     let markup = MarkupReport {
         uri_calls: uri_calls(log, &done.uri_clauses),
         lines: done.phoneme_lines,
+        tone_flags: done.tone_flags,
+        clause_tone_flags: done.clause_tone_flags,
+        voice_switched: done.voice_switched,
+        clause_voice_switched: done.clause_voice_switched,
     };
     Ok(Rendered {
         clauses,
         markup: Some(markup),
     })
+}
+
+/// C keeps the `option_tone_flags` a voice selected inside the text loaded, so the next call
+/// starts from them.
+pub fn keep_tone_flags(settings: &mut Settings, rendered: &Rendered) {
+    let markup = rendered.markup.as_ref();
+    // A `<voice>` in the text takes C's new translator, which keeps no intonation group.
+    if markup.is_some_and(|m| m.voice_switched) {
+        settings.clear_intonation_group();
+    }
+    if let Some(flags) = markup.and_then(|m| m.tone_flags) {
+        settings.set_tone_flags(flags);
+    }
+}
+
+/// A call the synth callback stopped in clause `clause` read the markup only that far, so only
+/// the voices selected up to that clause leave their `option_tone_flags` for the next call.
+pub fn keep_tone_flags_through(settings: &mut Settings, rendered: &Rendered, clause: usize) {
+    let markup = rendered.markup.as_ref();
+    if markup.is_some_and(|m| {
+        m.clause_voice_switched
+            .get(clause)
+            .copied()
+            .unwrap_or(false)
+    }) {
+        settings.clear_intonation_group();
+    }
+    if let Some(flags) = markup.and_then(|m| m.clause_tone_flags.get(clause).copied().flatten()) {
+        settings.set_tone_flags(flags);
+    }
 }
 
 fn uri_calls(log: &UriLog, clauses: &[usize]) -> Vec<UriCall> {

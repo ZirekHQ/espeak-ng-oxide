@@ -322,6 +322,12 @@ struct Carried {
     /// `SetParameter(espeakVOLUME)` ran (`espeak_Cancel` runs it for every parameter), which
     /// recomputes the generator's amplitude and drops the echo's share of it.
     volume_set: bool,
+    /// `option_tone_flags` as the `intonation` keyword of a voice selected inside the text of a
+    /// call left it; `None` when no call did since the flags were last set.
+    tone_flags: Option<i32>,
+    /// A `<voice>` in a call's markup replaced the translator, so C's new translator has no
+    /// intonation group and the one `SetParameter(INTONATION)` set for the previous voice is gone.
+    group_dropped: bool,
     /// `Generate`'s `static int sourceix`, held per engine rather than per process.
     sourceix: u32,
 }
@@ -333,6 +339,8 @@ impl Default for Carried {
             wavegen: None,
             voice_changed: true,
             volume_set: false,
+            tone_flags: None,
+            group_dropped: false,
             sourceix: 0,
         }
     }
@@ -379,6 +387,38 @@ impl SynthGlobals {
         self.lock().volume_set = true;
     }
 
+    /// A call's markup selected a voice whose `intonation` keyword set `option_tone_flags`,
+    /// which stays set for the calls after it.
+    pub fn set_tone_flags(&self, flags: i32) {
+        self.lock().tone_flags = Some(flags);
+    }
+
+    /// The flags a call left, without consuming them.
+    pub fn tone_flags(&self) -> Option<i32> {
+        self.lock().tone_flags
+    }
+
+    /// The flags a call left, handed on to whoever keeps the engine's settings.
+    pub fn take_tone_flags(&self) -> Option<i32> {
+        self.lock().tone_flags.take()
+    }
+
+    /// A call's markup selected a `<voice>`: C's `DoVoiceChange` gives the next call a new
+    /// translator, which carries no intonation group set for the previous voice.
+    pub fn drop_intonation_group(&self) {
+        self.lock().group_dropped = true;
+    }
+
+    /// Whether a markup voice change since the last `SetParameter(INTONATION)` dropped the group.
+    pub fn intonation_group_dropped(&self) -> bool {
+        self.lock().group_dropped
+    }
+
+    /// `SetParameter(INTONATION)` set a group again, so the drop no longer applies.
+    pub fn restore_intonation_group(&self) {
+        self.lock().group_dropped = false;
+    }
+
     /// Whether the next call starts with a voice change, without consuming it.
     pub fn voice_changed(&self) -> bool {
         self.lock().voice_changed
@@ -391,10 +431,25 @@ impl SynthGlobals {
     }
 }
 
+/// C's `SetParameter(espeakINTONATION)` on the voice it was set for: the group belongs to that
+/// voice's translator, and `option_tone_flags` is the one global value both `SetParameter` and
+/// the voice files write.
+fn apply_intonation_param(tr: &mut LangSynth, p: crate::synthesize::IntonationParam) {
+    if let Some(g) = p.group {
+        tr.intonation_group = g;
+    }
+    if let Some(f) = p.tone_flags {
+        tr.option_tone_flags = f;
+    }
+}
+
 impl<'a> Renderer<'a> {
     pub fn new(phdata: &'a PhonemeData, data_dir: &Path, params: &VoiceParams) -> Self {
         let tunes = parse_tunes(&phdata.intonations);
-        let (tr, voice) = load_voice(data_dir, params, &tunes);
+        let (mut tr, voice) = load_voice(data_dir, params, &tunes);
+        if let Some(v) = params.intonation_param {
+            apply_intonation_param(&mut tr, v);
+        }
         let mut ev: [i32; N_EMBEDDED_VALUES] = EMBEDDED_DEFAULT;
         let rate = params.user_rate_wpm as i32;
         ev[EMBED_S] = rate;
@@ -570,9 +625,12 @@ impl<'a> Renderer<'a> {
         pcm
     }
 
-    fn install_voice(&mut self, params: &VoiceParams, (tr, voice): (LangSynth, WVoice)) {
+    fn install_voice(&mut self, params: &VoiceParams, (mut tr, voice): (LangSynth, WVoice)) {
         let sets_speed = voice.speed_percent != WVoice::default().speed_percent;
         self.select_table(&params.lang);
+        if !tr.sets_tone_flags {
+            tr.option_tone_flags = self.tr.option_tone_flags;
+        }
         self.tr = tr;
         self.voice = voice;
         if sets_speed {

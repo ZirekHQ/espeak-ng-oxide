@@ -141,7 +141,7 @@ fn klatt_values<'a>(rest: impl Iterator<Item = &'a str>) -> [i32; 8] {
     for (slot, n) in v.iter_mut().zip(read_ints(rest, 8)) {
         *slot = n;
     }
-    v[5] -= 40;
+    v[5] = v[5].saturating_sub(40);
     v
 }
 
@@ -754,6 +754,45 @@ pub fn voice_pitch(data_dir: &Path, lang: &str) -> Option<(i32, i32)> {
         .and_then(|v| v.pitch)
 }
 
+/// The text of a voice's file and of its variant file, as `LoadVoice` reads them. Empty when
+/// neither can be read; when only the variant is readable its text is returned alone, because a
+/// `+variant` is named by the spec and needs no catalog entry.
+pub fn voice_file_texts(
+    data_dir: &Path,
+    entry: Option<&VoiceEntry>,
+    variant: Option<&str>,
+) -> Vec<String> {
+    // A file that is not there is the fallback the load order expects; any other error is
+    // reported rather than treated as an absent file (C's `LoadVoice` fails on it too).
+    let read = |p: std::path::PathBuf| match std::fs::read(&p) {
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            eprintln!("espeak-ng: cannot read voice file {}: {e}", p.display());
+            None
+        }
+    };
+    let base = entry.and_then(|e| {
+        ["voices", "lang"]
+            .iter()
+            .find_map(|d| read(data_dir.join(d).join(&e.file)))
+            .or_else(|| read(std::path::PathBuf::from(&e.file)))
+    });
+    let variant = variant.and_then(|v| {
+        read(
+            data_dir
+                .join("voices")
+                .join("!v")
+                .join(variant_file_name(v)),
+        )
+    });
+    match base {
+        Some(b) => std::iter::once(b).chain(variant).collect(),
+        // A `+variant` is named by the spec, so its file is readable without the catalog entry.
+        None => variant.into_iter().collect(),
+    }
+}
+
 /// The `intonation <n>` group a language's voice file selects, if any.
 ///
 /// Part of reading the language configuration from data rather than a
@@ -1124,6 +1163,14 @@ fn variant_tone_points<'a>(rest: impl Iterator<Item = &'a str>) -> [i32; 12] {
 mod tests {
     use super::*;
     use crate::test_data;
+
+    #[test]
+    fn a_klatt_kopen_of_i32_min_saturates_instead_of_panicking() {
+        // An unrelated voice file can declare `klatt ... i32::MIN`; subtracting 40 in debug
+        // builds used to panic the whole engine construction.
+        let values = super::klatt_values(["0", "0", "0", "0", "0", "-2147483648"].into_iter());
+        assert_eq!(values[5], i32::MIN);
+    }
 
     #[test]
     fn lists_known_voices() {
