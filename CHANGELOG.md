@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--stdout` and `-w` speak each stdin line as it is read, as C's `fgets` loop does, so audio reaches a pipe while its input is still open instead of after end of input (#24).
 - In SSML, a foreign word spelled letter by letter inside brackets keeps the break before each letter: a word group read from the clause is never C's `sourceix` 0 word, even when its group count matches C's word count by chance (#133).
 - A rule context that reaches the next word sees a symbol, bracket or lone `.` between the words, as C keeps them in the clause, and a spaced `-` or quoting apostrophe adds C's extra space: el `είχες . γιατί` reads `,iCes tel'i;a jat'i` (#100).
+- cs, sk, is and pt replace the default Latin letter groups their rules use, as C `SetupTranslator` does: cs `což ahoj` reads `ts'oZ 'ahoj` (#100).
 - `-v "English (America)"` and the other catalogue voice names keep the voice's own language instead of falling back to the plain dictionary voice, and `-v "Chinese (Cantonese, latin as Jyutping)"` keeps its own `dictrules` instead of the plain Cantonese voice's (#21). `-P` and `Builder::range` reach the renderer as C's `EMBED_R` (#19).
 - A voice file's `dictrules` keeps only the numbers 1-31, as C's `ReadNumbers` does, so `0` and a larger number no longer set a condition bit (#22). The library does not print C's `Bad option number` warning.
 - `tests/cli_audio_options.rs` covers `--load` with a voice path longer than 39 characters, which the CLI already loads (#47).

@@ -822,6 +822,9 @@ fn build_letter_bits(lang: &str) -> Box<[u8; 256]> {
             if lang.split(['-', '_']).next() == Some("sl") {
                 bits[usize::from(b'r')] |= 0x80;
             }
+            latin_group_overrides(lang)
+                .iter()
+                .for_each(|&(group, letters)| override_letter_group(&mut bits, group, letters));
         }
     }
 
@@ -837,6 +840,27 @@ fn latin_vowel_letters(lang: &str) -> &'static [u8] {
         "af" | "da" | "de" | "fi" | "fr" | "hu" | "is" | "it" | "nl" | "nb" | "no" | "pl"
         | "pt" | "sl" | "sq" | "sv" => b"y",
         _ => b"",
+    }
+}
+
+/// The letter groups that C `SetupTranslator` replaces for lang after setting the default Latin
+/// ones (`ResetLetterBits`, then `SetLetterBits`).
+fn latin_group_overrides(lang: &str) -> &'static [(u8, &'static [u8])] {
+    match lang.split(['-', '_']).next().unwrap_or(lang) {
+        "cs" | "sk" => &[(5, b"bdgjlmnrvwzaeiouy")],
+        "is" => &[(4, b"kpst"), (3, b"jvr")],
+        "pt" => &[(1, b"bcdfgjkmnpqstvxz")],
+        _ => &[],
+    }
+}
+
+/// Clears group from every letter, then sets it for letters only.
+fn override_letter_group(bits: &mut [u8; 256], group: u8, letters: &[u8]) {
+    bits.iter_mut().for_each(|b| *b &= !(1 << group));
+    for &c in letters {
+        if let Some(b) = bits.get_mut(usize::from(c)) {
+            *b |= 1 << group;
+        }
     }
 }
 
