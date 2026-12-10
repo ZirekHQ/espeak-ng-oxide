@@ -15272,6 +15272,10 @@ fn is_word_token(t: &Token) -> bool {
 fn c_word_count(t: &Token) -> usize {
     match t {
         Token::Word(w) if is_dotted_letters(w.trim_end_matches('.')) => 2,
+        Token::Number(NumberToken::Ordinal(OrdinalNumber {
+            marker: OrdinalMarker::Suffix(_),
+            ..
+        })) => 2,
         _ => 1,
     }
 }
