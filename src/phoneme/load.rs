@@ -10,7 +10,11 @@
 //   phonindex    — u16 offsets into phondata (kept as raw bytes)
 //   phondata     — synthesis waveform/formant data (kept as raw bytes)
 //   intonations  — array of TUNE structs (kept as raw bytes)
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
+#![deny(
+    clippy::unwrap_used,
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation
+)]
 
 use std::path::Path;
 
@@ -770,7 +774,7 @@ mod tests {
         assert!(idx < d.n_tables());
         // Should be idempotent
         d.select_table(idx).unwrap();
-        assert_eq!(d.current_table, idx as i32);
+        assert_eq!(usize::try_from(d.current_table).ok(), Some(idx));
     }
 
     #[test]
