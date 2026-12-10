@@ -437,11 +437,17 @@ fn in_own_table(ctx: Ctx, bytes: &[u8]) -> Vec<Item> {
 /// (English `E2f` becomes `Ef`), table by table where the name switches.
 fn run_programs(items: Vec<Item>, first: Ctx, alts: &AltLangs) -> Vec<Item> {
     fn flush(run: &mut Vec<PhonemeCode>, ctx: Option<Ctx>, out: &mut Vec<Item>) {
+        let after_switch = matches!(out.last(), Some(Item::Switch(_)));
+        if after_switch {
+            run.insert(0, code(PHON_SWITCH));
+        }
         if let Some(ctx) = ctx {
+            super::drop_syllabic_after_vowel(run, ctx.phdata);
             let from_dict = vec![true; run.len()];
             resolve_virtual_phonemes_in_codes(run, ctx.phdata, &from_dict, ctx.stress.reduce);
         }
-        out.extend(run.drain(..).map(|c| Item::Ph(c.code)));
+        let skip = usize::from(after_switch && run.first().map(|c| c.code) == Some(PHON_SWITCH));
+        out.extend(run.drain(..).skip(skip).map(|c| Item::Ph(c.code)));
     }
     let mut out = Vec::with_capacity(items.len());
     let mut run: Vec<PhonemeCode> = Vec::new();

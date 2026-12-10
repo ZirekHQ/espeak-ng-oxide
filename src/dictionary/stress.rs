@@ -1323,7 +1323,9 @@ pub fn set_word_stress(
                 if let Some(m) = mark {
                     output.push(m);
                 }
-                carried_stress = if syllabic_consonant { mark } else { None };
+                carried_stress = (syllabic_consonant && ph_type != PH_VOWEL)
+                    .then_some(mark)
+                    .flatten();
 
                 // `LOPT_IT_LENGTHEN`: drop the `:` that follows a vowel which is
                 // not stressed enough to keep it.  Slovenian's rules give every

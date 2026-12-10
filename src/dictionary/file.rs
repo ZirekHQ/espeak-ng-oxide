@@ -14,8 +14,8 @@ use std::path::Path;
 
 use super::transpose::TransposeConfig;
 use super::{
-    N_HASH_DICT, N_LETTER_GROUPS, N_RULE_GROUP2, RULE_GROUP_END, RULE_GROUP_START, RULE_LETTERGP2,
-    RULE_REPLACEMENTS,
+    LETTERGP_A, LETTERGP_B, LETTERGP_C, LETTERGP_F, LETTERGP_Y, N_HASH_DICT, N_LETTER_GROUPS,
+    N_RULE_GROUP2, RULE_GROUP_END, RULE_GROUP_START, RULE_LETTERGP2, RULE_REPLACEMENTS,
 };
 use crate::Error;
 
@@ -763,27 +763,8 @@ fn build_letter_bits(lang: &str) -> Box<[u8; 256]> {
         }
         "hi" | "mr" | "ne" | "bn" | "as" | "bpy" | "pa" | "gu" | "or" | "ta" | "te" | "kn"
         | "ml" => {
-            // Indic scripts share the ISCII-derived layout, so the built-in
-            // groups apply at the same *offset-relative* positions regardless of
-            // script.  Groups (from the espeak `*_rules`): A = vowel letters +
-            // signs, B = signs + virama, C = consonants, Y = vowels + signs.
-            // Group **B** is the key — a consonant followed by group B drops its
-            // inherent vowel, which makes conjuncts (`स्त`) collapse correctly.
-            // The table is indexed by `(codepoint - offset) & 0x7f`, and all
-            // Indic offsets are the block start, so index = position within block.
-            let set = |bits: &mut [u8; 256], lo: usize, hi: usize, group: u8| {
-                for b in &mut bits[lo..=hi] {
-                    *b |= 1 << group;
-                }
-            };
-            set(&mut bits, 0x15, 0x39, 2); // consonants → C
-            set(&mut bits, 0x58, 0x5F, 2); // nukta consonant forms → C
-            set(&mut bits, 0x05, 0x14, 0); // independent vowels → A
-            set(&mut bits, 0x05, 0x14, 6); //                       + Y
-            set(&mut bits, 0x3E, 0x4C, 0); // dependent vowel signs → A
-            set(&mut bits, 0x3E, 0x4C, 1); //                        + B
-            set(&mut bits, 0x3E, 0x4C, 6); //                        + Y
-            bits[0x4D] |= 1 << 1; // virama → B (suppresses inherent vowel)
+            set_indic_letters(&mut bits);
+            add_indic_language_letters(&mut bits, lang);
         }
         "si" => {
             // Sinhala (own block, offset 0x0D80).  Same abugida mechanism as the
@@ -832,6 +813,50 @@ fn build_letter_bits(lang: &str) -> Box<[u8; 256]> {
 }
 
 /// Letters promoted to vowels for lang (see set_letter_vowel); empty for languages with none.
+fn set_letter_bits_range(bits: &mut [u8; 256], group: usize, first: usize, last: usize) {
+    bits.iter_mut()
+        .take(last + 1)
+        .skip(first)
+        .for_each(|b| *b |= 1 << group);
+}
+
+fn set_letter_bits(bits: &mut [u8; 256], group: usize, letters: &[usize]) {
+    letters
+        .iter()
+        .for_each(|&ix| set_letter_bits_range(bits, group, ix, ix));
+}
+
+/// Port of `SetIndicLetters()` in `tr_languages.c`.
+fn set_indic_letters(bits: &mut [u8; 256]) {
+    const CONSONANTS2: &[usize] = &[
+        0x02, 0x03, 0x58, 0x59, 0x5a, 0x5b, 0x5c, 0x5d, 0x5e, 0x5f, 0x7b, 0x7c, 0x7e, 0x7f,
+    ];
+    const VOWELS2: &[usize] = &[0x60, 0x61, 0x55, 0x56, 0x57, 0x62, 0x63];
+    set_letter_bits_range(bits, LETTERGP_A, 0x04, 0x14);
+    set_letter_bits_range(bits, LETTERGP_A, 0x3e, 0x4d);
+    set_letter_bits(bits, LETTERGP_A, VOWELS2);
+    set_letter_bits_range(bits, LETTERGP_B, 0x3e, 0x4d);
+    set_letter_bits(bits, LETTERGP_B, VOWELS2);
+    set_letter_bits_range(bits, LETTERGP_C, 0x15, 0x39);
+    set_letter_bits(bits, LETTERGP_C, CONSONANTS2);
+    set_letter_bits_range(bits, LETTERGP_Y, 0x04, 0x14);
+    set_letter_bits_range(bits, LETTERGP_Y, 0x3e, 0x4c);
+    set_letter_bits(bits, LETTERGP_Y, VOWELS2);
+}
+
+/// The groups `SelectTranslator()` adds after `SetIndicLetters()`.
+fn add_indic_language_letters(bits: &mut [u8; 256], lang: &str) {
+    match lang {
+        "bn" | "as" | "bpy" => {
+            set_letter_bits_range(bits, LETTERGP_B, 0x01, 0x01);
+            set_letter_bits_range(bits, LETTERGP_F, 0x3e, 0x4c);
+            set_letter_bits(bits, LETTERGP_C, &[0x70, 0x71]);
+        }
+        "ta" | "kn" | "ml" | "te" => set_letter_bits_range(bits, LETTERGP_B, 0x4e, 0x4e),
+        _ => {}
+    }
+}
+
 fn latin_vowel_letters(lang: &str) -> &'static [u8] {
     let primary = lang.split(['-', '_']).next().unwrap_or(lang);
     match primary {

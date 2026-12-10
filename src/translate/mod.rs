@@ -452,6 +452,10 @@ pub struct LangOptions {
     /// For a switched translator: the digits glued to the front of the word, which
     /// rule pre-contexts such as `1_) st` read.
     pub switched_after: Option<String>,
+    /// For a switched translator: the first language and its stress flags. C's
+    /// `MakePhonemeList` and `CalcPitches` run with that language's translator
+    /// over the whole clause, so its rules pick the clause tonic.
+    pub switched_from: Option<(String, u32)>,
 }
 
 const BREAK_THOUSANDS: u32 = 0x4924_9248;
@@ -1072,6 +1076,7 @@ impl Default for LangOptions {
             switched: false,
             switched_last: false,
             switched_after: None,
+            switched_from: None,
         }
     }
 }
@@ -15041,11 +15046,30 @@ impl Translator {
         own_flags: &mut Vec<bool>,
         out: &mut Vec<PhonemeCode>,
     ) {
-        let (phdata, stress_opts) = (&loaded.phdata, &loaded.stress_opts);
         if own.is_empty() {
             return;
         }
         own_flags.resize(own.len(), false);
+        let opens_switch = self.options.switched && out.is_empty();
+        if opens_switch {
+            own.insert(0, plain_code(crate::phoneme::PHON_SWITCH));
+            own_flags.insert(0, false);
+        }
+        self.run_own_passes(loaded, own, own_flags);
+        if opens_switch && own.first().map(|c| c.code) == Some(crate::phoneme::PHON_SWITCH) {
+            own.remove(0);
+        }
+        out.append(own);
+        own_flags.clear();
+    }
+
+    fn run_own_passes(
+        &self,
+        loaded: &LoadedData,
+        own: &mut Vec<PhonemeCode>,
+        own_flags: &mut Vec<bool>,
+    ) {
+        let (phdata, stress_opts) = (&loaded.phdata, &loaded.stress_opts);
         collapse_repeated_lengthen(own, own_flags);
         apply_voice_replacements(own, phdata, &loaded.replacements);
         own_flags.resize(own.len(), false);
@@ -15057,8 +15081,6 @@ impl Translator {
         if primary_bcp47_subtag(&self.options.lang) == "fr" {
             drop_unsurfaced_liaison(own, phdata);
         }
-        out.append(own);
-        own_flags.clear();
     }
 
     fn finish_clause(
@@ -15094,14 +15116,13 @@ impl Translator {
             );
         }
         let outer_continues = self.options.switched && !self.options.switched_last;
-        let tone_language = crate::dictionary::rules::tone_language(&self.options.lang);
+        let (tonic_lang, tonic_flags) = self.options.switched_from.as_ref().map_or(
+            (self.options.lang.as_str(), stress_opts.stress_flags),
+            |(l, f)| (l.as_str(), *f),
+        );
+        let tone_language = crate::dictionary::rules::tone_language(tonic_lang);
         if !outer_continues && !tone_language && !mode.no_tonic() {
-            promote_clause_tonics(
-                &mut out,
-                phdata,
-                &self.options.lang,
-                stress_opts.stress_flags,
-            );
+            promote_clause_tonics(&mut out, phdata, &self.options.lang, tonic_flags);
         }
         out
     }
@@ -15628,10 +15649,15 @@ impl<'a> CodeBuilder<'a> {
         };
         let emphasized = self.option_emphasis >= 3
             && (replaced_symbol || tokens.get(token_ix).is_some_and(is_word_token));
+        let switched_from = self.tr.options.switched_from.clone().or_else(|| {
+            let flags = self.tr.loaded_data().ok()?.stress_opts.stress_flags;
+            Some((self.tr.options.lang.clone(), flags))
+        });
         if let Some(tr) = self.switch_cache.get_mut(target) {
             tr.switched_emphasized = emphasized;
             tr.options.switched_last = last_in_clause;
             tr.options.switched_after = digits_before;
+            tr.options.switched_from = switched_from;
         }
     }
 
@@ -17362,16 +17388,25 @@ fn consume_word_break_syllabic(phonemes: &[u8], phdata: &PhonemeData) -> Vec<u8>
 
 /// C's phoneme writer prints the syllabic marker only after a non-vowel, so a
 /// letter name coded for another table (`ku ع`) loses a `-` that lands on a vowel.
-fn drop_syllabic_after_vowel(codes: &mut Vec<PhonemeCode>, phdata: &PhonemeData) {
-    let mut prev_vowel = false;
-    codes.retain(|c| {
+/// C's `MakePhonemeList` also gives that vowel the pending stress, which the vowel
+/// has reset to unstressed, so the vowel's own stress mark goes too.
+pub(crate) fn drop_syllabic_after_vowel(codes: &mut Vec<PhonemeCode>, phdata: &PhonemeData) {
+    let kind = |c: &PhonemeCode| (!c.is_boundary).then(|| phdata.get(c.code)).flatten();
+    let is_vowel = |c: &PhonemeCode| kind(c).is_some_and(|p| p.typ == 2);
+    let is_mark = |c: &PhonemeCode| kind(c).is_some_and(|p| p.typ == 1 && p.program == 0);
+    let mut out: Vec<PhonemeCode> = Vec::with_capacity(codes.len());
+    for c in codes.drain(..) {
+        let n = out.len();
         let syllabic = !c.is_boundary && c.code == crate::phoneme::PHON_SYLLABIC;
-        let keep = !(syllabic && prev_vowel);
-        if keep {
-            prev_vowel = !c.is_boundary && phdata.get(c.code).is_some_and(|p| p.typ == 2);
+        if !syllabic || !out.last().is_some_and(is_vowel) {
+            out.push(c);
+            continue;
         }
-        keep
-    });
+        if n >= 2 && is_mark(&out[n - 2]) {
+            out.remove(n - 2);
+        }
+    }
+    *codes = out;
 }
 
 /// Drop a French liaison phoneme that doesn't surface.
@@ -17559,15 +17594,24 @@ pub(crate) fn word_starts(codes: &[PhonemeCode], real: &[usize]) -> Vec<bool> {
     let mut out = Vec::with_capacity(real.len());
     let mut prev_end = 0usize;
     for (n, &i) in real.iter().enumerate() {
-        out.push(
-            n == 0
-                || codes[prev_end..i]
-                    .iter()
-                    .any(|c| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD),
-        );
+        out.push(starts_word(&codes[prev_end..i], n == 0));
         prev_end = i + 1;
     }
     out
+}
+
+/// C's `isWordStart` tests the word's source index, which a word that opens
+/// with a language switch gives to the `phonSWITCH` entry, not to its first sound.
+fn starts_word(gap: &[PhonemeCode], first: bool) -> bool {
+    let is_break = |c: &PhonemeCode| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD;
+    let after_break = match gap.iter().rposition(is_break) {
+        Some(b) => &gap[b + 1..],
+        None if first => gap,
+        None => return false,
+    };
+    !after_break
+        .iter()
+        .any(|c| c.code == crate::phoneme::PHON_SWITCH)
 }
 
 /// C's `CountVowelPosition`, which `isFirstVowel`/`isSecondVowel` test on any phoneme, kept as a
@@ -17647,6 +17691,13 @@ fn stress_levels_by(
             PHON_STRESS_P => pending = 4,
             PHON_STRESS_P2 => pending = 5,
             PHON_STRESS_TONIC => pending = 6,
+            crate::phoneme::PHON_SYLLABIC => {
+                if let Some(prev) = i.checked_sub(1).and_then(|p| level.get_mut(p)) {
+                    if *prev != NO_STRESS_LEVEL {
+                        *prev = pending;
+                    }
+                }
+            }
             _ => {
                 if is_vowel(i, c) {
                     level[i] = pending;
