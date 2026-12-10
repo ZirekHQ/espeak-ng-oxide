@@ -9,6 +9,7 @@
 //! bytes  8..rules_offset  : hash buckets (word list)
 //! bytes  rules_offset..   : translation rule groups
 //! ```
+#![deny(clippy::cast_possible_truncation)]
 
 use std::path::Path;
 
@@ -565,7 +566,7 @@ fn build_groups(data: &[u8], rules_offset: usize) -> Result<Groups, Error> {
                 _ => {
                     // Two-letter group
                     if g.groups2_start[c as usize] == 255 {
-                        g.groups2_start[c as usize] = n_groups2 as u8;
+                        g.groups2_start[c as usize] = u8::try_from(n_groups2).unwrap_or(u8::MAX);
                     }
                     g.groups2_count[c as usize] = g.groups2_count[c as usize].saturating_add(1);
                     let key = (c as u16) | ((c2 as u16) << 8);
