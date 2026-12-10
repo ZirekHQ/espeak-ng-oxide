@@ -8158,9 +8158,24 @@ fn precedes_respelled_word(tokens: &[Token], entries: &[TranslateEntry], ix: usi
         .is_some_and(|j| entries.get(j).is_some_and(|e| e.word_group == Some(j)))
 }
 
+/// C `TranslateClause` flags the last word before a hyphen join, with only blanks and the
+/// paired hyphens of a dash run between them.
+fn hyphen_follows(tokens: &[Token], ix: usize) -> bool {
+    tokens
+        .iter()
+        .skip(ix + 1)
+        .find(|t| {
+            !matches!(
+                t,
+                Token::Space | Token::Punctuation('-') | Token::Operator('-')
+            )
+        })
+        .is_some_and(|t| matches!(t, Token::WordJoin))
+}
+
 fn hyphen_flags_at(tokens: &[Token], ix: usize) -> u32 {
     let joined_before = ix > 0 && matches!(tokens[ix - 1], Token::WordJoin);
-    let joined_after = matches!(tokens.get(ix + 1), Some(Token::WordJoin));
+    let joined_after = hyphen_follows(tokens, ix);
     (if joined_before {
         crate::dictionary::FLAG_HYPHEN
     } else {
@@ -8312,6 +8327,27 @@ fn join_dot_hyphen(tokens: &mut [Token]) {
         .collect();
     for ix in hyphens {
         tokens[ix] = Token::WordJoin;
+    }
+}
+
+/// C `TranslateClause` blanks a run of hyphens in pairs. The last hyphen of an odd run of three
+/// or more, before a letter, follows that blank, so C reads it as a hyphen joining the words.
+fn join_odd_dash_run(tokens: &mut [Token]) {
+    let is_dash = |t: &Token| matches!(t, Token::Punctuation('-') | Token::Operator('-'));
+    let mut run = 0usize;
+    let mut joins = Vec::new();
+    for (ix, pair) in tokens.windows(2).enumerate() {
+        let [cur, next] = pair else { continue };
+        run = if is_dash(cur) { run + 1 } else { 0 };
+        let before_letter = matches!(next, Token::Word(w) if w.starts_with(char::is_alphabetic));
+        if run >= 3 && run % 2 == 1 && ix >= run && before_letter {
+            joins.push(ix);
+        }
+    }
+    for ix in joins {
+        if let Some(t) = tokens.get_mut(ix) {
+            *t = Token::WordJoin;
+        }
     }
 }
 
@@ -12834,7 +12870,7 @@ pub(crate) fn build_translate_entries(
                     next_word,
                     follow: follow_text(tokens, token_ix + 1, &options.lang),
                     emphasized_words: word_emphasis_mask(tokens, emphasized, token_ix),
-                    hyphen_after: matches!(tokens.get(token_ix + 1), Some(Token::WordJoin)),
+                    hyphen_after: hyphen_follows(tokens, token_ix),
                     hyphen_flags: hyphen_flags_at(tokens, token_ix),
                     prev_tail: word_tail(
                         digits_glued_before(tokens, token_ix).or(prev_word.as_deref()),
@@ -14929,6 +14965,7 @@ impl Translator {
         tokens = announce_clause_punctuation(tokens, &self.translation_options(mode));
         suppress_abbreviation_periods(&mut tokens);
         join_dot_hyphen(&mut tokens);
+        join_odd_dash_run(&mut tokens);
         join_spaced_letter_dots(
             &mut tokens,
             &|tokens, level| list_takes_phrase(tokens, dict, lang, level),
@@ -16033,7 +16070,12 @@ impl<'a> CodeBuilder<'a> {
         for _ in open_pauses..pauses + left_over {
             self.codes.push(plain_code(crate::phoneme::PHON_PAUSE));
         }
-        if closed && !only_pauses_since_clause_start(&self.codes) {
+        let joins_next = tokens
+            .iter()
+            .skip(token_ix)
+            .find(|t| !matches!(t, Token::Punctuation('-') | Token::Operator('-')))
+            .is_some_and(|t| matches!(t, Token::WordJoin));
+        if closed && !joins_next && !only_pauses_since_clause_start(&self.codes) {
             self.codes.push(end_word_code());
         }
         self.from_dict.resize(self.codes.len(), false);
