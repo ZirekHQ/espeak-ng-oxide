@@ -17389,7 +17389,8 @@ fn consume_word_break_syllabic(phonemes: &[u8], phdata: &PhonemeData) -> Vec<u8>
 /// C's phoneme writer prints the syllabic marker only after a non-vowel, so a
 /// letter name coded for another table (`ku ع`) loses a `-` that lands on a vowel.
 /// C's `MakePhonemeList` also gives that vowel the pending stress, which the vowel
-/// has reset to unstressed, so the vowel's own stress mark goes too.
+/// has reset to unstressed, so the vowel's own stress mark goes too. A
+/// [`CodeMarker::SyllabicAfterVowel`] takes the marker's place.
 pub(crate) fn drop_syllabic_after_vowel(codes: &mut Vec<PhonemeCode>, phdata: &PhonemeData) {
     let kind = |c: &PhonemeCode| (!c.is_boundary).then(|| phdata.get(c.code)).flatten();
     let is_vowel = |c: &PhonemeCode| kind(c).is_some_and(|p| p.typ == 2);
@@ -17402,9 +17403,14 @@ pub(crate) fn drop_syllabic_after_vowel(codes: &mut Vec<PhonemeCode>, phdata: &P
             out.push(c);
             continue;
         }
-        if n >= 2 && is_mark(&out[n - 2]) {
-            out.remove(n - 2);
-        }
+        let held = (n >= 2 && is_mark(&out[n - 2]))
+            .then(|| out.remove(n - 2))
+            .and_then(|mark| phdata.get(mark.code))
+            .map(|mark| mark.std_length);
+        out.push(PhonemeCode {
+            marker: Some(CodeMarker::SyllabicAfterVowel(held)),
+            ..Default::default()
+        });
     }
     *codes = out;
 }
@@ -18752,6 +18758,11 @@ pub enum CodeMarker {
     /// A line C prints to the phoneme trace while it translates the clause
     /// (`replace_trace`); no synthesis step reads it.
     Replaced(String),
+    /// A syllabic marker followed the vowel before it, and the vowel's stress mark
+    /// was dropped with it. C's `MakePhonemeList` lowers that vowel, but the
+    /// consonants after it keep the stress the vowel had: this one, or the vowel's
+    /// own when it had no mark.
+    SyllabicAfterVowel(Option<u8>),
 }
 
 fn push_replaced(codes: &mut Vec<PhonemeCode>, lines: &[String]) {

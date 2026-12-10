@@ -2,6 +2,8 @@
 // the letter groups make `ॠ` a vowel letter, a syllabic marker after a vowel leaves that vowel
 // unstressed, and a word that opens with a language switch keeps its first vowel from the
 // word-start rule. A switched word's clause tonic follows the first language's stress flags.
+// C `TranslateWord2` gives the consonants after that vowel the stress the marker took from it,
+// so the word stays stressed.
 // Expected values come from `espeak-ng -q -x|--ipa <options> <text>` and
 // `espeak-ng <options> -w out.wav <text>` (sample count and FNV-1a 64 hash of the PCM
 // bytes), C f0fb11a8.
@@ -91,6 +93,23 @@ const CASES: [Case; 8] = [
 #[test]
 fn devanagari_vocalic_r_reads_as_c_reads_it() {
     let cases = CASES.map(|(options, input, x, ipa, samples, hash)| {
+        (options.to_vec(), input, (x, ipa, 2 * samples, hash))
+    });
+    assert_spoken((&[], &["--"]), cases);
+}
+
+const CARRIED: [Case; 1] = [(
+    &["-v", "en"],
+    "ॠॠ",
+    "(hi)@rr'@2rr(en)",
+    "(hi)ərɾˈərɾ(en)",
+    13884,
+    0x32534f7ac569cfba,
+)];
+
+#[test]
+fn consonants_keep_the_stress_a_syllabic_marker_takes_from_a_vowel() {
+    let cases = CARRIED.map(|(options, input, x, ipa, samples, hash)| {
         (options.to_vec(), input, (x, ipa, 2 * samples, hash))
     });
     assert_spoken((&[], &["--"]), cases);

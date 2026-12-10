@@ -447,7 +447,12 @@ fn run_programs(items: Vec<Item>, first: Ctx, alts: &AltLangs) -> Vec<Item> {
             resolve_virtual_phonemes_in_codes(run, ctx.phdata, &from_dict, ctx.stress.reduce);
         }
         let skip = usize::from(after_switch && run.first().map(|c| c.code) == Some(PHON_SWITCH));
-        out.extend(run.drain(..).skip(skip).map(|c| Item::Ph(c.code)));
+        out.extend(
+            run.drain(..)
+                .skip(skip)
+                .filter(|c| c.marker.is_none())
+                .map(|c| Item::Ph(c.code)),
+        );
     }
     let mut out = Vec::with_capacity(items.len());
     let mut run: Vec<PhonemeCode> = Vec::new();

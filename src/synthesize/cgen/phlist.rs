@@ -50,6 +50,10 @@ pub struct Ph {
     pub source: Option<SourceIx>,
     /// The phoneme table a `phonSWITCH` entry selects (C's `phoneme_tab_list[tone_ph].name`).
     pub switch_name: Option<String>,
+    /// The stress C's `TranslateWord2` gives a phoneme that is not a vowel: the
+    /// last vowel's, or the next vowel's when it stands just before that vowel.
+    /// It counts toward the word stress only.
+    pub held_stress: u8,
 }
 
 /// What a tone phoneme's program selects: phondata offsets of its pitch and
@@ -84,6 +88,7 @@ impl Ph {
             tone_env: ToneEnv::default(),
             source: None,
             switch_name: None,
+            held_stress: 0,
         }
     }
 
@@ -248,6 +253,7 @@ struct ListBuilder<'a> {
     word_source: Option<SourceIx>,
     carried: u8,
     split_word: bool,
+    held: u8,
 }
 
 impl<'a> ListBuilder<'a> {
@@ -282,6 +288,7 @@ impl<'a> ListBuilder<'a> {
             word_source: None,
             carried: 0,
             split_word: false,
+            held: 0,
         }
     }
 
@@ -310,6 +317,7 @@ impl<'a> ListBuilder<'a> {
             CodeMarker::PromotedTonic(original) => self.promoted = Some(*original),
             CodeMarker::InsertedPause(units) => self.inserted = Some(*units),
             CodeMarker::LangSwitch(lang) => self.switch_language(idx, lang),
+            CodeMarker::SyllabicAfterVowel(before) => self.lower_vowel(*before),
             _ => {}
         }
     }
@@ -355,6 +363,7 @@ impl<'a> ListBuilder<'a> {
         self.newword |= PHLIST_START_OF_WORD | std::mem::take(&mut self.carried);
         self.prev_vowel = None;
         self.next_tone = None;
+        self.held = 0;
     }
 
     fn apply_control_phoneme(&mut self, c: &PhonemeCode, t: &PhonemeTab) -> bool {
@@ -401,7 +410,30 @@ impl<'a> ListBuilder<'a> {
         if let Some(last) = self.list.last_mut() {
             last.synthflags |= SFLAG_SYLLABLE;
             last.stresslevel = self.stress.unwrap_or(1);
+            last.held_stress = 0;
             self.prev_vowel = Some(self.list.len() - 1);
+        }
+    }
+
+    fn lower_vowel(&mut self, before: Option<u8>) {
+        if let Some(last) = self.list.last() {
+            self.held = before.unwrap_or(last.stresslevel);
+            self.syllabify_last();
+        }
+    }
+
+    fn hold_stress(&mut self, p: &mut Ph, before: Insert) {
+        if p.inserted || before == Insert::Neighbour {
+            return;
+        }
+        if p.typ != PH_VOWEL {
+            p.held_stress = self.held;
+            return;
+        }
+        self.held = p.stresslevel;
+        let after_consonant = self.prev_vowel.is_some_and(|v| v + 1 != self.list.len());
+        if let Some(prev) = self.list.last_mut().filter(|_| after_consonant) {
+            prev.held_stress = p.stresslevel;
         }
     }
 
@@ -439,6 +471,7 @@ impl<'a> ListBuilder<'a> {
             self.bare.push(self.list.len());
         }
         self.take_inserted_pause(&mut p, t.typ);
+        self.hold_stress(&mut p, before);
         self.track_insert_state(&mut p, before, t.typ);
         if !self.pending.is_empty() {
             p.synthflags |= SFLAG_EMBEDDED;
@@ -552,7 +585,7 @@ fn set_word_stress(list: &mut [Ph]) -> u8 {
         }
         let top = list[start..end]
             .iter()
-            .map(|p| p.stresslevel)
+            .map(|p| p.stresslevel.max(p.held_stress))
             .max()
             .unwrap_or(0);
         list[start..end].iter_mut().for_each(|p| p.wordstress = top);
