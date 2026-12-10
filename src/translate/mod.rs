@@ -12356,8 +12356,9 @@ fn symbols_after_word(tokens: &[Token], at: usize) -> Option<(usize, String)> {
 }
 
 /// The unstressed reading of one symbol of a run: C's rules first, then `LookupLetter` with a
-/// next byte of -1, which takes the character's own list entry.  `None` when the character
-/// needs another language, which re-translates the whole word in C.
+/// next byte of -1, which takes the character's own list entry.  C's `Lookup` reads only the
+/// first word of a replacement text.  `None` when the character needs another language, which
+/// re-translates the whole word in C.
 fn run_symbol_reading(
     c: char,
     dict: &Dictionary,
@@ -12413,11 +12414,38 @@ fn run_symbol_reading(
             english_word(c).is_none().then(Vec::new)
         };
     };
-    let by_list = PosExpect {
-        defer_stress: true,
-        ..PosExpect::default()
+    let replacement = String::from_utf8_lossy(&entry.phonemes);
+    let first_replaced_word = (entry.flags1.textmode() != options.reversed_textmode)
+        .then(|| replacement.trim_end_matches('\0').split_whitespace().next())
+        .flatten();
+    let wr = match first_replaced_word {
+        Some(word) => word_to_phonemes_pos(
+            word,
+            dict,
+            phdata,
+            stress_opts,
+            options,
+            PosExpect::default(),
+        ),
+        None => {
+            let by_list = PosExpect {
+                defer_stress: true,
+                ..PosExpect::default()
+            };
+            word_to_phonemes_pos(&key, dict, phdata, stress_opts, options, by_list)
+        }
     };
-    let wr = word_to_phonemes_pos(&key, dict, phdata, stress_opts, options, by_list);
+    let unlisted_replacement = first_replaced_word.is_some()
+        && !wr.found_in_list
+        && wr.dict_flags == 0
+        && spoken(wr.phonemes.clone()).is_some_and(|p| p.first().is_some_and(|&b| b != 0));
+    if unlisted_replacement
+        && primary_bcp47_subtag(&options.lang) != "en"
+        && !has_underscore_name(dict, c, options.dict_condition)
+        && english_word(c).is_some()
+    {
+        return None;
+    }
     let max3 = symbol_entry_flags(c, entry.flags1.0, options.reversed_textmode)
         & crate::dictionary::FLAG_MAX3
         != 0;
