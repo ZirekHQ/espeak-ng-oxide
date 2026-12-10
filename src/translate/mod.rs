@@ -2525,7 +2525,7 @@ impl Tokenizer<'_, '_> {
     /// Inline phonemes: `[[ mnemonics ]]`, read verbatim to the closing `]]`.
     fn inline_phonemes(&mut self) {
         self.chars.next();
-        let mut content = String::new();
+        let mut content = self.glued_punctuation();
         while let Some(nc) = self.chars.next() {
             if nc == ']' && self.chars.next_if(|&n| n == ']').is_some() {
                 break;
@@ -2538,6 +2538,21 @@ impl Tokenizer<'_, '_> {
             self.chars.next();
             self.tokens.push(Token::WordJoin);
         }
+    }
+
+    /// C `TranslateClause` keeps punctuation in the word that the phoneme text opened right
+    /// after it continues, and `EncodePhonemes` drops that word unless the punctuation is a
+    /// phoneme mnemonic. C has its own branches for an apostrophe, `-` and `_`.
+    fn glued_punctuation(&mut self) -> String {
+        let mut glued = Vec::new();
+        while let Some(&Token::Punctuation(p)) = self.tokens.last() {
+            if matches!(p, '\'' | '-' | '_') {
+                break;
+            }
+            glued.push(p);
+            self.tokens.pop();
+        }
+        glued.into_iter().rev().collect()
     }
 
     /// A decimal point with no integer part.
