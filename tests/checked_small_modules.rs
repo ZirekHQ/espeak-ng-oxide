@@ -5,9 +5,10 @@
 // `<voice>`, `<prosody>` and `<emphasis>` (`CalcPitches`), `GetTranslatedPhonemeString`
 // IPA, `CalcPitches_Tone` for Vietnamese and Cantonese, `CalcLengths` stop and fricative
 // clusters, and SSML `<break strength>`, `<say-as>` and `<audio>` fallback text
-// (`ProcessSsmlTag`). Expected values come from `espeak-ng -q -x|--ipa <options> <text>`
-// and `espeak-ng <options> -w out.wav <text>` (sample count and FNV-1a 64 hash of the
-// PCM bytes), C f0fb11a8.
+// (`ProcessSsmlTag`), `TranslateLetter` letters from other alphabets, the unstressed-vowel pass
+// of `MakePhonemeList`, and SSML voice switches (`SpeakNextClause`). Expected values come from
+// `espeak-ng -q -x|--ipa <options> <text>` and `espeak-ng <options> -w out.wav <text>`
+// (sample count and FNV-1a 64 hash of the PCM bytes), C f0fb11a8.
 
 #[path = "common/spoken.rs"]
 mod spoken;
@@ -24,7 +25,7 @@ type Case = (
     u64,
 );
 
-const CASES: [Case; 20] = [
+const CASES: [Case; 23] = [
     (
         &["-v", "en"],
         "é æ ɐ ʃ",
@@ -184,6 +185,30 @@ const CASES: [Case; 20] = [
         "ˌeɪbˌiːsˈiː\nfˈɔːlbak",
         30508,
         0x4b89c1a114c56e15,
+    ),
+    (
+        &["-v", "en"],
+        "Ω ж ש",
+        "'oUmIg@_ Z'E: h'i:bru:Sin_",
+        "ˈəʊmɪɡə ʒˈɛː hˈiːbɹuːʃin",
+        33943,
+        0x514e9b078bf57390,
+    ),
+    (
+        &["-v", "en"],
+        "the international organisation of unusual anniversaries",
+        "DI2; ,Int3n'aS@-n@L ,O@ga#naIz'eIS@n 0v Vnj'u:Zu:@L ,anIv'3:s@riz",
+        "ðɪ ˌɪntənˈaʃənəl ˌɔːɡɐnaɪzˈeɪʃən ɒv ʌnjˈuːʒuːəl ˌanɪvˈɜːsəɹiz",
+        69444,
+        0x15cbfbdc24c0149e,
+    ),
+    (
+        &["-v", "en", "-m"],
+        "<speak>one <voice name=\"fr\">deux trois</voice> four <voice name=\"de\">fünf</voice></speak>",
+        "w,0n\nd'Y trw'a\nf'o@\nf'ynf",
+        "wˌɒn\ndˈø tʁwˈa\nfˈɔː\nfˈʏnf",
+        36414,
+        0x848b123d667bebd2,
     ),
 ];
 

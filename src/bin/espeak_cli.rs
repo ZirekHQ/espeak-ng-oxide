@@ -701,16 +701,20 @@ fn voice_line(v: &Voice) -> String {
         format!("{:>3}", v.age)
     };
     let name = v.name.replace(' ', "_");
+    let ((lang, priority), others) = match v.languages.split_first() {
+        Some(((lang, priority), others)) => ((lang.as_str(), *priority), others),
+        None => (("", 0), &[][..]),
+    };
     let mut line = format!(
         "{:>2}  {}{}/{}      {} {} ",
-        v.languages[0].1,
-        pad_bytes(&v.languages[0].0, 15),
+        priority,
+        pad_bytes(lang, 15),
         age,
         v.gender,
         pad_bytes(&name, 18),
         pad_bytes(&v.file, 20),
     );
-    for (code, prio) in &v.languages[1..] {
+    for (code, prio) in others {
         line.push_str(&format!("({code} {prio})"));
     }
     line
@@ -789,8 +793,11 @@ fn decode_phonemes(codes: &[u8], phdata: &PhonemeData) -> String {
         let Some(ph) = phdata.get(c) else { continue };
         // `phSTRESS` == 1
         if ph.typ == 1 && ph.std_length <= 4 && ph.program == 0 {
-            if ph.std_length > 1 {
-                out.push(STRESS_CHARS[ph.std_length as usize]);
+            if let Some(&mark) = STRESS_CHARS
+                .get(usize::from(ph.std_length))
+                .filter(|_| ph.std_length > 1)
+            {
+                out.push(mark);
             }
         } else {
             out.push_str(&ph.mnemonic_str());
@@ -1090,12 +1097,14 @@ fn fgets_chunks(bytes: &[u8]) -> Vec<&[u8]> {
     let mut out = Vec::new();
     while !rest.is_empty() {
         let limit = rest.len().min(999);
-        let end = rest[..limit]
+        let end = rest
             .iter()
+            .take(limit)
             .position(|&b| b == b'\n')
             .map_or(limit, |p| p + 1);
-        out.push(&rest[..end]);
-        rest = &rest[end..];
+        let (line, tail) = rest.split_at(end);
+        out.push(line);
+        rest = tail;
     }
     out
 }
@@ -1200,8 +1209,12 @@ fn write_split_wavs(
         limit,
     );
     for (n, w) in cuts.windows(2).enumerate() {
+        let part = match w {
+            &[from, to] => pcm.get(from..to).unwrap_or_default(),
+            _ => &[],
+        };
         let mut buf = Vec::new();
-        write_wav_16_mono(&mut buf, &pcm[w[0]..w[1]], rate)
+        write_wav_16_mono(&mut buf, part, rate)
             .map_err(|e| std::io::Error::other(format!("{e}")))?;
         std::fs::write(split_part_path(path, n + 1), &buf)?;
     }
