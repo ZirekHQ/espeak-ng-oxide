@@ -1,7 +1,9 @@
 // Checked reads in the small translate and synthesis modules must keep C's output:
 // `LookupAccentedLetter` letters, Mandarin tone sandhi, `LookupNum2` ordinals and
-// `NUM_SINGLE_STRESS`, dotted abbreviations, `LoadVoice` tunes, and `SetSpeed` above
-// 350 words per minute. Expected values come from `espeak-ng -q -x|--ipa <options> <text>`
+// `NUM_SINGLE_STRESS`, dotted abbreviations, `LoadVoice` tunes and formants, `SetSpeed` above
+// 350 words per minute, `DoSample2` noise samples, the Speech Player `klatt 6` noise, SSML
+// `<voice>`, `<prosody>` and `<emphasis>` (`CalcPitches`), and `GetTranslatedPhonemeString`
+// IPA. Expected values come from `espeak-ng -q -x|--ipa <options> <text>`
 // and `espeak-ng <options> -w out.wav <text>` (sample count and FNV-1a 64 hash of the
 // PCM bytes), C f0fb11a8.
 
@@ -20,7 +22,7 @@ type Case = (
     u64,
 );
 
-const CASES: [Case; 9] = [
+const CASES: [Case; 15] = [
     (
         &["-v", "en"],
         "é æ ɐ ʃ",
@@ -92,6 +94,54 @@ const CASES: [Case; 9] = [
         "spˈiːd tˈɛst wˈɜːdz",
         13510,
         0xa9826da894cf7dfa,
+    ),
+    (
+        &["-v", "en+klatt6"],
+        "she sells fish",
+        "Si: s'Elz f'IS",
+        "ʃiː sˈɛlz fˈɪʃ",
+        25010,
+        0x6e817a10122905ae,
+    ),
+    (
+        &["-v", "en+adam"],
+        "six thick fish",
+        "s'Iks T'Ik f'IS",
+        "sˈɪks θˈɪk fˈɪʃ",
+        26765,
+        0x7ad2184598c4766b,
+    ),
+    (
+        &["-v", "en+m3"],
+        "formant voice",
+        "f'O@m@nt v'OIs",
+        "fˈɔːmənt vˈɔɪs",
+        24926,
+        0x0d135c4759f81f4e,
+    ),
+    (
+        &["-v", "en", "-m"],
+        "<speak>this is <emphasis>very</emphasis> good</speak>",
+        "DIs Iz_! v'Eri g'Ud",
+        "ðɪs ɪz vˈɛɹi ɡˈʊd",
+        28901,
+        0xfb8dbaf09820f12a,
+    ),
+    (
+        &["-v", "en", "-m"],
+        "<speak>one <voice name=\"de\">zwei</voice> <prosody rate=\"150%\" pitch=\"+10%\">three</prosody></speak>",
+        "w,0n\ntsv'aI\nTr'i:",
+        "wˌɒn\ntsvˈaɪ\nθɹˈiː",
+        27415,
+        0x58283aaee499f8df,
+    ),
+    (
+        &["-v", "en", "-m"],
+        "<speak><prosody rate=\"1.5e0\">fast words</prosody></speak>",
+        "f'aast w'3:dz",
+        "fˈast wˈɜːdz",
+        19549,
+        0xa4e01273ba293eac,
     ),
 ];
 
