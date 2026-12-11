@@ -195,6 +195,7 @@ pub struct UriCall {
 /// What only markup has: a phoneme line per clause and the reader's URI callbacks.
 pub struct MarkupReport {
     pub lines: Vec<String>,
+    pub replaced: Vec<Vec<String>>,
     pub uri_calls: Vec<UriCall>,
 }
 
@@ -342,6 +343,7 @@ fn render_clauses(
     let markup = MarkupReport {
         uri_calls: uri_calls(log, &done.uri_clauses),
         lines: done.phoneme_lines,
+        replaced: done.replace_lines,
     };
     Ok(Rendered {
         clauses,

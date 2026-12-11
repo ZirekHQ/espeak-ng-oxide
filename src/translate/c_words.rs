@@ -5,6 +5,7 @@
 //! after a digit, punctuation after a letter, a capital after a lower-case letter, ...).  The
 //! tokenizer cuts differently, so this walks the same characters the way C does and only keeps
 //! what the events need: how many words C made, and where each one starts and how long it is.
+#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::letters;
 use super::plain_events::next_position;
@@ -92,10 +93,8 @@ pub(crate) fn cut_words(
 ) -> Vec<CutWord> {
     let top = charix.len().saturating_sub(1);
     let mut ix = charix.to_vec();
-    ix.resize(top + 4, 0);
-    ix[top + 1] = 0;
-    ix[top + 2] = 0x7fff;
-    ix[top + 3] = 0;
+    ix.resize(top + 1, 0);
+    ix.extend([0, 0x7fff, 0]);
     let mut cut = Cut {
         o,
         source: text.bytes().chain([0, 0, 0, 0]).collect(),
@@ -161,7 +160,7 @@ impl CutWord {
 /// for the word it lies inside when C translated that one word in several pieces.
 pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord]) {
     let switched: Vec<bool> = (0..codes.len())
-        .map(|i| opens_switch(&codes[i..]))
+        .map(|i| opens_switch(codes.get(i..).unwrap_or_default()))
         .collect();
     let cut: Vec<CutWord> = cut.iter().copied().filter(|w| !w.silent).collect();
     let starts = codes.iter().filter(|c| c.source.is_some()).count();
@@ -336,7 +335,9 @@ impl Cut<'_> {
             return None;
         }
         if next_in == u32::from('n') && afrikaans {
-            self.source[source_index] = b' ';
+            if let Some(b) = self.source.get_mut(source_index) {
+                *b = b' ';
+            }
         }
         Some(SCHWA)
     }
@@ -396,7 +397,7 @@ impl Cut<'_> {
 
     /// `utf8_in`: the character at byte `j` and its length.
     fn char_at(&self, j: usize) -> (u32, usize) {
-        let rest = &self.source[j.min(self.source.len())..];
+        let rest = self.source.get(j..).unwrap_or_default();
         let n = match rest.first() {
             Some(b) if *b >= 0xf0 => 4,
             Some(b) if *b >= 0xe0 => 3,
@@ -443,12 +444,11 @@ impl Cut<'_> {
         if matches!(self.byte(at), b'+' | b'-') {
             at += 1;
         }
-        let digits = self.source[at.min(self.source.len())..]
-            .iter()
-            .take_while(|b| b.is_ascii_digit())
-            .count();
-        let value = std::str::from_utf8(&self.source[at..at + digits])
-            .ok()
+        let rest = self.source.get(at..).unwrap_or_default();
+        let digits = rest.iter().take_while(|b| b.is_ascii_digit()).count();
+        let value = rest
+            .get(..digits)
+            .and_then(|d| std::str::from_utf8(d).ok())
             .and_then(|s| s.parse::<i32>().ok());
         at += digits;
         let letter = self.byte(at);
@@ -561,7 +561,11 @@ impl Cut<'_> {
             s.source_index = end;
         }
         s.prev_in_save = s.prev_in;
-        (srcix..s.source_index).for_each(|j| self.source[j] = b' ');
+        self.source
+            .iter_mut()
+            .take(s.source_index)
+            .skip(srcix)
+            .for_each(|b| *b = b' ');
         s.source_index = srcix;
         Flow::Skip
     }
@@ -692,8 +696,7 @@ impl Cut<'_> {
                 s.next_nospace = true;
             }
         } else if s.prev_out == 0x20
-            && s.sbuf.len() >= 2
-            && is_digit09(s.sbuf[s.sbuf.len() - 2])
+            && s.sbuf.iter().rev().nth(1).is_some_and(|&x| is_digit09(x))
             && !is_digit09(s.prev_in)
         {
             s.insert_space_before_word();
@@ -729,7 +732,10 @@ impl Cut<'_> {
 
     fn split_capital_after_lower(&self, s: &mut Scan, st: &mut Step) {
         let o = self.o;
-        let word = s.sbuf[s.cur.start.min(s.sbuf.len())..]
+        let word = s
+            .sbuf
+            .get(s.cur.start..)
+            .unwrap_or_default()
             .iter()
             .filter_map(|&x| char::from_u32(x));
         let keeps = o.irish_prefix_capitals
@@ -1035,7 +1041,10 @@ fn emoji_joins(s: &Scan, c: u32) -> (bool, bool) {
         return (false, false);
     }
     if is_regional_indicator(c) && is_regional_indicator(s.prev_out) {
-        let n_ri = s.sbuf[s.cur.start.min(s.sbuf.len())..]
+        let n_ri = s
+            .sbuf
+            .get(s.cur.start..)
+            .unwrap_or_default()
             .iter()
             .rev()
             .take_while(|&&x| is_regional_indicator(x))

@@ -25,6 +25,7 @@
 //! punctuation icons with [`EspeakNg::add_soundicon`](crate::EspeakNg::add_soundicon)
 //! and enable SSML `<audio>` with
 //! [`EspeakNg::set_markup`](crate::EspeakNg::set_markup).
+#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -117,8 +118,10 @@ impl SoundIconTable {
     ) -> Result<usize> {
         // If this character is already registered, reload it in place.
         if let Some(idx) = self.icons.iter().position(|i| i.name == Some(ch)) {
-            self.icons[idx].filename = Some(path.into());
-            self.icons[idx].samples.clear();
+            if let Some(icon) = self.icons.get_mut(idx) {
+                icon.filename = Some(path.into());
+                icon.samples.clear();
+            }
             self.load(idx, base_dir, &IconBudget::default())?;
             return Ok(idx);
         }
@@ -145,9 +148,7 @@ impl SoundIconTable {
     /// file can't be loaded.
     pub fn lookup_punct(&mut self, ch: char, base_dir: &Path) -> Option<usize> {
         let idx = self.icons.iter().position(|i| i.name == Some(ch))?;
-        if self.icons[idx].samples.is_empty()
-            && self.load(idx, base_dir, &self.budget.clone()).is_err()
-        {
+        if self.is_unloaded(idx) && self.load(idx, base_dir, &self.budget.clone()).is_err() {
             return None;
         }
         Some(idx)
@@ -162,7 +163,7 @@ impl SoundIconTable {
             .iter()
             .position(|i| i.filename.as_deref() == Some(path.as_path()))
         {
-            if self.icons[idx].samples.is_empty() {
+            if self.is_unloaded(idx) {
                 self.load(idx, base_dir, &self.budget.clone())?;
             }
             return Ok(idx);
@@ -180,11 +181,16 @@ impl SoundIconTable {
         Ok(idx)
     }
 
+    fn is_unloaded(&self, idx: usize) -> bool {
+        self.icons.get(idx).is_some_and(|i| i.samples.is_empty())
+    }
+
     /// Decode the WAV file for icon `idx` into mono 16-bit PCM at the table rate.
     fn load(&mut self, idx: usize, base_dir: &Path, budget: &IconBudget) -> Result<()> {
-        let fname = self.icons[idx]
-            .filename
-            .clone()
+        let fname = self
+            .icons
+            .get(idx)
+            .and_then(|i| i.filename.clone())
             .ok_or_else(|| Error::InvalidData("soundicon has no filename".into()))?;
         let full = resolve_path(&fname, base_dir);
         let bytes = read_bounded(&full, budget)?;
@@ -199,7 +205,10 @@ impl SoundIconTable {
             }
             Ok(samples)
         });
-        self.icons[idx].samples = samples?;
+        let samples = samples?;
+        if let Some(icon) = self.icons.get_mut(idx) {
+            icon.samples = samples;
+        }
         Ok(())
     }
 }
@@ -347,23 +356,23 @@ fn split_with(
         };
     }
 
-    while i < chars.len() {
+    while let Some(&c) = chars.get(i) {
         if markup
-            && chars[i] == '<'
+            && c == '<'
             && chars
                 .get(i + 1)
                 .is_some_and(|&c| c == '/' || c == '!' || c == '?' || c.is_alphabetic())
         {
             // C's ReadClause swallows a whole SSML tag up to `>` before any punctuation lookup.
-            let end = chars[i..]
+            let rest = chars.get(i..).unwrap_or_default();
+            let len = rest
                 .iter()
                 .position(|&c| c == '>')
-                .map_or(chars.len(), |p| i + p + 1);
-            cur.extend(&chars[i..end]);
-            i = end;
+                .map_or(rest.len(), |p| p + 1);
+            cur.extend(rest.iter().take(len));
+            i += len;
             continue;
         }
-        let c = chars[i];
         if let Some(idx) = *icons.entry(c).or_insert_with(|| lookup(c)) {
             flush!();
             pieces.push(Piece::Icon(idx));
@@ -390,9 +399,28 @@ pub fn decode_wav_mono16(bytes: &[u8], target_rate: u32) -> Result<Vec<i16>> {
     decode_bounded(bytes, target_rate, MAX_TABLE_SAMPLES)
 }
 
+// `WAVE_FORMAT_EXTENSIBLE` keeps the real format tag in its SubFormat GUID at offset 24.
+fn parse_fmt(body: &[u8], size: usize) -> Option<(u16, u16, u32, u16)> {
+    let &[a0, a1, c0, c1, r0, r1, r2, r3, _, _, _, _, _, _, b0, b1, ref ext @ ..] = body else {
+        return None;
+    };
+    let format = match ext {
+        &[_, _, _, _, _, _, _, _, g0, g1, ..] if size >= 26 && [a0, a1] == [0xFE, 0xFF] => {
+            u16::from_le_bytes([g0, g1])
+        }
+        _ => u16::from_le_bytes([a0, a1]),
+    };
+    Some((
+        format,
+        u16::from_le_bytes([c0, c1]),
+        u32::from_le_bytes([r0, r1, r2, r3]),
+        u16::from_le_bytes([b0, b1]),
+    ))
+}
+
 fn decode_bounded(bytes: &[u8], target_rate: u32, max_samples: usize) -> Result<Vec<i16>> {
     let err = |m: &str| Error::InvalidData(format!("soundicon WAV: {m}"));
-    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+    if bytes.get(0..4) != Some(b"RIFF".as_slice()) || bytes.get(8..12) != Some(b"WAVE".as_slice()) {
         return Err(err("not a RIFF/WAVE file"));
     }
 
@@ -400,26 +428,18 @@ fn decode_bounded(bytes: &[u8], target_rate: u32, max_samples: usize) -> Result<
     let mut data: Option<&[u8]> = None;
 
     let mut pos = 12;
-    while bytes.len().saturating_sub(pos) >= 8 {
-        let id = &bytes[pos..pos + 4];
-        let size = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().unwrap()) as usize;
+    while let Some(&[i0, i1, i2, i3, s0, s1, s2, s3, ..]) = bytes.get(pos..) {
+        let size = u32::from_le_bytes([s0, s1, s2, s3]) as usize;
         let bs = pos + 8;
         let end = bs.saturating_add(size);
-        let be = end.min(bytes.len());
-        match id {
-            b"fmt " if size >= 16 && be - bs >= 16 => {
-                let mut af = u16::from_le_bytes(bytes[bs..bs + 2].try_into().unwrap());
-                let ch = u16::from_le_bytes(bytes[bs + 2..bs + 4].try_into().unwrap());
-                let rate = u32::from_le_bytes(bytes[bs + 4..bs + 8].try_into().unwrap());
-                let bits = u16::from_le_bytes(bytes[bs + 14..bs + 16].try_into().unwrap());
-                // WAVE_FORMAT_EXTENSIBLE: real format tag is the first 2 bytes of
-                // the SubFormat GUID at offset 24 of the fmt body.
-                if af == 0xFFFE && size >= 26 && be - bs >= 26 {
-                    af = u16::from_le_bytes(bytes[bs + 24..bs + 26].try_into().unwrap());
+        let body = bytes.get(bs..end.min(bytes.len())).unwrap_or_default();
+        match &[i0, i1, i2, i3] {
+            b"fmt " if size >= 16 => {
+                if let Some(parsed) = parse_fmt(body, size) {
+                    fmt = Some(parsed);
                 }
-                fmt = Some((af, ch, rate, bits));
             }
-            b"data" => data = Some(&bytes[bs..be]),
+            b"data" => data = Some(body),
             _ => {}
         }
         pos = end.saturating_add(size & 1); // chunks are word-aligned

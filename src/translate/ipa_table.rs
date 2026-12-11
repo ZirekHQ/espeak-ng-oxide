@@ -3,6 +3,7 @@
 //! Maps internal phoneme codes to their Unicode IPA representations.
 //! Language-specific overrides (e.g. French ʁ, English schwa) are handled
 //! here alongside the general mnemonic-based lookup.
+#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 //
 // Derived from querying:
 //   espeak-ng -v en -q --ipa "[[<mnemonic>]]"
@@ -54,11 +55,10 @@ pub const IPA1: [u32; 96] = [
 /// Convert an ASCII character (0x20..=0x7f) using the ipa1 table.
 /// Returns the Unicode codepoint.
 pub fn ipa1_char(c: u8) -> u32 {
-    if (0x20..0x80).contains(&c) {
-        IPA1[(c - 0x20) as usize]
-    } else {
-        c as u32
-    }
+    c.checked_sub(0x20)
+        .and_then(|i| IPA1.get(usize::from(i)))
+        .copied()
+        .unwrap_or(u32::from(c))
 }
 
 /// Encode a Unicode codepoint as UTF-8 bytes (up to 4 bytes).

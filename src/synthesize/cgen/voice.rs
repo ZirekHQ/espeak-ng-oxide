@@ -1,4 +1,5 @@
 //! The synthesis-relevant parts of C's `voice_t` and `Translator`.
+#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use crate::synthesize::wavegen::{set_tone_adjust, DEFAULT_TONE_POINTS, N_TONE_ADJUST};
 
@@ -88,21 +89,29 @@ impl WVoice {
         if formant > 8 {
             return;
         }
+        let scaled = |pct: i32| (pct as f64 * 2.56001) as i32;
         if freq >= 0 {
-            self.freq[formant] = (freq as f64 * 2.56001) as i32;
-            self.freq2[formant] = self.freq[formant];
+            set_at(&mut self.freq, formant, scaled(freq));
+            set_at(&mut self.freq2, formant, scaled(freq));
         }
         if height >= 0 {
-            self.height[formant] = (height as f64 * 2.56001) as i32;
-            self.height2[formant] = self.height[formant];
+            set_at(&mut self.height, formant, scaled(height));
+            set_at(&mut self.height2, formant, scaled(height));
         }
         if width >= 0 {
-            self.width[formant] = (width as f64 * 2.56001) as i32;
+            set_at(&mut self.width, formant, scaled(width));
         }
-        self.freqadd[formant] = add;
+        set_at(&mut self.freqadd, formant, add);
         if formant == 0 {
-            self.width[0] = self.width[0] * 105 / 100;
+            let [w0, ..] = &mut self.width;
+            *w0 = *w0 * 105 / 100;
         }
+    }
+}
+
+fn set_at(slots: &mut [i32], at: usize, value: i32) {
+    if let Some(slot) = slots.get_mut(at) {
+        *slot = value;
     }
 }
 
@@ -127,21 +136,14 @@ pub static LENGTH_MODS_EN0: [u8; 100] = [
 ];
 
 /// `length_mods_equal`.
-pub static LENGTH_MODS_EQUAL: [u8; 100] = {
-    let row = [110, 120, 100, 110, 110, 110, 110, 110, 110, 110];
-    let t_row = [110, 120, 100, 110, 100, 110, 110, 110, 100, 110];
-    let mut t = [0u8; 100];
-    let mut i = 0;
-    while i < 100 {
-        t[i] = if i / 10 == 2 {
-            t_row[i % 10]
-        } else {
-            row[i % 10]
-        };
-        i += 1;
-    }
-    t
-};
+pub static LENGTH_MODS_EQUAL: [u8; 100] = [
+    110, 120, 100, 110, 110, 110, 110, 110, 110, 110, 110, 120, 100, 110, 110, 110, 110, 110, 110,
+    110, 110, 120, 100, 110, 100, 110, 110, 110, 100, 110, 110, 120, 100, 110, 110, 110, 110, 110,
+    110, 110, 110, 120, 100, 110, 110, 110, 110, 110, 110, 110, 110, 120, 100, 110, 110, 110, 110,
+    110, 110, 110, 110, 120, 100, 110, 110, 110, 110, 110, 110, 110, 110, 120, 100, 110, 110, 110,
+    110, 110, 110, 110, 110, 120, 100, 110, 110, 110, 110, 110, 110, 110, 110, 120, 100, 110, 110,
+    110, 110, 110, 110, 110,
+];
 
 fn length_mod_tab(value: i32) -> &'static [u8; 100] {
     match value {

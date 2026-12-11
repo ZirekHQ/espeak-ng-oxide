@@ -1,4 +1,5 @@
 //! WAV noise-sample playback from the `phondata` binary.
+#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
 // src/synthesize/sample.rs
 //
@@ -43,38 +44,27 @@ pub fn parse_wav_sample(
     wav_param: i32,
 ) -> Option<Vec<i16>> {
     let idx = (addr as usize) & 0x7f_ffff;
-    if idx + 4 > phondata.len() {
+    let [len_lo, len_hi, wav_scale, _, data @ ..] = phondata.get(idx..)? else {
         return None;
-    }
-
-    // Header
-    let wav_length = (phondata[idx] as usize) | ((phondata[idx + 1] as usize) << 8);
-    let wav_scale = phondata[idx + 2] as u16;
-
+    };
+    let wav_length = usize::from(*len_lo) | (usize::from(*len_hi) << 8);
     if wav_length == 0 {
         return None;
     }
-
-    let data = &phondata[idx + 4..];
-    if data.len() < wav_length {
-        return None;
-    }
+    let data = data.get(..wav_length)?;
 
     // Decode samples
-    let raw: Vec<i32> = if wav_scale == 0 {
+    let raw: Vec<i32> = if *wav_scale == 0 {
         // 16-bit little-endian
-        let n = wav_length / 2;
-        (0..n)
-            .map(|i| {
-                let lo = data[i * 2] as i32;
-                let hi = (data[i * 2 + 1] as i8) as i32;
-                lo | (hi << 8)
-            })
+        data.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|&[lo, hi]| i32::from(lo) | (i32::from(hi as i8) << 8))
             .collect()
     } else {
         // 8-bit signed, scaled
-        (0..wav_length)
-            .map(|i| (data[i] as i8) as i32 * wav_scale as i32)
+        data.iter()
+            .map(|&b| i32::from(b as i8) * i32::from(*wav_scale))
             .collect()
     };
 
@@ -108,23 +98,19 @@ pub fn parse_wav_sample(
     if len4 == 0 || target_len <= wav_length {
         // Short target (or a tiny sample): play the first `target_len` samples,
         // repeating cyclically only if the sample is shorter than the target.
-        for i in 0..target_len {
-            seq.push(raw[i % wav_length]);
-        }
+        seq.extend(raw.iter().cycle().take(target_len));
     } else {
         // Longer than the sample: first 3/4 (len4*3), then loop the middle half
         // ([len4, 3*len4)) until nearly full, then the final tail from the end.
         let mut remaining = target_len;
         let c1 = len4 * 3;
-        seq.extend_from_slice(&raw[..c1]);
+        seq.extend(raw.iter().take(c1));
         remaining -= c1;
         while remaining > len4 * 3 {
-            seq.extend_from_slice(&raw[len4..len4 * 3]);
+            seq.extend(raw.iter().take(len4 * 3).skip(len4));
             remaining -= len4 * 2;
         }
-        if remaining > 0 {
-            seq.extend_from_slice(&raw[wav_length - remaining..]);
-        }
+        seq.extend(raw.iter().skip(wav_length.saturating_sub(remaining)));
     }
 
     // Apply amplitude (mirrors PlayWave; echo feedback is a separate post-fx).

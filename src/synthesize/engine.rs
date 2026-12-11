@@ -1,4 +1,5 @@
 //! Cascade formant synthesizer for the generic IPA → PCM path.
+#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
 // src/synthesize/engine.rs
 //
@@ -151,8 +152,9 @@ pub fn parse_ipa(ipa: &str, voice: &VoiceParams) -> Vec<Segment> {
             s = &s[consumed..];
         } else {
             // Unknown IPA character — skip it.
-            let c = s.chars().next().unwrap();
-            s = &s[c.len_utf8()..];
+            let mut chars = s.chars();
+            chars.next();
+            s = chars.as_str();
         }
     }
 

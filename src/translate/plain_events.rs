@@ -2,6 +2,7 @@
 //!
 //! The translator reads the whole text at once, so the clauses are cut from its code stream
 //! and given the message counts the clause reader would have kept.
+#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use super::c_words::{apply_cut_words, CutWord};
 use super::readclause::{ClauseReader, NoTags, ReaderOptions, SourceClause};
@@ -140,7 +141,7 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
     let last = clauses.len() - 1;
     for (i, clause) in clauses.iter_mut().enumerate() {
         let closing = closings.get(i).copied();
-        let read = (reads.len() == last + 1).then(|| &reads[i]);
+        let read = reads.get(i).filter(|_| reads.len() == last + 1);
         if let Some(r) = read {
             tally.start_char = r.start_char.min(total);
         }
@@ -152,7 +153,11 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
         };
         let end = end.clamp(tally.start_char, total);
         let span_end = end - u32::from(lookahead && end > tally.start_char);
-        let span = &text[bytes[tally.start_char as usize]..bytes[span_end as usize]];
+        let span = bytes
+            .get(tally.start_char as usize)
+            .zip(bytes.get(span_end as usize))
+            .and_then(|(&from, &to)| text.get(from..to))
+            .unwrap_or_default();
         let span = if read.is_some() {
             span.trim_end_matches(char::is_whitespace)
         } else {
@@ -206,10 +211,13 @@ fn relocate(codes: &mut [PhonemeCode], start_char: u32, cut: &[CutWord]) {
     apply_cut_words(codes, cut);
     let mut word: Option<SourceIx> = None;
     for at in 0..codes.len() {
-        match codes[at].source {
+        let Some((code, tail)) = codes.get_mut(at..).and_then(<[_]>::split_first_mut) else {
+            break;
+        };
+        match code.source {
             Some(s) => word = Some(s),
-            None if ends_word(&codes[at]) && !word_follows(&codes[at + 1..]) => {
-                codes[at].source = word.map(next_position);
+            None if ends_word(code) && !word_follows(tail) => {
+                code.source = word.map(next_position);
             }
             None => {}
         }
