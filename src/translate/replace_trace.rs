@@ -17,6 +17,12 @@ pub(crate) fn tracing<T>(f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// Runs `f` with no lines recorded, even inside [`tracing`], such as a render started by a URI hook.
+pub(crate) fn untraced<T>(f: impl FnOnce() -> T) -> T {
+    let _restore = Restore(ACTIVE.replace(false));
+    f()
+}
+
 struct Restore(bool);
 
 impl Drop for Restore {
@@ -81,6 +87,17 @@ mod tests {
     fn a_panic_inside_tracing_turns_tracing_off() {
         let caught = std::panic::catch_unwind(|| super::tracing(|| panic!("translation failed")));
         assert!(caught.is_err());
+        assert!(!super::active());
+    }
+
+    #[test]
+    fn an_untraced_call_inside_tracing_records_nothing() {
+        super::take();
+        super::tracing(|| {
+            super::untraced(|| super::note("word", "replacement"));
+            assert!(super::active());
+        });
+        assert!(super::take().is_empty());
         assert!(!super::active());
     }
 }

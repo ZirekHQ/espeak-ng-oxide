@@ -1295,7 +1295,7 @@ impl EspeakNg {
         let translate = || translator.translate_message(text, settings, reading, &load, uri_hook);
         let doc = match trace {
             Some(_) => crate::translate::replace_trace::tracing(translate)?,
-            None => translate()?,
+            None => crate::translate::replace_trace::untraced(translate)?,
         };
         let icons: Vec<Vec<i16>> = (0..table.borrow().len())
             .map(|ix| table.borrow().samples(ix).to_vec())
