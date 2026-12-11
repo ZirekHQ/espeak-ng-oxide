@@ -9,8 +9,10 @@
 // of `MakePhonemeList`, SSML voice switches (`SpeakNextClause`), question and exclamation
 // tunes, Korean `intonation 2` and a raised pitch (`CalcPitches`, `SetPitchGradient`,
 // `SetHeadIntonation`), the `announcer` echo (`WavegenSetEcho`), the `klatt`, `klatt2` and
-// `klatt3` voices (`SetSynth_Klatt`, `frame_init`, `parwave`), and formant variants and a low
-// pitch (`SetSynth`, `PeaksToHarmspect`, `Wavegen`). Expected values come from
+// `klatt3` voices (`SetSynth_Klatt`, `frame_init`, `parwave`), formant variants and a low
+// pitch (`SetSynth`, `PeaksToHarmspect`, `Wavegen`), word stress by language (`GetVowelStress`,
+// `SetWordStress`, `ChangeWordStress`), and letter rules with accents, two-letter groups and
+// suffixes (`TranslateRules`, `MatchRule`, `IsLetterGroup`). Expected values come from
 // `espeak-ng -q -x|--ipa <options> <text>` and `espeak-ng <options> -w out.wav <text>`
 // (sample count and FNV-1a 64 hash of the PCM bytes), C f0fb11a8.
 
@@ -29,7 +31,7 @@ type Case = (
     u64,
 );
 
-const CASES: [Case; 34] = [
+const CASES: [Case; 46] = [
     (
         &["-v", "en"],
         "é æ ɐ ʃ",
@@ -301,6 +303,102 @@ const CASES: [Case; 34] = [
         "lˈəʊ vˈɔɪsɪz hˈʌm",
         28576,
         0xfd29c4a9e059de91,
+    ),
+    (
+        &["-v", "ru"],
+        "Перепелиный голосок звенит.",
+        "p;ir;ip;il;'inyj gVlVs'ok zv;in;'it",
+        "pʲirʲipʲiɭʲˈinyj ɡʌɭʌsˈok zvʲinʲˈit",
+        37223,
+        0x3bd4997ac59e8192,
+    ),
+    (
+        &["-v", "es"],
+        "La ciudad feliz bebió café.",
+        "la TjuD'ad fel'iT BeBj'o kaf'e",
+        "la θjuðˈad felˈiθ βeβjˈo kafˈe",
+        43060,
+        0x6da8e62ed92d17db,
+    ),
+    (
+        &["-v", "hi"],
+        "नमस्ते दोस्त, किताब पढ़ो।",
+        "n@m'Vste: d'o:st\nkIt'a:b p'Vr.ho:",
+        "nəmˈʌsteː dˈoːst\nkɪtˈaːb pˈʌr.hoː",
+        45015,
+        0x6f104dc634ef2572,
+    ),
+    (
+        &["-v", "tr"],
+        "Kitaplarımızı okuduk.",
+        "kitapLa*'@m@z@ okud'Uk",
+        "kitapɫaɾˈɯmɯzɯ okudˈʊk",
+        38733,
+        0x40dd5bb7b4dc2392,
+    ),
+    (
+        &["-v", "kl"],
+        "Kalaallisut oqaluttuaq.",
+        "kal'a:l#isut oqal'ut:uaq",
+        "kalˈaːɬisut oqalˈutːuaq",
+        40045,
+        0x52b6ca8cb84ec54b,
+    ),
+    (
+        &["-v", "eu"],
+        "Euskara ederra da.",
+        "eUsk'a**,a eD'eR2,a D'a",
+        "eʊs̺kˈaɾˌa eðˈerˌa ðˈa",
+        31954,
+        0x0af406fee61acb5a,
+    ),
+    (
+        &["-v", "it"],
+        "Città perché medico.",
+        "tSit:'a_! pe@-*k,e m'Ediko",
+        "tʃitːˈa perkˌe mˈɛdiko",
+        33434,
+        0x66f500c45f2d8f4f,
+    ),
+    (
+        &["-v", "pt"],
+        "Avó médico português.",
+        "&v'O m'EdikU p,u*@-tug'es#",
+        "ɐvˈɔ mˈɛdikʊ pˌuɾətuɡˈeʃ",
+        37334,
+        0x617da151d60d4a49,
+    ),
+    (
+        &["-v", "de"],
+        "Theater beachten Copyright.",
+        "te:'A:t3 b@_!'axt@n (en)k'0pIr,aIt(de)",
+        "teːˈɑːtɜ bəˈaxtən (en)kˈɒpɪɹˌaɪt(de)",
+        37746,
+        0x13760680299c8b98,
+    ),
+    (
+        &["-v", "sl"],
+        "Dobro jutro, prijatelj.",
+        "d'O:bRO j'u:tRO\npRij'a:tEl^",
+        "dˈɔːbrɔ jˈuːtrɔ\nprijˈaːtɛʎ",
+        44438,
+        0xf494f6cc9c3b35d7,
+    ),
+    (
+        &["-v", "nl"],
+        "Coördinatie naïef.",
+        "k,o:Ordin'a:tsi na:'if",
+        "kˌoːɔrdinˈaːtsi naːˈif",
+        30198,
+        0xa0025c7db2a4979a,
+    ),
+    (
+        &["-v", "en"],
+        "A naïve café façade.",
+        "a# naI'i:v kaf'eI f@s'A:d",
+        "ɐ naɪˈiːv kafˈeɪ fəsˈɑːd",
+        35105,
+        0x068418ac680e01a6,
     ),
 ];
 
