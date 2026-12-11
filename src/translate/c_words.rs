@@ -8,6 +8,7 @@
 use super::letters;
 use super::plain_events::next_position;
 use super::ucd_alpha::{is_alpha, is_emoji};
+use crate::cast::{sat, wrap_u8};
 use crate::phoneme::{PHON_PAUSE, PHON_PAUSE_NOLINK};
 
 const N_CLAUSE_WORDS: usize = 300;
@@ -149,7 +150,7 @@ impl CutWord {
     pub(crate) fn source(&self) -> super::SourceIx {
         super::SourceIx {
             ix: self.sourceix.max(0) as u32,
-            len: self.length.min(31) as u8,
+            len: wrap_u8(self.length.min(31)),
         }
     }
 }
@@ -205,7 +206,7 @@ fn opens_switch(codes: &[super::PhonemeCode]) -> bool {
 /// pieces (one per character) that all report the whole word.
 fn covers(word: &CutWord, ix: u32) -> bool {
     let first = word.first.max(0) as u32;
-    first > 0 && (first..first + word.length as u32).contains(&ix)
+    first > 0 && (first..first + sat::<_, u32>(word.length)).contains(&ix)
 }
 
 fn is_digit09(c: u32) -> bool {

@@ -17,7 +17,11 @@
 //!   espeak-ng -q -w /tmp/o.wav "sea shells"
 //!   cargo run --features wav-analysis --bin spectral -- /tmp/o.wav /tmp/r.wav
 
-#![deny(clippy::indexing_slicing, clippy::unwrap_used)]
+#![deny(
+    clippy::cast_possible_truncation,
+    clippy::indexing_slicing,
+    clippy::unwrap_used
+)]
 
 use espeak_ng::analysis::{compare, Pcm, PitchOptions};
 

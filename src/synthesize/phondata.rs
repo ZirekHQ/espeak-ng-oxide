@@ -12,6 +12,8 @@
 //
 // References: synthesize.h (frame_t, SPECT_SEQ, SPECT_SEQK)
 
+use crate::cast::sat;
+
 /// Maximum frames in a spectral sequence (N_SEQ_FRAMES in synthesize.h)
 pub const N_SEQ_FRAMES: usize = 25;
 
@@ -186,7 +188,7 @@ impl SpectFrame {
     #[inline]
     pub fn dur_samples(&self, speed_factor: f64) -> usize {
         let base = (self.length as usize) * 64;
-        ((base as f64 * speed_factor) as usize).max(1)
+        sat::<f64, usize>(base as f64 * speed_factor).max(1)
     }
 }
 

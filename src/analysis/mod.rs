@@ -20,6 +20,7 @@
 //! # }
 //! ```
 
+use crate::cast::{sat, wrap_i16, wrap_u32};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -163,7 +164,7 @@ impl Pcm {
                     .iter()
                     .map(|&b| i16::from_le_bytes(b) as i32)
                     .sum();
-                (acc / ch as i32) as i16
+                wrap_i16(acc / sat::<usize, i32>(ch))
             })
             .collect();
         Ok(Pcm {
@@ -178,7 +179,7 @@ impl Pcm {
         let mut out = Vec::with_capacity(44 + data_len);
         let byte_rate = self.sample_rate * 2;
         out.extend_from_slice(b"RIFF");
-        out.extend_from_slice(&((36 + data_len) as u32).to_le_bytes());
+        out.extend_from_slice(&wrap_u32(36 + data_len).to_le_bytes());
         out.extend_from_slice(b"WAVE");
         out.extend_from_slice(b"fmt ");
         out.extend_from_slice(&16u32.to_le_bytes());
@@ -189,7 +190,7 @@ impl Pcm {
         out.extend_from_slice(&2u16.to_le_bytes()); // block align
         out.extend_from_slice(&16u16.to_le_bytes()); // bits
         out.extend_from_slice(b"data");
-        out.extend_from_slice(&(data_len as u32).to_le_bytes());
+        out.extend_from_slice(&wrap_u32(data_len).to_le_bytes());
         for &s in &self.samples {
             out.extend_from_slice(&s.to_le_bytes());
         }
@@ -217,7 +218,7 @@ impl Pcm {
                 v * v
             })
             .sum();
-        (sum / self.samples.len() as f64).sqrt() as f32
+        sat((sum / self.samples.len() as f64).sqrt())
     }
 
     /// Per-frame RMS energy envelope.
@@ -234,7 +235,7 @@ impl Pcm {
                     (sum + v * v, count + 1)
                 },
             );
-            out.push((sum / count.max(1) as f64).sqrt() as f32);
+            out.push(sat((sum / count.max(1) as f64).sqrt()));
             start = start.saturating_add(hop);
         }
         out
@@ -245,8 +246,8 @@ impl Pcm {
     /// Uses normalised autocorrelation with parabolic peak interpolation.
     pub fn pitch_track(&self, opts: PitchOptions) -> Vec<f32> {
         let sr = self.sample_rate as f32;
-        let min_lag = (sr / opts.fmax).floor() as usize;
-        let max_lag = (sr / opts.fmin).ceil() as usize;
+        let min_lag: usize = sat((sr / opts.fmax).floor());
+        let max_lag: usize = sat((sr / opts.fmin).ceil());
         let frame = opts.frame.max(max_lag.saturating_add(1));
         let hop = opts.hop.max(1);
         let mut out = Vec::new();
@@ -311,7 +312,7 @@ impl Pcm {
             self.accumulate_frame(0, n, &hann, &mut acc);
             frames = 1;
         }
-        acc.iter().map(|&v| (v / frames as f64) as f32).collect()
+        acc.iter().map(|&v| sat(v / frames as f64)).collect()
     }
 
     /// FFT one Hann-windowed frame at `start` and add its magnitude to `acc`.
@@ -345,7 +346,7 @@ impl Pcm {
             den += m as f64;
         }
         if den > 0.0 {
-            (num / den) as f32
+            sat(num / den)
         } else {
             0.0
         }
@@ -372,7 +373,7 @@ impl Pcm {
         let gmean = (log_sum / count).exp();
         let amean = sum / count;
         if amean > 0.0 {
-            (gmean / amean) as f32
+            sat(gmean / amean)
         } else {
             0.0
         }
@@ -412,7 +413,7 @@ impl Pcm {
             }
         }
         if total > 0.0 {
-            (band / total) as f32
+            sat(band / total)
         } else {
             0.0
         }
@@ -647,7 +648,7 @@ fn estimate_f0(win: &[f64], sr: f32, min_lag: usize, max_lag: usize, thresh: f32
         _ => best_tau as f64,
     };
     if lag > 0.0 {
-        (sr as f64 / lag) as f32
+        sat(sr as f64 / lag)
     } else {
         0.0
     }
@@ -674,7 +675,7 @@ fn pearson(a: &[f32], b: &[f32]) -> f32 {
     if da <= 0.0 || db <= 0.0 {
         return f32::NAN;
     }
-    (num / (da.sqrt() * db.sqrt())) as f32
+    sat(num / (da.sqrt() * db.sqrt()))
 }
 
 /// Linear-interpolation resample of `v` to exactly `n` points.
@@ -689,7 +690,7 @@ fn resample(v: &[f32], n: usize) -> Vec<f32> {
     (0..n)
         .map(|i| {
             let t = i as f32 * last as f32 / (n.max(2) - 1) as f32;
-            let lo = t.floor() as usize;
+            let lo: usize = sat(t.floor());
             let frac = t - lo as f32;
             let (x, y) = match v.get(lo..)? {
                 [x, y, ..] => (*x, *y),
@@ -712,11 +713,11 @@ mod tests {
     use std::f32::consts::TAU;
 
     fn sine(freq: f32, secs: f32, rate: u32, amp: f32) -> Pcm {
-        let n = (secs * rate as f32) as usize;
+        let n: usize = sat(secs * rate as f32);
         let samples = (0..n)
             .map(|i| {
                 let t = i as f32 / rate as f32;
-                (amp * (TAU * freq * t).sin() * i16::MAX as f32) as i16
+                sat::<f32, i16>(amp * (TAU * freq * t).sin() * f32::from(i16::MAX))
             })
             .collect();
         Pcm::from_samples(samples, rate)
@@ -857,13 +858,13 @@ mod tests {
 
     fn white_noise(secs: f32, rate: u32, amp: f32) -> Pcm {
         // Deterministic LCG so the test is reproducible.
-        let n = (secs * rate as f32) as usize;
+        let n: usize = sat(secs * rate as f32);
         let mut state: u32 = 0x1234_5678;
         let samples = (0..n)
             .map(|_| {
                 state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
                 let v = (state >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0;
-                (v * amp * i16::MAX as f32) as i16
+                sat::<f32, i16>(v * amp * f32::from(i16::MAX))
             })
             .collect();
         Pcm::from_samples(samples, rate)
