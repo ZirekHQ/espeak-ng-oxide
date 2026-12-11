@@ -51,6 +51,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Synthesizer::clause_session` honours `with_unspoken`: the session skips that many clauses across batches, as `synthesize_clauses_each` does (#24).
 - With `espeak_SetPhonemeTrace` bit 3 set, SSML requests print the same `Replace:` lines as C (#82). `MarkupSynthesis` carries them in `replace_lines`.
 - A run of symbols is one word read by the language's rules across the whole run, as in C: `a != b` says "not equals", and `/:/` stays one word. `!`, `,`, `;` and `?` inside a run no longer split it. With `--punct` the port still splits a run at an announced mark (`a != b`, `/:/`), where C keeps one word. An announced mark that neither the language nor English names, such as `【`, is silent, as in C (#6).
 - Markup reads the English dictionary once per translator for characters the language leaves unnamed, not once per character (#176).

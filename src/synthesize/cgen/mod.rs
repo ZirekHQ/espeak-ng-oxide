@@ -823,6 +823,7 @@ pub fn render_clauses(
     let mut session = ClauseSession {
         r,
         start_sentence: true,
+        unspoken: 0,
     };
     for (ix, c) in clauses.iter().enumerate() {
         let stopping = stop.filter(|(at, _)| *at == ix);
@@ -844,6 +845,7 @@ pub fn render_clauses(
 pub struct ClauseSession<'a> {
     r: Renderer<'a>,
     start_sentence: bool,
+    unspoken: usize,
 }
 
 impl<'a> ClauseSession<'a> {
@@ -859,7 +861,16 @@ impl<'a> ClauseSession<'a> {
         ClauseSession {
             r,
             start_sentence: true,
+            unspoken: 0,
         }
+    }
+
+    /// Does not generate the next `clauses` clauses of the session, across batches; each
+    /// still yields an empty chunk.
+    #[must_use]
+    pub fn with_unspoken(mut self, clauses: usize) -> Self {
+        self.unspoken = clauses;
+        self
     }
 
     /// Replaces the sound-icon table with `icons`, which holds every icon loaded so far.
@@ -876,7 +887,9 @@ impl<'a> ClauseSession<'a> {
         sink: &mut dyn FnMut(&[i16], bool) -> bool,
     ) -> bool {
         clauses.iter().enumerate().any(|(ix, c)| {
-            let pcm = self.step(c, false, voices);
+            let skipped = self.unspoken > 0;
+            self.unspoken = self.unspoken.saturating_sub(1);
+            let pcm = self.step(c, skipped, voices);
             sink(&pcm, ix + 1 == clauses.len())
         })
     }
@@ -1020,6 +1033,55 @@ mod tests {
                 .sourceix,
             7
         );
+    }
+
+    fn session_chunks(
+        synth: &Synthesizer,
+        phdata: &PhonemeData,
+        clauses: &[ClauseCodes],
+        batch: usize,
+    ) -> Vec<Vec<i16>> {
+        let voices = std::collections::HashMap::new();
+        let mut session = synth.clause_session(phdata).expect("data directory");
+        let mut chunks = Vec::new();
+        for part in clauses.chunks(batch) {
+            session.render(part, &voices, &mut |pcm, _| {
+                chunks.push(pcm.to_vec());
+                false
+            });
+        }
+        chunks
+    }
+
+    fn skipped_session_chunks(dir: &Path) -> crate::Result<[Vec<Vec<i16>>; 3]> {
+        let tr = crate::translate::Translator::new("en", Some(dir))?;
+        let mut phdata = PhonemeData::load(dir)?;
+        crate::translate::select_phoneme_table(&mut phdata, dir, "en")?;
+        let mut clauses = phlist::split_clauses(&tr.translate_to_codes("hello")?);
+        clauses.extend(phlist::split_clauses(&tr.translate_to_codes("world")?));
+        let params = VoiceParams {
+            lang: "en".into(),
+            data_dir: Some(dir.to_path_buf()),
+            ..VoiceParams::default()
+        };
+        let speaking = Synthesizer::new(params.clone());
+        let skipping = Synthesizer::new(params).with_unspoken(1);
+        Ok([
+            session_chunks(&speaking, &phdata, &clauses, 2),
+            session_chunks(&skipping, &phdata, &clauses, 2),
+            session_chunks(&skipping, &phdata, &clauses, 1),
+        ])
+    }
+
+    #[test]
+    fn a_clause_session_skips_the_unspoken_clauses_across_batches() {
+        let Some([speaking, one_batch, two_batches]) = test_data::load(skipped_session_chunks)
+        else {
+            return;
+        };
+        assert!(speaking[0].len() > 1 && !speaking[1].is_empty());
+        assert!(one_batch[0].is_empty() && !one_batch[1].is_empty());
+        assert_eq!(two_batches, one_batch);
     }
 
     #[test]

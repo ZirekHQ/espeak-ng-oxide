@@ -601,13 +601,16 @@ impl Synthesizer {
         phdata: &'p crate::phoneme::PhonemeData,
     ) -> Option<cgen::ClauseSession<'p>> {
         let dir = self.voice.data_dir.as_deref()?;
-        Some(cgen::ClauseSession::new(
-            phdata,
-            dir,
-            &self.voice,
-            &self.globals,
-            self.icon_budget.clone().unwrap_or_default(),
-        ))
+        Some(
+            cgen::ClauseSession::new(
+                phdata,
+                dir,
+                &self.voice,
+                &self.globals,
+                self.icon_budget.clone().unwrap_or_default(),
+            )
+            .with_unspoken(self.unspoken),
+        )
     }
 
     /// As [`synthesize_clauses_with_events`](Self::synthesize_clauses_with_events), with the audio
