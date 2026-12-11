@@ -14,8 +14,6 @@
 
 // Instruction opcode constants mirror synthesize.h and are used internally.
 #![allow(missing_docs)]
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use crate::phoneme::PhonemeTab;
 
 // ---------------------------------------------------------------------------

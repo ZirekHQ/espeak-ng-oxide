@@ -2,8 +2,6 @@
 //! `synthesize.c` / `synthdata.c`: the clause phoneme list becomes a queue of
 //! wavegen commands.
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use std::collections::HashMap;
 
 use super::phlist::ClauseCounters;

@@ -25,8 +25,6 @@
 //! punctuation icons with [`EspeakNg::add_soundicon`](crate::EspeakNg::add_soundicon)
 //! and enable SSML `<audio>` with
 //! [`EspeakNg::set_markup`](crate::EspeakNg::set_markup).
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;

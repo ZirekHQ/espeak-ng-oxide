@@ -1,6 +1,4 @@
 //! The synthesis-relevant parts of C's `voice_t` and `Translator`.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use crate::synthesize::wavegen::{set_tone_adjust, DEFAULT_TONE_POINTS, N_TONE_ADJUST};
 
 /// C's `voice_t`, as far as the formant generator reads it.

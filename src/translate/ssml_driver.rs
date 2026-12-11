@@ -1,8 +1,6 @@
 //! Markup mode as C `SpeakNextClause` runs it: the clause reader ends each clause, the
 //! translator of the current voice translates it, and a voice change takes effect after the
 //! clause that carried it.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::readclause::ssml_tag::{
     NameData, SsmlEnv, SsmlState, N_SPEECH_PARAM, P_CAPITALS, P_PITCH, P_PUNCTUATION, P_RANGE,
     P_RATE, P_SSML_BREAK_MUL, P_VOLUME,

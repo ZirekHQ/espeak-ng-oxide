@@ -1,6 +1,4 @@
 //! Phoneme duration calculation — simplified port of `setlengths.c`.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 // src/synthesize/setlengths.rs
 //
 // Simplified port of setlengths.c — computes phoneme durations.

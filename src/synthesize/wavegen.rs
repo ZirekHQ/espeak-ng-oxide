@@ -19,8 +19,6 @@
 //!
 //! C reference: `wavegen.c` (`Wavegen`, `SetSynth`, `PeaksToHarmspect`, `WavegenInit`).
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::phondata::SpectFrame;
 use super::VoiceParams;
 

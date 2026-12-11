@@ -3,7 +3,6 @@
 //! Maps internal phoneme codes to their Unicode IPA representations.
 //! Language-specific overrides (e.g. French ʁ, English schwa) are handled
 //! here alongside the general mnemonic-based lookup.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
 //
 // Derived from querying:
 //   espeak-ng -v en -q --ipa "[[<mnemonic>]]"

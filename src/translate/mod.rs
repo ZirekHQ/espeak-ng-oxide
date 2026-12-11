@@ -23,8 +23,6 @@
 //! [`Translator::translate_to_codes`] stops before IPA rendering and
 //! returns raw [`PhonemeCode`] values for the synthesizer.
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 mod c_words;
 pub mod clause_step;
 pub mod compat;

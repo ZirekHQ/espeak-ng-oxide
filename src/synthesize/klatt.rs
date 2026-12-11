@@ -22,8 +22,6 @@
 //!
 //! Divergences from C are listed on [`synthesize_frames_klatt`] and in GAPS §1.2.
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use std::f64::consts::PI;
 
 use super::cgen::klatt::{AMPTABLE, B0};

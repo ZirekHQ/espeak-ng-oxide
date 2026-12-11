@@ -1,6 +1,4 @@
 //! Parser for spectral frame sequences in the espeak-ng `phondata` binary.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 // src/synthesize/phondata.rs
 //
 // Parse spectral frame sequences from the espeak-ng `phondata` binary file.

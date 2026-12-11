@@ -35,8 +35,6 @@
 //! engine.set_parameter(espeak_ng::Parameter::Pitch, 60);
 //! # Ok::<(), espeak_ng::Error>(())
 //! ```
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use std::cell::OnceCell;
 use std::path::{Path, PathBuf};
 

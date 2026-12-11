@@ -5,8 +5,6 @@
 //! after a digit, punctuation after a letter, a capital after a lower-case letter, ...).  The
 //! tokenizer cuts differently, so this walks the same characters the way C does and only keeps
 //! what the events need: how many words C made, and where each one starts and how long it is.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::letters;
 use super::plain_events::next_position;
 use super::ucd_alpha::{is_alpha, is_emoji};

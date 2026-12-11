@@ -1,7 +1,5 @@
 //! `LoadVoice` for the synthesis side: replays a voice file, then each
 //! variant file, over C's `voice_t` and `Translator`.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::voice::{LangSynth, WVoice};
 use crate::synthesize::intonation::Tune;
 use crate::synthesize::wavegen::set_tone_adjust;

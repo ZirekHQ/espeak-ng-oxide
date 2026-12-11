@@ -2,8 +2,6 @@
 //!
 //! The translator reads the whole text at once, so the clauses are cut from its code stream
 //! and given the message counts the clause reader would have kept.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::c_words::{apply_cut_words, CutWord};
 use super::readclause::{ClauseReader, NoTags, ReaderOptions, SourceClause};
 use super::ssml_driver::ClauseLang;

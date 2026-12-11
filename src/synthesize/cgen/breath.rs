@@ -1,7 +1,5 @@
 //! Breath noise from `wavegen.c` (`InitBreath`, `SetBreath`, `ApplyBreath`)
 //! and the `espeak_rand` generator it draws from.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::voice::WVoice;
 
 const N_PEAKS: usize = 9;

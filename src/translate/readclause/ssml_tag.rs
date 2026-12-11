@@ -3,8 +3,6 @@
 //!
 //! Terminators are the raw `u32` C values (`translate.h`); 0 means "no clause
 //! end, keep reading".
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::attrs::{
     attr_copy, attr_eq, attr_lookup, attr_number, get_ssml_attribute, is_space, prosody_value,
     AttrVal,

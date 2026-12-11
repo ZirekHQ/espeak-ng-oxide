@@ -1,7 +1,5 @@
 //! SSML attribute helpers from `ssml.c`: `GetSsmlAttribute`, `attrcmp`,
 //! `attrlookup`, `attrnumber`, `attrcopy_utf8` and `attr_prosody_value`.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 /// C `iswspace` in a UTF-8 locale.
 pub fn is_space(c: char) -> bool {
     matches!(c, '\t'..='\r' | ' ' | '\u{85}' | '\u{1680}' | '\u{2000}'..='\u{2006}' | '\u{2008}'..='\u{200a}'

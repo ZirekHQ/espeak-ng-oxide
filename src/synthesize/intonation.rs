@@ -20,8 +20,6 @@
 //! This replaces the port's earlier approximation — a single falling
 //! declination across the whole utterance with a rising tail for questions —
 //! which had no notion of syllables, stress or tunes.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::envelopes::ENVELOPE_DATA;
 
 /// Stress levels, as `intonation.c` uses them.

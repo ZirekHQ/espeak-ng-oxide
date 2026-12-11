@@ -1,6 +1,4 @@
 //! Cascade formant synthesizer for the generic IPA → PCM path.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 // src/synthesize/engine.rs
 //
 // Cascade formant synthesizer.

@@ -1,8 +1,6 @@
 //! C's `TranslateLetter`: naming a single letter, with the alphabet's name in
 //! front of a letter from another script and the letter itself taken from the
 //! language `alphabets[]` nominates.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

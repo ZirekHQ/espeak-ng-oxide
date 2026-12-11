@@ -18,8 +18,6 @@
 //! a compiled dictionary has only its word list (unknown words don't fall
 //! through to letter rules).  No `_rules`/`_list` sources ship with the port, so
 //! the compiler is verified by **round-trip** against the reader.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::lookup::hash_word;
 use super::transpose::{transpose_alphabet, TransposeConfig};
 use super::{N_HASH_DICT, RULE_GROUP_END, RULE_GROUP_START, RULE_PHONEMES};

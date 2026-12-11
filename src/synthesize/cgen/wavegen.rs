@@ -1,7 +1,5 @@
 //! Port of `wavegen.c`: plays the command queue `generate` builds.
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::breath::Breath;
 use super::klatt::{Klatt, KlattCmd, KlattWdata};
 use super::splayer::{self, Frame, LibcRand, SpeechPlayer};

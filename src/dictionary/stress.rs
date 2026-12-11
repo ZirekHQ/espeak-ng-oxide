@@ -6,8 +6,6 @@
 //! These functions assign stress markers to phoneme sequences produced by
 //! dictionary lookup or rule translation.
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use crate::phoneme::load::PhonemeData;
 
 // ──────────────────────────────────────────────────────────────────────────────

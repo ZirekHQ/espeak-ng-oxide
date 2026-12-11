@@ -23,8 +23,6 @@
 //! locally; [`synthesize`] returns [`Error::MbrolaNotFound`] when the binary is
 //! absent.  Everything up to the `.pho` text is testable, and is checked
 //! against the shipped `*_phtrans` tables byte-for-byte.  See GAPS §1.4.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Output, Stdio};
 

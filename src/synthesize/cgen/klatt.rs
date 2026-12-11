@@ -2,8 +2,6 @@
 //! `SetSynth_Klatt`, `Wavegen_Klatt`, `parwave` and the sources and filters it
 //! drives, with the file-level statics held in [`Klatt`].
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::breath::Rand;
 use super::voice::WVoice;
 use crate::synthesize::phondata::{SpectFrame, FRFLAG_KLATT};

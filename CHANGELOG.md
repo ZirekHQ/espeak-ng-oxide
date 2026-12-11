@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `dictionary::{stress,rules}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`. Output does not change (#37).
 - `synthesize::cgen::{generate,klatt,wavegen}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`. Output does not change (#37).
 - `translate` denies `clippy::indexing_slicing` and `clippy::unwrap_used`, and `build.rs` returns its errors instead of panicking. The lint ceilings for both lints are now 0. Output does not change (#37).
+- The library and the `espeak-ng`, `espeak-ng-rs` and `spectral` binaries deny `clippy::indexing_slicing` and `clippy::unwrap_used` at the crate root, including `analysis` (`wav-analysis`) and `oracle` (`c-oracle`), so the per-module denies are gone. `Pcm::parse_wav`, the spectrum, pitch and correlation helpers and the FFT use checked access, and the oracle recovers a poisoned lock and reselects its voice on the next call. Output does not change (#37).
 
 ### Security
 

@@ -13,8 +13,6 @@
 //! ```
 //! A rule string ends with `0x00`; `RULE_GROUP_END` marks the end of a group.
 
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use super::file::Dictionary;
 use super::{
     BITNUM_FLAG_ALT, DOLLAR_LIST, DOLLAR_NOPREFIX, DOLLAR_UNPR, FLAG_FIRST_UPPER, FLAG_HYPHEN,

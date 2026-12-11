@@ -1,7 +1,5 @@
 //! Port of the NV Speech Player generator (`speechPlayer/src`) that `klatt 6`
 //! voices use, with the glibc `rand()` stream it draws its noise from.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 use std::collections::VecDeque;
 use std::f64::consts::PI;
 

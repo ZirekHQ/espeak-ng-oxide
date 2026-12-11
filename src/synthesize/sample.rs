@@ -1,6 +1,4 @@
 //! WAV noise-sample playback from the `phondata` binary.
-#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
-
 // src/synthesize/sample.rs
 //
 // WAV noise-sample playback from the phondata binary.
