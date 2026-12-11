@@ -6,7 +6,9 @@
 // IPA, `CalcPitches_Tone` for Vietnamese and Cantonese, `CalcLengths` stop and fricative
 // clusters, and SSML `<break strength>`, `<say-as>` and `<audio>` fallback text
 // (`ProcessSsmlTag`), `TranslateLetter` letters from other alphabets, the unstressed-vowel pass
-// of `MakePhonemeList`, and SSML voice switches (`SpeakNextClause`). Expected values come from
+// of `MakePhonemeList`, SSML voice switches (`SpeakNextClause`), question and exclamation
+// tunes, Korean `intonation 2` and a raised pitch (`CalcPitches`, `SetPitchGradient`,
+// `SetHeadIntonation`), and the `announcer` echo (`WavegenSetEcho`). Expected values come from
 // `espeak-ng -q -x|--ipa <options> <text>` and `espeak-ng <options> -w out.wav <text>`
 // (sample count and FNV-1a 64 hash of the PCM bytes), C f0fb11a8.
 
@@ -25,7 +27,7 @@ type Case = (
     u64,
 );
 
-const CASES: [Case; 23] = [
+const CASES: [Case; 28] = [
     (
         &["-v", "en"],
         "é æ ɐ ʃ",
@@ -209,6 +211,46 @@ const CASES: [Case; 23] = [
         "wˌɒn\ndˈø tʁwˈa\nfˈɔː\nfˈʏnf",
         36414,
         0x848b123d667bebd2,
+    ),
+    (
+        &["-v", "en"],
+        "Is it raining? Yes!",
+        "Iz It r'eInIN\nj'Es",
+        "ɪz ɪt ɹˈeɪnɪŋ\njˈɛs",
+        35889,
+        0x142c461f81420650,
+    ),
+    (
+        &["-v", "en"],
+        "Are you coming tomorrow? Really!",
+        "A@ ju: k'VmI2N t@m'0roU\nr'i@lI",
+        "ɑː juː kˈʌmɪŋ təmˈɒɹəʊ\nɹˈiəlɪ",
+        44384,
+        0x8e8db68fedde9a3a,
+    ),
+    (
+        &["-v", "en+announcer"],
+        "Good evening, and welcome.",
+        "g'Ud 'i:vnIN\nand w'ElkVm",
+        "ɡˈʊd ˈiːvnɪŋ\nand wˈɛlkʌm",
+        39992,
+        0xe5226f406aecbc27,
+    ),
+    (
+        &["-v", "ko"],
+        "안녕하세요? 감사합니다.",
+        "'annj@Nh,asej,o\ng'amsah,apnid,a",
+        "ˈɐnnjʌŋhˌɐsejˌo\nɡˈɐmsɐhˌɐpnidˌɐ",
+        57493,
+        0x107f936706bb2149,
+    ),
+    (
+        &["-v", "en", "-p", "90"],
+        "A longer sentence, with three clauses, ends here.",
+        "a# l'0Ng3 s'Ent@ns\nwID Tr'i: kl'O:zI2z\n'Endz h'i@3",
+        "ɐ lˈɒŋɡə sˈɛntəns\nwɪð θɹˈiː klˈɔːzɪz\nˈɛndz hˈiə",
+        70995,
+        0xd95b1cdea3c816fe,
     ),
 ];
 
