@@ -227,16 +227,14 @@ impl Pcm {
         let mut out = Vec::new();
         let mut start = 0;
         while start < self.samples.len() {
-            let end = start.saturating_add(frame).min(self.samples.len());
-            let win = self.samples.get(start..end).unwrap_or_default();
-            let sum: f64 = win
-                .iter()
-                .map(|&s| {
+            let (sum, count) = self.samples.iter().skip(start).take(frame).fold(
+                (0.0f64, 0usize),
+                |(sum, count), &s| {
                     let v = s as f64 / i16::MAX as f64;
-                    v * v
-                })
-                .sum();
-            out.push((sum / win.len().max(1) as f64).sqrt() as f32);
+                    (sum + v * v, count + 1)
+                },
+            );
+            out.push((sum / count.max(1) as f64).sqrt() as f32);
             start = start.saturating_add(hop);
         }
         out
@@ -661,9 +659,8 @@ fn pearson(a: &[f32], b: &[f32]) -> f32 {
     if n == 0 {
         return f32::NAN;
     }
-    let a = a.get(..n).unwrap_or_default();
-    let b = b.get(..n).unwrap_or_default();
-    let (ma, mb) = (mean(a), mean(b));
+    let mean_n = |v: &[f32]| v.iter().take(n).sum::<f32>() / n as f32;
+    let (ma, mb) = (mean_n(a), mean_n(b));
     let mut num = 0.0f64;
     let mut da = 0.0f64;
     let mut db = 0.0f64;
@@ -680,14 +677,6 @@ fn pearson(a: &[f32], b: &[f32]) -> f32 {
     (num / (da.sqrt() * db.sqrt())) as f32
 }
 
-fn mean(v: &[f32]) -> f32 {
-    if v.is_empty() {
-        0.0
-    } else {
-        v.iter().sum::<f32>() / v.len() as f32
-    }
-}
-
 /// Linear-interpolation resample of `v` to exactly `n` points.
 fn resample(v: &[f32], n: usize) -> Vec<f32> {
     if v.is_empty() || n == 0 {
@@ -701,12 +690,16 @@ fn resample(v: &[f32], n: usize) -> Vec<f32> {
         .map(|i| {
             let t = i as f32 * last as f32 / (n.max(2) - 1) as f32;
             let lo = t.floor() as usize;
-            let hi = (lo + 1).min(last);
             let frac = t - lo as f32;
-            let at = |k: usize| v.get(k).copied().unwrap_or_default();
-            at(lo) * (1.0 - frac) + at(hi) * frac
+            let (x, y) = match v.get(lo..)? {
+                [x, y, ..] => (*x, *y),
+                [x] => (*x, *x),
+                [] => return None,
+            };
+            Some(x * (1.0 - frac) + y * frac)
         })
-        .collect()
+        .collect::<Option<Vec<f32>>>()
+        .unwrap_or_default()
 }
 
 // ===========================================================================

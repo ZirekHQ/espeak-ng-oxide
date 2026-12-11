@@ -64,8 +64,9 @@ fn load(path: &str) -> Pcm {
 }
 
 fn report_comparison(path_a: &str, path_b: &str) {
-    let (a, b) = (load(path_a), load(path_b));
+    let a = load(path_a);
     features(path_a, &a);
+    let b = load(path_b);
     println!();
     features(path_b, &b);
 
