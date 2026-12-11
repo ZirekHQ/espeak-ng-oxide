@@ -8,7 +8,9 @@
 // (`ProcessSsmlTag`), `TranslateLetter` letters from other alphabets, the unstressed-vowel pass
 // of `MakePhonemeList`, SSML voice switches (`SpeakNextClause`), question and exclamation
 // tunes, Korean `intonation 2` and a raised pitch (`CalcPitches`, `SetPitchGradient`,
-// `SetHeadIntonation`), and the `announcer` echo (`WavegenSetEcho`). Expected values come from
+// `SetHeadIntonation`), the `announcer` echo (`WavegenSetEcho`), the `klatt`, `klatt2` and
+// `klatt3` voices (`SetSynth_Klatt`, `frame_init`, `parwave`), and formant variants and a low
+// pitch (`SetSynth`, `PeaksToHarmspect`, `Wavegen`). Expected values come from
 // `espeak-ng -q -x|--ipa <options> <text>` and `espeak-ng <options> -w out.wav <text>`
 // (sample count and FNV-1a 64 hash of the PCM bytes), C f0fb11a8.
 
@@ -27,7 +29,7 @@ type Case = (
     u64,
 );
 
-const CASES: [Case; 28] = [
+const CASES: [Case; 34] = [
     (
         &["-v", "en"],
         "é æ ɐ ʃ",
@@ -251,6 +253,54 @@ const CASES: [Case; 28] = [
         "ɐ lˈɒŋɡə sˈɛntəns\nwɪð θɹˈiː klˈɔːzɪz\nˈɛndz hˈiə",
         70995,
         0xd95b1cdea3c816fe,
+    ),
+    (
+        &["-v", "en+klatt"],
+        "Seven bright fish swam home.",
+        "s'Ev@n br'aIt f'IS sw'am h'oUm",
+        "sˈɛvən bɹˈaɪt fˈɪʃ swˈam hˈəʊm",
+        42270,
+        0xdb5db46a76aa7e96,
+    ),
+    (
+        &["-v", "en+klatt2"],
+        "Seven bright fish swam home.",
+        "s'Ev@n br'aIt f'IS sw'am h'oUm",
+        "sˈɛvən bɹˈaɪt fˈɪʃ swˈam hˈəʊm",
+        42270,
+        0x5468752faf76adf1,
+    ),
+    (
+        &["-v", "en+klatt3"],
+        "Seven bright fish swam home.",
+        "s'Ev@n br'aIt f'IS sw'am h'oUm",
+        "sˈɛvən bɹˈaɪt fˈɪʃ swˈam hˈəʊm",
+        42270,
+        0x198de5cfdd5c4efb,
+    ),
+    (
+        &["-v", "en+Annie"],
+        "Seven bright fish swam home.",
+        "s'Ev@n br'aIt f'IS sw'am h'oUm",
+        "sˈɛvən bɹˈaɪt fˈɪʃ swˈam hˈəʊm",
+        43634,
+        0xe0655f94bb284d17,
+    ),
+    (
+        &["-v", "en+Andy"],
+        "Seven bright fish swam home.",
+        "s'Ev@n br'aIt f'IS sw'am h'oUm",
+        "sˈɛvən bɹˈaɪt fˈɪʃ swˈam hˈəʊm",
+        45705,
+        0xb96b6144349ab3fb,
+    ),
+    (
+        &["-v", "en", "-p", "10"],
+        "Low voices hum.",
+        "l'oU v'OIsI2z h'Vm",
+        "lˈəʊ vˈɔɪsɪz hˈʌm",
+        28576,
+        0xfd29c4a9e059de91,
     ),
 ];
 

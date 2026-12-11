@@ -38,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `dictionary::compile`, `soundicon`, `synthesize::{bytecode,cgen::{lengths,tone}}` and `translate::readclause::ssml_tag` deny `clippy::indexing_slicing` and `clippy::unwrap_used`. Output does not change (#37).
 - `synthesize::{engine,cgen::phlist}` and `translate::{letters,ssml_driver}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`, and the CLI reads its voice list, stress marks and `--split` cuts with checked access. Output does not change (#37).
 - `synthesize::intonation` denies `clippy::indexing_slicing` and `clippy::unwrap_used`, and `synthesize` reads its frames, echo buffer and annotation codes with checked access. Output does not change (#37).
+- `synthesize::{klatt,wavegen}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`. Output does not change (#37).
 
 ### Security
 

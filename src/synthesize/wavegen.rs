@@ -19,6 +19,8 @@
 //!
 //! C reference: `wavegen.c` (`Wavegen`, `SetSynth`, `PeaksToHarmspect`, `WavegenInit`).
 
+#![deny(clippy::unwrap_used, clippy::indexing_slicing)]
+
 use super::phondata::SpectFrame;
 use super::VoiceParams;
 
@@ -127,21 +129,35 @@ fn scale_frame_formants(fr: &SpectFrame, voice: &VoiceParams) -> SpectFrame {
     let scale_u8 = |v: u8, pct: i32| (v as i32 * pct / 100).clamp(0, u8::MAX as i32) as u8;
     let mut out = fr.clone();
     // Frequency (ffreq[0..7]).
-    for i in 0..7 {
-        out.ffreq[i] =
-            (fr.ffreq[i] as i32 * voice.formant_freq_pct[i] / 100).clamp(0, i16::MAX as i32) as i16;
+    for ((slot, &f), &pct) in out
+        .ffreq
+        .iter_mut()
+        .zip(&fr.ffreq)
+        .zip(&voice.formant_freq_pct)
+    {
+        *slot = (f as i32 * pct / 100).clamp(0, i16::MAX as i32) as i16;
     }
     // Height / amplitude (fheight[0..8]; F7 has no variant entry → unity).
-    for i in 0..8 {
+    for (i, (slot, &h)) in out.fheight.iter_mut().zip(&fr.fheight).enumerate() {
         let pct = voice.formant_height_pct.get(i).copied().unwrap_or(100);
-        out.fheight[i] = scale_u8(fr.fheight[i], pct);
+        *slot = scale_u8(h, pct);
     }
     // Width / bandwidth (fwidth[0..6], fright[0..3]).
-    for i in 0..6 {
-        out.fwidth[i] = scale_u8(fr.fwidth[i], voice.formant_width_pct[i]);
+    for ((slot, &w), &pct) in out
+        .fwidth
+        .iter_mut()
+        .zip(&fr.fwidth)
+        .zip(&voice.formant_width_pct)
+    {
+        *slot = scale_u8(w, pct);
     }
-    for i in 0..3 {
-        out.fright[i] = scale_u8(fr.fright[i], voice.formant_width_pct[i]);
+    for ((slot, &w), &pct) in out
+        .fright
+        .iter_mut()
+        .zip(&fr.fright)
+        .zip(&voice.formant_width_pct)
+    {
+        *slot = scale_u8(w, pct);
     }
     out
 }
@@ -154,20 +170,17 @@ fn frame_to_peaks(fr: &SpectFrame) -> [Peak; 9] {
     // C runs `for (ix = 0; ix < 8; ix++)`: frequencies for peaks 0 to 6 come from
     // the frame but heights run to peak 7, fixed at 7800 Hz below. Stopping at 6
     // silences it and costs ~10 dB above 5 kHz.
-    for ix in 0..8 {
-        if ix < 7 {
-            peaks[ix].freq = (fr.ffreq[ix] as i64 * VOICE_FREQ[ix] as i64) << 8;
+    for (ix, peak) in peaks.iter_mut().enumerate().take(8) {
+        if let (Some(&f), Some(&vf)) = (fr.ffreq.get(ix), VOICE_FREQ.get(ix)) {
+            peak.freq = (f as i64 * vf as i64) << 8;
         }
-        peaks[ix].height = (fr.fheight[ix] as i64 * VOICE_HEIGHT[ix]) << 6;
-        if ix <= 5 {
-            let width = (fr.fwidth[ix] as i64 * VOICE_WIDTH[ix.min(8)]) << 10;
-            peaks[ix].left = width;
-            if ix < 3 {
-                let rw = (fr.fright[ix] as i64 * VOICE_WIDTH[ix.min(8)]) << 10;
-                peaks[ix].right = rw;
-            } else {
-                peaks[ix].right = width;
-            }
+        if let (Some(&h), Some(&vh)) = (fr.fheight.get(ix), VOICE_HEIGHT.get(ix)) {
+            peak.height = (h as i64 * vh) << 6;
+        }
+        if let (Some(&w), Some(&vw)) = (fr.fwidth.get(ix), VOICE_WIDTH.get(ix)) {
+            let width = (w as i64 * vw) << 10;
+            peak.left = width;
+            peak.right = fr.fright.get(ix).map_or(width, |&r| (r as i64 * vw) << 10);
         }
     }
     // Peaks 7 and 8 sit at fixed frequencies (C's `SetSynth` hardcodes them).
@@ -180,11 +193,12 @@ fn frame_to_peaks(fr: &SpectFrame) -> [Peak; 9] {
 /// Interpolate two peak arrays by factor t ∈ [0, 1].
 fn interpolate_peaks(p1: &[Peak; 9], p2: &[Peak; 9], t: f64) -> [Peak; 9] {
     let mut out = [Peak::default(); 9];
-    for i in 0..9 {
-        out[i].freq = (p1[i].freq as f64 + (p2[i].freq - p1[i].freq) as f64 * t) as i64;
-        out[i].height = (p1[i].height as f64 + (p2[i].height - p1[i].height) as f64 * t) as i64;
-        out[i].left = (p1[i].left as f64 + (p2[i].left - p1[i].left) as f64 * t) as i64;
-        out[i].right = (p1[i].right as f64 + (p2[i].right - p1[i].right) as f64 * t) as i64;
+    let lerp = |a: i64, b: i64| (a as f64 + (b - a) as f64 * t) as i64;
+    for ((o, a), b) in out.iter_mut().zip(p1).zip(p2) {
+        o.freq = lerp(a.freq, b.freq);
+        o.height = lerp(a.height, b.height);
+        o.left = lerp(a.left, b.left);
+        o.right = lerp(a.right, b.right);
     }
     out
 }
@@ -255,26 +269,20 @@ fn peaks_to_harmspect(
         // Rising slope (below peak centre)
         // C: htab[h++] += pk_shape[...] * p->height;  (direct, no >>15 here)
         // max: 255 * 204800 = 52M < i32::MAX (2.1G); saturating_add for safety
-        while f < fp && h < MAX_HARMONIC {
-            let diff = fp - f;
-            let bw = p.left >> 8;
-            if bw > 0 {
-                let idx = ((diff / bw) as usize).min(256);
-                let contrib = (PK_SHAPE2[idx] as i64 * p.height).min(i32::MAX as i64) as i32;
-                htab[h] = htab[h].saturating_add(contrib);
-            }
+        while f < fp {
+            let Some(slot) = htab.get_mut(h) else {
+                break;
+            };
+            add_peak_shape(slot, fp - f, p.left >> 8, p.height);
             h += 1;
             f += pitch_hz16;
         }
         // Falling slope (above peak centre)
-        while f < fhi && h < MAX_HARMONIC {
-            let diff = f - fp;
-            let bw = p.right >> 8;
-            if bw > 0 {
-                let idx = ((diff / bw) as usize).min(256);
-                let contrib = (PK_SHAPE2[idx] as i64 * p.height).min(i32::MAX as i64) as i32;
-                htab[h] = htab[h].saturating_add(contrib);
-            }
+        while f < fhi {
+            let Some(slot) = htab.get_mut(h) else {
+                break;
+            };
+            add_peak_shape(slot, f - fp, p.right >> 8, p.height);
             h += 1;
             f += pitch_hz16;
         }
@@ -289,11 +297,12 @@ fn peaks_to_harmspect(
         let bass_y0 = peaks[1].height * 10;
         let bass_step = (bass_y0 / bass_h).max(1);
         let mut y = bass_y0;
-        let mut h = 1usize;
-        while y > 0 && h < MAX_HARMONIC {
-            htab[h] = htab[h].saturating_add(y.min(i32::MAX as i64) as i32);
+        for slot in htab.iter_mut().skip(1) {
+            if y <= 0 {
+                break;
+            }
+            *slot = slot.saturating_add(y.min(i32::MAX as i64) as i32);
             y -= bass_step;
-            h += 1;
         }
     }
 
@@ -305,11 +314,11 @@ fn peaks_to_harmspect(
         let x = i64::from(*slot >> 15);
         *slot = ((x * x) >> 8) as i32;
         let ix = ((pitch_hz16 * h as i64) >> 19) as usize;
-        if ix < N_TONE_ADJUST {
+        if let Some(&adjust) = tone_adjust.get(ix) {
             // Dividing by `TONE_REFERENCE` stands in for C's `>> 13` (a constant
             // ~34 dB here), so the default curve keeps its tuned levels and a
             // `tone` line adds only its difference.
-            *slot = ((*slot as i64 * tone_adjust[ix] as i64) / TONE_REFERENCE) as i32;
+            *slot = ((*slot as i64 * adjust as i64) / TONE_REFERENCE) as i32;
         }
         if *slot > 0 {
             effective_hmax = h;
@@ -326,6 +335,15 @@ fn peaks_to_harmspect(
     }
 
     effective_hmax.max(1)
+}
+
+/// One harmonic's share of a peak's skirt, `pk_shape[diff / bw] * height`.
+fn add_peak_shape(slot: &mut i32, diff: i64, bw: i64, height: i64) {
+    if bw > 0 {
+        let idx = ((diff / bw) as usize).min(256);
+        let shape = PK_SHAPE2.get(idx).map_or(0, |&s| i64::from(s));
+        *slot = slot.saturating_add((shape * height).min(i32::MAX as i64) as i32);
+    }
 }
 
 /// The divisor the tone curve is applied against, in place of C's `>> 13`.
@@ -357,20 +375,16 @@ pub static DEFAULT_TONE_ADJUST: std::sync::LazyLock<[u8; N_TONE_ADJUST]> =
 /// amplitude table, linearly interpolating between the points.
 pub fn set_tone_adjust(tone_pts: &[i32; 12]) -> [u8; N_TONE_ADJUST] {
     let mut out = [0u8; N_TONE_ADJUST];
-    let mut pts = *tone_pts;
     let mut freq1 = 0usize;
-    let mut height1 = pts[1];
+    let mut height1 = tone_pts[1];
 
-    let mut pt = 0usize;
-    while pt < 12 {
-        if pts[pt] == -1 {
-            pts[pt] = (N_TONE_ADJUST * 8) as i32;
-            if pt > 0 {
-                pts[pt + 1] = pts[pt - 1];
-            }
-        }
-        let freq2 = (pts[pt] / 8) as usize; // 8 Hz steps
-        let height2 = pts[pt + 1];
+    for (pair_ix, &[freq, height]) in tone_pts.as_chunks::<2>().0.iter().enumerate() {
+        let (freq, height2) = match (freq, pair_ix) {
+            (-1, 0) => ((N_TONE_ADJUST * 8) as i32, height),
+            (-1, _) => ((N_TONE_ADJUST * 8) as i32, height1),
+            _ => (freq, height),
+        };
+        let freq2 = (freq / 8) as usize; // 8 Hz steps
         if freq2 > freq1 {
             let end = freq2.min(N_TONE_ADJUST);
             for (ix, slot) in out.iter_mut().enumerate().take(end).skip(freq1) {
@@ -381,7 +395,6 @@ pub fn set_tone_adjust(tone_pts: &[i32; 12]) -> [u8; N_TONE_ADJUST] {
         }
         freq1 = freq2;
         height1 = height2;
-        pt += 2;
     }
     out
 }
@@ -560,8 +573,9 @@ fn initial_hf_peaks(seg: &SynthSegment, f0_hz: f64, hmax_sr: u32) -> ([u32; N_HF
     let mut peak_height = [0i64; N_HF];
     let t = 0.0f64;
     let interp = interpolate_peaks(&frame_to_peaks(&seg.fr1), &frame_to_peaks(&seg.fr2), t);
-    for (k, fk) in (N_HARMONIC_PEAKS + 1..9).enumerate() {
-        let freq_hz16 = interp[fk].freq;
+    let hf_peaks = interp.iter().skip(N_HARMONIC_PEAKS + 1);
+    for ((harmonic, height), peak) in peak_harmonic.iter_mut().zip(&mut peak_height).zip(hf_peaks) {
+        let freq_hz16 = peak.freq;
         let pitch = (f0_hz as i64) * 4096; // wdata.pitch = Hz<<12
                                            // C: peak_harmonic = (peaks.freq / (pitch*8) + 1) / 2
                                            // where peaks.freq is Hz<<16 and pitch is Hz<<12
@@ -570,14 +584,10 @@ fn initial_hf_peaks(seg: &SynthSegment, f0_hz: f64, hmax_sr: u32) -> ([u32; N_HF
         } else {
             0
         };
-        peak_harmonic[k] = if h <= hmax_sr { h } else { 0 };
+        *harmonic = if h <= hmax_sr { h } else { 0 };
         // C: x = peaks.height >> 14; peak_height = (x*x*5)/2
-        let x = interp[fk].height >> 14;
-        peak_height[k] = if peak_harmonic[k] > 0 {
-            (x * x * 5) / 2
-        } else {
-            0
-        };
+        let x = peak.height >> 14;
+        *height = if *harmonic > 0 { (x * x * 5) / 2 } else { 0 };
     }
     (peak_harmonic, peak_height)
 }
@@ -588,10 +598,30 @@ fn initial_hf_peaks(seg: &SynthSegment, f0_hz: f64, hmax_sr: u32) -> ([u32; N_HF
 struct HarmonicTables {
     htab: [[i32; MAX_HARMONIC]; 2],
     harm_inc: [i32; N_LOWHARM],
-    hswitch: usize,
-    playing: usize,
+    hswitch: bool,
+    playing: bool,
     maxh: usize,
     maxh2: usize,
+}
+
+type HarmonicTable = [i32; MAX_HARMONIC];
+
+fn table(htab: &[HarmonicTable; 2], second: bool) -> &HarmonicTable {
+    let [first_table, second_table] = htab;
+    if second {
+        second_table
+    } else {
+        first_table
+    }
+}
+
+fn table_mut(htab: &mut [HarmonicTable; 2], second: bool) -> &mut HarmonicTable {
+    let [first_table, second_table] = htab;
+    if second {
+        second_table
+    } else {
+        first_table
+    }
 }
 
 impl HarmonicTables {
@@ -599,15 +629,15 @@ impl HarmonicTables {
         HarmonicTables {
             htab: [[0i32; MAX_HARMONIC]; 2],
             harm_inc: [0i32; N_LOWHARM],
-            hswitch: 0,
-            playing: 0,
+            hswitch: false,
+            playing: false,
             maxh: 0,
             maxh2: 0,
         }
     }
 
-    fn playing(&self) -> &[i32; MAX_HARMONIC] {
-        &self.htab[self.playing]
+    fn playing(&self) -> &HarmonicTable {
+        table(&self.htab, self.playing)
     }
 
     /// Every 64 samples: play the table built last and build the next one.
@@ -624,29 +654,40 @@ impl HarmonicTables {
         let interp_peaks = interpolate_peaks(peaks1, peaks2, t);
 
         if i == 0 {
-            self.hswitch = 0;
-            self.maxh2 =
-                peaks_to_harmspect(&interp_peaks, pitch_hz16, &mut self.htab[0], tone_adjust);
+            self.hswitch = false;
+            self.maxh2 = peaks_to_harmspect(
+                &interp_peaks,
+                pitch_hz16,
+                table_mut(&mut self.htab, false),
+                tone_adjust,
+            );
         }
         self.maxh = self.maxh2;
         self.playing = self.hswitch;
-        self.hswitch ^= 1;
+        self.hswitch = !self.hswitch;
         self.maxh2 = peaks_to_harmspect(
             &interp_peaks,
             pitch_hz16,
-            &mut self.htab[self.hswitch],
+            table_mut(&mut self.htab, self.hswitch),
             tone_adjust,
         );
-        for h in 1..N_LOWHARM {
-            self.harm_inc[h] = (self.htab[self.hswitch][h] - self.htab[self.playing][h]) >> 3;
+        let next = table(&self.htab, self.hswitch);
+        let playing = table(&self.htab, self.playing);
+        for ((inc, &n), &p) in self.harm_inc.iter_mut().zip(next).zip(playing).skip(1) {
+            *inc = (n - p) >> 3;
         }
     }
 
     fn interpolate_low_harmonics(&mut self) {
         let last = (N_LOWHARM - 1).min(self.maxh).min(self.maxh2);
-        for h in 1..=last {
-            self.htab[self.playing][h] =
-                self.htab[self.playing][h].saturating_add(self.harm_inc[h]);
+        let playing = table_mut(&mut self.htab, self.playing);
+        for (slot, &inc) in playing
+            .iter_mut()
+            .zip(&self.harm_inc)
+            .take(last + 1)
+            .skip(1)
+        {
+            *slot = slot.saturating_add(inc);
         }
     }
 }
@@ -660,19 +701,21 @@ fn hf_peaks_total(
     hf_factor: i64,
     cbytes: i32,
 ) -> i64 {
-    if cbytes < 0 || (cbytes as usize) >= WAVEMULT_MAX {
+    let Some(&mult) = usize::try_from(cbytes)
+        .ok()
+        .filter(|&ix| ix < WAVEMULT_MAX)
+        .and_then(|ix| WAVEMULT.get(ix))
+    else {
         return 0;
-    }
+    };
     let mut hf_total: i64 = 0;
-    for k in 0..N_HF {
-        let h = peak_harmonic[k];
-        if h > 0 && peak_height[k] > 0 {
+    for (&h, &height) in peak_harmonic.iter().zip(peak_height) {
+        if h > 0 && height > 0 {
             let theta = (waveph as u32).wrapping_mul(h) as u16;
-            let idx = (theta >> 5) as usize;
-            hf_total += SIN_TAB[idx] as i64 * peak_height[k];
+            hf_total += sin_tab(theta) * height;
         }
     }
-    (hf_total / hf_factor) * WAVEMULT[cbytes as usize] as i64
+    (hf_total / hf_factor) * i64::from(mult)
 }
 
 /// Main peaks (F0-F5), sign-switched above ~900 Hz.
@@ -688,17 +731,22 @@ fn main_peaks_total(
     let h_switch_sign = (890_u32 / (f0_hz as u32).max(1)) as usize;
     let h_switch_sign = h_switch_sign.min(mh);
 
-    for &harm in &htab[1..=h_switch_sign] {
-        let idx = (theta >> 5) as usize;
-        total += SIN_TAB[idx] as i64 * harm as i64;
+    for &harm in htab.iter().take(h_switch_sign + 1).skip(1) {
+        total += sin_tab(theta) * harm as i64;
         theta = theta.wrapping_add(waveph);
     }
-    for &harm in &htab[(h_switch_sign + 1)..=mh] {
-        let idx = (theta >> 5) as usize;
-        total -= SIN_TAB[idx] as i64 * harm as i64;
+    for &harm in htab.iter().take(mh + 1).skip(h_switch_sign + 1) {
+        total -= sin_tab(theta) * harm as i64;
         theta = theta.wrapping_add(waveph);
     }
     total
+}
+
+/// `sin_tab[theta >> 5]`: one 2048-entry period over the 16-bit phase.
+fn sin_tab(theta: u16) -> i64 {
+    SIN_TAB
+        .get(usize::from(theta >> 5))
+        .map_or(0, |&s| i64::from(s))
 }
 
 // ---------------------------------------------------------------------------
@@ -733,10 +781,8 @@ pub fn synthesize_frames(
 
     let mut output = Vec::new();
 
-    let n = seq.frames.len();
-    for i in 0..n {
-        let fr1 = &seq.frames[i];
-        let fr2 = if i + 1 < n { &seq.frames[i + 1] } else { fr1 };
+    for (i, fr1) in seq.frames.iter().enumerate() {
+        let fr2 = seq.frames.get(i + 1).unwrap_or(fr1);
 
         let n_samples = fr1.dur_samples(speed_factor);
 
@@ -809,10 +855,8 @@ pub fn synthesize_frames_seq(
     let fscale = voice.formant_scaling_active();
 
     let mut output = Vec::new();
-    let n = frames.len();
-    for i in 0..n {
-        let fr1 = &frames[i];
-        let fr2 = if i + 1 < n { &frames[i + 1] } else { fr1 };
+    for (i, fr1) in frames.iter().enumerate() {
+        let fr2 = frames.get(i + 1).unwrap_or(fr1);
         let n_samples = fr1.dur_samples(speed_factor * speeds.get(i).copied().unwrap_or(1.0));
 
         // Voiced/noise character (en voices are non-Klatt, so Fric = 0).
