@@ -337,7 +337,8 @@ fn peaks_to_harmspect(
     effective_hmax.max(1)
 }
 
-/// One harmonic's share of a peak's skirt, `pk_shape[diff / bw] * height`.
+/// One harmonic's share of a peak's skirt, C's `pk_shape[diff / bw] * height` with `pk_shape` as
+/// `PK_SHAPE2` and the index clamped to its last entry.
 fn add_peak_shape(slot: &mut i32, diff: i64, bw: i64, height: i64) {
     if bw > 0 {
         let idx = ((diff / bw) as usize).min(256);

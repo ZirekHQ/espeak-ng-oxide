@@ -2172,7 +2172,7 @@ fn is_punctuation_command(cmd: EmbeddedCmd) -> bool {
 
 /// Blanks C's `ReadClause` leaves for `\x01B`, before one per listed punctuation character.
 pub(crate) const PUNCTUATION_COMMAND_BLANKS: usize = 3;
-/// The fewest bytes of an embedded command: `\x01` and its letter.
+/// The fewest blanks C's `ReadClause` leaves for an embedded command: `\x01` and its letter.
 const EMBEDDED_COMMAND_MIN_BLANKS: usize = 2;
 
 /// C's `N_PUNCTLIST`: a punctuation list holds at most one character fewer.

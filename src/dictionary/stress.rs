@@ -34,6 +34,7 @@ const STRESS_IS_PRIORITY: i8 = 5;
 const PH_PAUSE: u8 = 0;
 const PH_STRESS: u8 = 1;
 const PH_VOWEL: u8 = 2;
+const PH_STOP: u8 = 4;
 
 // Phoneme flag bits (phoneme.h)
 const PH_UNSTRESSED: u32 = 1 << 1; // phFLAGBIT_UNSTRESSED = 1
@@ -982,8 +983,7 @@ pub fn set_word_stress(
                 let final_type = phdata.get(final_ph).map(|p| p.typ).unwrap_or(0);
                 let guess = if final_type == PH_VOWEL {
                     &GUESS_RU_V
-                } else if final_type == 4 {
-                    // phSTOP
+                } else if final_type == PH_STOP {
                     &GUESS_RU_T
                 } else {
                     &GUESS_RU
