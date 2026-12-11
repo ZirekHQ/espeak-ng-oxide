@@ -57,9 +57,15 @@ fn forward_chunks(mut stdout: impl Read + Send + 'static) -> mpsc::Receiver<Vec<
     rx
 }
 
-fn receive_past(rx: &mpsc::Receiver<Vec<u8>>, out: &mut Vec<u8>, at_least: usize) {
+fn pcm_started(out: &[u8]) -> bool {
+    out.windows(4)
+        .position(|w| w == b"RIFF")
+        .is_some_and(|riff| out.len() > riff + WAV_HEADER)
+}
+
+fn receive_pcm(rx: &mpsc::Receiver<Vec<u8>>, out: &mut Vec<u8>) {
     let deadline = Instant::now() + WAIT;
-    while out.len() <= at_least {
+    while !pcm_started(out) {
         let left = deadline.saturating_duration_since(Instant::now());
         let chunk = rx
             .recv_timeout(left)
@@ -96,7 +102,7 @@ fn feed_two_lines(mut child: Reaped, mut input: impl Write) -> Vec<u8> {
 
     input.write_all(b"one\n").expect("write");
     input.flush().expect("flush");
-    receive_past(&rx, &mut out, WAV_HEADER);
+    receive_pcm(&rx, &mut out);
 
     input.write_all(b"two\n").expect("write");
     drop(input);
