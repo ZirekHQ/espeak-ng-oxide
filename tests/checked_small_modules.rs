@@ -15,7 +15,11 @@
 // suffixes (`TranslateRules`, `MatchRule`, `IsLetterGroup`), the `klatt` to `klatt6` voices,
 // the `f4` echo variant and pitch, amplitude, speed and word-gap options (`Generate`,
 // `DoSpect2`, `FormantTransition`, `SmoothSpect`, `Wavegen_Klatt`, `PeaksToHarmspect`,
-// `WavegenSetEcho`, `SetSpeed`; no `breath` variants, since C's breath noise is random).
+// `WavegenSetEcho`, `SetSpeed`; no `breath` variants, since C's breath noise is random),
+// numbers, ordinals, clock times and roman numerals (`TranslateNumber`, `TranslateRoman`), smart
+// quotes and dotted abbreviations (`TranslateClause`), and tones, liaison, `replace` rules,
+// geminates, regressive voicing, emphasis and the clause tonic (`MakePhonemeList`,
+// `SetRegressiveVoicing`, `ChangeWordStress`).
 // Expected values come from
 // `espeak-ng -q -x|--ipa <options> <text>` and `espeak-ng <options> -w out.wav <text>`
 // (sample count and FNV-1a 64 hash of the PCM bytes), C f0fb11a8.
@@ -35,7 +39,7 @@ type Case = (
     u64,
 );
 
-const CASES: [Case; 59] = [
+const CASES: [Case; 74] = [
     (
         &["-v", "en"],
         "é æ ɐ ʃ",
@@ -507,6 +511,126 @@ const CASES: [Case; 59] = [
         "lə- ɡʁˈɑ̃ navˈiʁ aʁˈiv",
         28848,
         0x6bac5bb5bfe00f66,
+    ),
+    (
+        &["-v", "pt"],
+        "Tenho 21 anos, 1.500 reais e 3,5 metros.",
+        "t,en^U v'iNtyi;'um '&~nUs#\nm'il__! k,in^'eINtuZ xi;'aIz i tR'es# _v'irgul& s'iNku m'etRUs#",
+        "tˌeɲʊ vˈiŋtɨiˈum ˈɐ̃nʊʃ\nmˈil kˌiɲˈeɪŋtuʒ ʁiˈaɪz i tɹˈeʃ vˈirɡulɐ sˈiŋku mˈetɹʊʃ",
+        100427,
+        0x09acc4b97c644e40,
+    ),
+    (
+        &["-v", "en"],
+        "It's \u{201c}fine\u{201d} and \u{2018}odd\u{2019}, the u.s.a. too.",
+        "Its_:_: f'aIn_:_: and_:_: '0d\nD@ j,u:,Es'eI t'u:",
+        "ɪts fˈaɪn and ˈɒd\nðə jˌuːˌɛsˈeɪ tˈuː",
+        58649,
+        0xd62736afc907cdca,
+    ),
+    (
+        &["-v", "en"],
+        "At 10:30 Charles III read chapter XIV.",
+        "at t'En T'3:ti tS'A@lz r,oUm@n_ Tr'i: r'i:d tS'apt3 r,oUm@n_ f'o@ti:n",
+        "at tˈɛn θˈɜːti tʃˈɑːlz ɹˌəʊmən θɹˈiː ɹˈiːd tʃˈaptə ɹˌəʊmən fˈɔːtiːn",
+        78076,
+        0x641eb441d15af960,
+    ),
+    (
+        &["-v", "en"],
+        "the 2nd, 3rd and 44th rows",
+        "D@ s'Ek@nd\nT'3:d_:_: and f'o@ti f'o@T r'oUz",
+        "ðə sˈɛkənd\nθˈɜːd and fˈɔːti fˈɔːθ ɹˈəʊz",
+        60541,
+        0x458b4ba008afaa84,
+    ),
+    (
+        &["-v", "ko"],
+        "안녕하세요 친구",
+        "'annj@Nh,asej,o tSh'inqu",
+        "ˈɐnnjʌŋhˌɐsejˌo tʃhˈinqu",
+        38989,
+        0xdf2c21f509fec9e7,
+    ),
+    (
+        &["-v", "vi"],
+        "Tiếng Việt rất hay.",
+        "t['iE3N_| v'iE6t[_| z'@3t[_| h'a7j_|",
+        "t̪ˈiɛɜŋ vˈiɛ6t̪ zˈəɜt̪ hˈa7j",
+        25429,
+        0x4cc96c9b120b1322,
+    ),
+    (
+        &["-v", "yue"],
+        "你好嗎 我好",
+        "n'ei5_| h'ou2_| m'aa1_| N'o5_| h'ou2_|",
+        "nˈei5 hˈou2 mˈaa1 ŋˈo5 hˈou2",
+        28601,
+        0x1c5d65e1f127d37f,
+    ),
+    (
+        &["-v", "fr"],
+        "Les amis ont un grand enfant.",
+        "le-z2 am'i; 'O~t2 W~ gr'A~t2 A~f'A~",
+        "le-z amˈi ˈɔ̃t œ̃ ɡʁˈɑ̃t ɑ̃fˈɑ̃",
+        31654,
+        0xe4ef71c37bb7ed86,
+    ),
+    (
+        &["-v", "ru"],
+        "Это мой дом, ещё раз.",
+        "'EtV m'oj d'om\njIS;'8 @-r'As",
+        "ˈɛtʌ mˈoj dˈom\njɪɕˈɵ rˈɑs",
+        35953,
+        0x11ee4ad7b007b91c,
+    ),
+    (
+        &["-v", "en"],
+        "Far or near, more ice.",
+        "f'A@r- O@ n'i@3\nm'o@r- 'aIs",
+        "fˈɑːɹ ɔː nˈiə\nmˈɔːɹ ˈaɪs",
+        36093,
+        0x75b7dd75c5b5b997,
+    ),
+    (
+        &["-v", "it"],
+        "Fatto bello, anno della notte.",
+        "f'at:o b'Ello\n'anno d,ella n'Ot:e",
+        "fˈatːo bˈɛllo\nˈanno dˌella nˈɔtːe",
+        48271,
+        0x6d4aa3411df2079a,
+    ),
+    (
+        &["-v", "pl"],
+        "Róg babci, wtorek i dzban.",
+        "R'ug b'apts;i\nft'OREk_! i dzb'an_",
+        "rˈuɡ bˈaptɕi\nftˈɔrɛk i dzbˈan",
+        49419,
+        0x5d35a87107c116d2,
+    ),
+    (
+        &["-v", "uk"],
+        "Дуб і сніг, вокзал.",
+        "d'ub 'i: sn^'i:h\nB'ogzal",
+        "dˈub ˈiː sɲˈiːh\nβˈoɡzal",
+        51710,
+        0xde3c65480642a845,
+    ),
+    (
+        &["-m", "-v", "en"],
+        "<speak>I said <emphasis>not</emphasis> that one.</speak>",
+        "aI s,Ed_! n'0t D'atw,0n",
+        "aɪ sˌɛd nˈɒt ðˈatwˌɒn",
+        33429,
+        0x2c4018fd3826906b,
+    ),
+    (
+        &["-v", "en"],
+        "Not that one, this one!",
+        "n,0t D'atw,0n\nD'Isw,0n",
+        "nˌɒt ðˈatwˌɒn\nðˈɪswˌɒn",
+        38610,
+        0xd885abe7cdf09f53,
     ),
 ];
 

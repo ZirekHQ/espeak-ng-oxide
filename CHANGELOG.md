@@ -41,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `synthesize::{klatt,wavegen}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`. Output does not change (#37).
 - `dictionary::{stress,rules}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`. Output does not change (#37).
 - `synthesize::cgen::{generate,klatt,wavegen}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`. Output does not change (#37).
+- `translate` denies `clippy::indexing_slicing` and `clippy::unwrap_used`, and `build.rs` returns its errors instead of panicking. The lint ceilings for both lints are now 0. Output does not change (#37).
 
 ### Security
 
