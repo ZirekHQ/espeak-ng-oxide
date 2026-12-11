@@ -1082,6 +1082,47 @@ mod tests {
     }
 
     #[test]
+    fn low_harmonics_step_towards_the_next_table_up_to_both_limits() {
+        let mut narrow = full_voiced_frame(500, 1500, 2500);
+        narrow.ffreq[N_HARMONIC_PEAKS] = 3000;
+        let wide = full_voiced_frame(700, 1100, 2900);
+        let (p1, p2) = (frame_to_peaks(&narrow), frame_to_peaks(&wide));
+        let tone = set_tone_adjust(&DEFAULT_TONE_POINTS);
+        let pitch_hz16 = 300 << 16;
+        let mut tables = HarmonicTables::new();
+        tables.refresh(0, 128, &p1, &p2, pitch_hz16, &tone);
+        tables.refresh(64, 128, &p1, &p2, pitch_hz16, &tone);
+
+        let mut playing = [0; MAX_HARMONIC];
+        let mut next = [0; MAX_HARMONIC];
+        let maxh = peaks_to_harmspect(
+            &interpolate_peaks(&p1, &p2, 0.0),
+            pitch_hz16,
+            &mut playing,
+            &tone,
+        );
+        let maxh2 = peaks_to_harmspect(
+            &interpolate_peaks(&p1, &p2, 0.5),
+            pitch_hz16,
+            &mut next,
+            &tone,
+        );
+        assert_eq!(tables.playing(), &playing);
+        assert!(maxh < maxh2 && maxh2 < N_LOWHARM, "{maxh} {maxh2}");
+        assert!((1..=maxh).any(|h| next[h] - playing[h] >= 8));
+
+        tables.interpolate_low_harmonics();
+        for h in 1..N_LOWHARM {
+            let step = if h <= maxh {
+                (next[h] - playing[h]) >> 3
+            } else {
+                0
+            };
+            assert_eq!(tables.playing()[h], playing[h] + step, "harmonic {h}");
+        }
+    }
+
+    #[test]
     fn formant_scaling_active_flag() {
         assert!(!VoiceParams::default().formant_scaling_active());
         let freq = VoiceParams {

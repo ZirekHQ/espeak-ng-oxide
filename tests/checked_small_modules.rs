@@ -1,28 +1,6 @@
-// Checked reads in the small translate and synthesis modules must keep C's output:
-// `LookupAccentedLetter` letters, Mandarin tone sandhi, `LookupNum2` ordinals and
-// `NUM_SINGLE_STRESS`, dotted abbreviations, `LoadVoice` tunes and formants, `SetSpeed` above
-// 350 words per minute, `DoSample2` noise samples, the Speech Player `klatt 6` noise, SSML
-// `<voice>`, `<prosody>` and `<emphasis>` (`CalcPitches`), `GetTranslatedPhonemeString`
-// IPA, `CalcPitches_Tone` for Vietnamese and Cantonese, `CalcLengths` stop and fricative
-// clusters, and SSML `<break strength>`, `<say-as>` and `<audio>` fallback text
-// (`ProcessSsmlTag`), `TranslateLetter` letters from other alphabets, the unstressed-vowel pass
-// of `MakePhonemeList`, SSML voice switches (`SpeakNextClause`), question and exclamation
-// tunes, Korean `intonation 2` and a raised pitch (`CalcPitches`, `SetPitchGradient`,
-// `SetHeadIntonation`), the `announcer` echo (`WavegenSetEcho`), the `klatt`, `klatt2` and
-// `klatt3` voices (`SetSynth_Klatt`, `frame_init`, `parwave`), formant variants and a low
-// pitch (`SetSynth`, `PeaksToHarmspect`, `Wavegen`), word stress by language (`GetVowelStress`,
-// `SetWordStress`, `ChangeWordStress`), and letter rules with accents, two-letter groups and
-// suffixes (`TranslateRules`, `MatchRule`, `IsLetterGroup`), the `klatt` to `klatt6` voices,
-// the `f4` echo variant and pitch, amplitude, speed and word-gap options (`Generate`,
-// `DoSpect2`, `FormantTransition`, `SmoothSpect`, `Wavegen_Klatt`, `PeaksToHarmspect`,
-// `WavegenSetEcho`, `SetSpeed`; no `breath` variants, since C's breath noise is random),
-// numbers, ordinals, clock times and roman numerals (`TranslateNumber`, `TranslateRoman`), smart
-// quotes and dotted abbreviations (`TranslateClause`), and tones, liaison, `replace` rules,
-// geminates, regressive voicing, emphasis and the clause tonic (`MakePhonemeList`,
-// `SetRegressiveVoicing`, `ChangeWordStress`).
-// Expected values come from
-// `espeak-ng -q -x|--ipa <options> <text>` and `espeak-ng <options> -w out.wav <text>`
-// (sample count and FNV-1a 64 hash of the PCM bytes), C f0fb11a8.
+// Checked reads in the small translate and synthesis modules must keep C's output.
+// Expected values: `espeak-ng <options> -q -x|--ipa <text>` and `-w out.wav` (sample count
+// and FNV-1a 64 hash of the PCM bytes), C f0fb11a8.
 
 #[path = "common/spoken.rs"]
 mod spoken;

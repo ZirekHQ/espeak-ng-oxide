@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `Zizmor` workflow audits the GitHub Actions workflows on every PR, forks included, and fails on findings.
 - The workflows pin `dtolnay/rust-toolchain` to `v1`; the previous commit had left the action's history and could be garbage-collected.
 - `set_phoneme_input` on `EspeakNg`, `AsyncSynth` and `Translator` makes translation take `[[ ]]` as phoneme input (#104).
+- `EspeakNg::synth_streaming_inputs_with_events` speaks inputs taken one at a time from an iterator, as successive `espeak_Synth` calls do: embedded commands and the synthesizer state run on from one input into the next, SSML state does not, and each input's audio reaches the callback before the next input is taken. `Synthesizer::clause_session` and `synthesize::cgen::ClauseSession` render successive batches of clauses on one carried state (#24).
 - The command-line page documents `--compile`, `-X` and how to edit and test pronunciation rules (#94).
 
 ### Changed
@@ -28,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
 - **Breaking:** `translate::default_data_dir` returns a `PathBuf`, and `dictionary::rules::translate_rules_phdata` and `translate_rules_ext` take `expect_verb`.
+- **Breaking:** `translate::ssml_driver::SsmlSettings` gains the public fields `volume`, `pitch` and `range` (#199), `MarkupSynthesis` gains `replace_lines` (#82), and `synthesize::cgen::phlist::Ph` gains `held_stress` (#201), so struct literals of these types no longer compile without them.
 - **Breaking:** the public `STRESSPOSN_*` and `S_*` constants in `dictionary` are removed; nothing read them and their values did not match C (#152).
 - Workflows install the Rust toolchain with `rustup` instead of the `dtolnay/rust-toolchain` action, whose moving `v1` tag failed the `Zizmor` pin check.
 - `async_synth`, `dictionary::transpose`, `engine`, `phoneme::{feature,table}`, `synthesize::setlengths` and `translate::{compat,ipa_table}` deny `clippy::indexing_slicing` and `clippy::unwrap_used` again, and `dictionary::transpose` and `phoneme::table` deny `clippy::cast_possible_truncation`. A new `clippy.toml` allows both lints in tests. Output does not change (#37).
@@ -50,16 +52,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - With `espeak_SetPhonemeTrace` bit 3 set, SSML requests print the same `Replace:` lines as C (#82). `MarkupSynthesis` carries them in `replace_lines`.
-- A run of symbols is one word read by the language's rules across the whole run, as in C: `a != b` says "not equals", and `/:/` stays one word. `!`, `,`, `;` and `?` inside a run no longer split it, unless `--punct` announces them. An announced mark that neither the language nor English names, such as `【`, is silent, as in C (#6).
+- A run of symbols is one word read by the language's rules across the whole run, as in C: `a != b` says "not equals", and `/:/` stays one word. `!`, `,`, `;` and `?` inside a run no longer split it. With `--punct` the port still splits a run at an announced mark (`a != b`, `/:/`), where C keeps one word. An announced mark that neither the language nor English names, such as `【`, is silent, as in C (#6).
 - Markup reads the English dictionary once per translator for characters the language leaves unnamed, not once per character (#176).
-- SSML `<prosody volume>`, `<prosody pitch>` and `<prosody range>` scale the engine's volume, pitch and range (`-a`, `-p`, `-P`), as in C, not the defaults (#199). `SsmlSettings` gains `volume`, `pitch` and `range`.
+- SSML `<prosody volume>`, `<prosody pitch>` and `<prosody range>` scale the engine's volume, pitch and range (`-a`, `-p`, `-P`), as in C, not the defaults (#199).
 - An unpronounceable word of more than 17 letters is spelled to its end, as in C, instead of switching to the spelling rules after 17 letters. Once the letter names fill the 200-byte word buffer, C drops the letters that no longer fit (#181).
 - A letter named from another language's phoneme table, such as pt `м` or `ω`, counts as a word of its clause. So the word in front of it is not clause-final and gets no end-of-clause stress, as in C (pt `a м` reads `& si*'ilikU…`, not `'& …`) (#162).
 - A word flagged `$combine` joins the next word and is read as one word, as in C, within the language's syllable limit: cs `na libora` reads `n'alib,oRa`, hu `nem tudom` reads `n'Emtudom`. A word that a list phrase or a joined word covers no longer gets its own `-k1` capital sound (#200).
 - A hyphen between a word and a number is read as a word of its own, as in C: en `cat-1` and `COVID-19` pause before the number. An embedded command before the hyphen counts as blanks, so `x \x012T -1` no longer reads "minus", and a silent hyphen carries the command in a short pause (#177).
 - In the reader path (`-m` or SSML), a punctuation name written right after a bracket, quote or other mark joins that mark's word, as in C: uk `a)…` no longer says "three dots", and `a*…` keeps the `*` mnemonic instead of reading "asterisk" (#135).
 - An ordinal written with a suffix (`2nd`, `1000th`) counts as two words, as C splits it, so a following `and` or `or` gets its `$pause`: en `2nd and y` reads `s'Ek@nd_:_: and w'aI` (#5).
-- `--stdout` and `-w` speak each stdin line as it is read, as C's `fgets` loop does, so audio reaches a pipe while its input is still open instead of after end of input (#24).
+- `--stdout` and `-w` speak each line of stdin in default stdin mode, or of a FIFO given with `-f` (even with `--stdin`), as it is read, as C's `fgets` loop does, so audio reaches a pipe while its input is still open instead of after end of input. An embedded speed or pause on one line still applies to the next, and SSML is read line by line, as in C. `--stdin` without a FIFO `-f` still reads stdin to end of input (#24).
 - In SSML, a foreign word spelled letter by letter inside brackets keeps the break before each letter: a word group read from the clause is never C's `sourceix` 0 word, even when its group count matches C's word count by chance (#133).
 - A rule context that reaches the next word sees a symbol, bracket or lone `.` between the words, as C keeps them in the clause, and a spaced `-` or quoting apostrophe adds C's extra space: el `είχες . γιατί` reads `,iCes tel'i;a jat'i` (#100).
 - cs, sk, is and pt replace the default Latin letter groups their rules use, as C `SetupTranslator` does: cs `což ahoj` reads `ts'oZ 'ahoj` (#100).
@@ -72,7 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A voice file's `dictrules` keeps only the numbers 1-31, as C's `ReadNumbers` does, so `0` and a larger number no longer set a condition bit (#22). The library does not print C's `Bad option number` warning.
 - `tests/cli_audio_options.rs` covers `--load` with a voice path longer than 39 characters, which the CLI already loads (#47).
 - The unstressed-vowel pass in `MakePhonemeList` now uses the clause's last word stress, as C's `word_stress` does, so `-v ru "мама и наш театр"` renders the same audio as C (#20).
-- `espeak-ng-rs -q --ipa` (and `-x`, `-X`, `--pho`) in default stdin mode prints each line's phonemes as the line arrives instead of waiting for EOF. Audio output to `-w` still reads all of stdin first (#24).
+- `espeak-ng-rs -q --ipa` (and `-x`, `-X`, `--pho`) in default stdin mode prints each line's phonemes as the line arrives instead of waiting for EOF (#24).
 - **Breaking:** `synthesize::VoiceParams` gains `user_range`, so a struct literal or exhaustive pattern of it needs the new field (#19).
 - **Breaking:** `Encoding::from_name` accepts only the names in C's table, compared exactly: `utf-8`, `UTF8`, `ASCII`, `LATIN1` and `UCS-2` are now `Encoding::Unknown` (#147).
 - **Breaking:** UTF-8 decodes as C decodes it, including the number of bytes consumed. `TextDecoder::new` and `TextDecoder::utf8` read their buffer as C reads an explicit length, so a multibyte character that ends it decodes to U+FFFD. The new `TextDecoder::terminated` reads a whole string; the C ABI and `espeak-ng-rs` use it (#147).

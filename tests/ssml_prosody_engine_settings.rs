@@ -1,5 +1,3 @@
-// tests/ssml_prosody_engine_settings.rs
-//
 // C starts the SSML parameter stack from the engine's volume, pitch and range
 // (`SetParameter` writes `param_stack[0]`), so `<prosody>` scales those values and not
 // the defaults.  The checksums are FNV-1a over the PCM of the C oracle's WAV for

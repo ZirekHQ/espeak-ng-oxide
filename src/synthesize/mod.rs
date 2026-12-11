@@ -594,6 +594,22 @@ impl Synthesizer {
         Ok((held, events))
     }
 
+    /// A session that renders batches of clauses on this synthesizer's voice and carried state,
+    /// each batch continuing from the one before; `None` without a data directory.
+    pub fn clause_session<'p>(
+        &self,
+        phdata: &'p crate::phoneme::PhonemeData,
+    ) -> Option<cgen::ClauseSession<'p>> {
+        let dir = self.voice.data_dir.as_deref()?;
+        Some(cgen::ClauseSession::new(
+            phdata,
+            dir,
+            &self.voice,
+            &self.globals,
+            self.icon_budget.clone().unwrap_or_default(),
+        ))
+    }
+
     /// As [`synthesize_clauses_with_events`](Self::synthesize_clauses_with_events), with the audio
     /// kept as one chunk per clause, the way C hands each clause's buffers to the callback.
     pub fn synthesize_clauses_chunked(

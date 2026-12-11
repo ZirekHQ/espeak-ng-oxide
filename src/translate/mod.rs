@@ -10036,18 +10036,18 @@ fn unpronounceable_remainder<'a>(
     dict: &Dictionary,
     options: &LangOptions,
 ) -> Option<&'a str> {
+    let chars = word.chars().count();
     let mut rest = word;
     let mut posn = 0usize;
     let mut length = 999usize;
-    while (length < 3 && length > 0)
-        || (word.chars().count() > 1 && is_unpronounceable(rest, next, dict, options))
+    while (length < 3 && length > 0) || (chars > 1 && is_unpronounceable(rest, next, dict, options))
     {
         let Some(c) = rest.chars().next().filter(|&c| c != '\'') else {
             break;
         };
         rest = &rest[c.len_utf8()..];
         posn += 1;
-        length = rest.chars().count();
+        length = chars - posn;
     }
     (posn > 0).then_some(rest)
 }
@@ -10063,7 +10063,8 @@ fn spell_unpronounceable<'a>(
     next: &[u8],
     alts: &letters::AltLangs,
 ) -> Option<(Vec<u8>, &'a str, bool)> {
-    if word.chars().count() < 2 {
+    let chars = word.chars().count();
+    if chars < 2 {
         return None;
     }
     let mut out: Vec<u8> = Vec::new();
@@ -10072,9 +10073,7 @@ fn spell_unpronounceable<'a>(
     let mut kept = 0usize;
     let mut encoded = false;
     let mut length = 999usize;
-    while (length < 3 && length > 0)
-        || (word.chars().count() > 1
-            && is_unpronounceable(rest, next, dict, lang_opts_ref(options)))
+    while (length < 3 && length > 0) || is_unpronounceable(rest, next, dict, lang_opts_ref(options))
     {
         let Some(c) = rest.chars().next() else { break };
         if c == '\'' {
@@ -10112,7 +10111,7 @@ fn spell_unpronounceable<'a>(
         }
         rest = &rest[c.len_utf8()..];
         posn += 1;
-        length = rest.chars().count();
+        length = chars - posn;
     }
     if posn == 0 {
         return None;

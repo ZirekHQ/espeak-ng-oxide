@@ -13,10 +13,16 @@ thread_local! {
 
 /// Runs `f` with the lines recorded, so the clause codes it makes carry them.
 pub(crate) fn tracing<T>(f: impl FnOnce() -> T) -> T {
-    let was = ACTIVE.replace(true);
-    let out = f();
-    ACTIVE.set(was);
-    out
+    let _restore = Restore(ACTIVE.replace(true));
+    f()
+}
+
+struct Restore(bool);
+
+impl Drop for Restore {
+    fn drop(&mut self) {
+        ACTIVE.set(self.0);
+    }
 }
 
 impl super::Translator {
@@ -67,4 +73,14 @@ pub(crate) fn take() -> Vec<String> {
         .into_iter()
         .map(|(word, replacement)| format!("Replace: {word}  {replacement}"))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_panic_inside_tracing_turns_tracing_off() {
+        let caught = std::panic::catch_unwind(|| super::tracing(|| panic!("translation failed")));
+        assert!(caught.is_err());
+        assert!(!super::active());
+    }
 }

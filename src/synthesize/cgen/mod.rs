@@ -749,6 +749,17 @@ fn switched_tables(
     own: &str,
 ) -> std::collections::HashMap<String, PhonemeData> {
     let mut out = std::collections::HashMap::new();
+    load_switched_tables(codes, data_dir, own, &mut out);
+    out
+}
+
+/// Adds to `out` the tables of the languages `codes` switch to that it lacks.
+fn load_switched_tables(
+    codes: &[PhonemeCode],
+    data_dir: &Path,
+    own: &str,
+    out: &mut std::collections::HashMap<String, PhonemeData>,
+) {
     for c in codes {
         let Some(crate::translate::CodeMarker::LangSwitch(lang)) = &c.marker else {
             continue;
@@ -763,7 +774,6 @@ fn switched_tables(
             out.insert(lang.clone(), pd);
         }
     }
-    out
 }
 
 /// What `render_clauses` needs besides the clauses: the voices a clause can switch to, the
@@ -810,22 +820,95 @@ pub fn render_clauses(
         .flat_map(|c| c.codes.iter().cloned())
         .collect();
     r.switched = switched_tables(&all, data_dir, &params.lang);
-    let mut start_sentence = true;
+    let mut session = ClauseSession {
+        r,
+        start_sentence: true,
+    };
     for (ix, c) in clauses.iter().enumerate() {
         let stopping = stop.filter(|(at, _)| *at == ix);
         if let Some((_, Some(samples))) = stopping {
-            r.stop_in_next_clause(samples);
+            session.r.stop_in_next_clause(samples);
         }
-        let opens_sentence = c.counters.map_or(start_sentence, |k| k.new_sentence);
-        let next = c.voice_after.as_ref().and_then(|id| voices.get(id));
-        let pcm = r.next_clause(c, opens_sentence, ix < unspoken, next);
-        start_sentence = c.terminator.is_sentence();
+        let pcm = session.step(c, ix < unspoken, voices);
         let last = stopping.is_some() || ix + 1 == clauses.len();
         if sink(&pcm, last) || stopping.is_some() {
             break;
         }
     }
-    r.store_globals()
+    session.finish()
+}
+
+/// [`render_clauses`] fed one batch at a time, as C's `SpeakNextClause` runs on across
+/// `espeak_Synth` calls: the renderer and the sentence start carry from each batch into the
+/// next, so the batches sound as one slice of all their clauses would.
+pub struct ClauseSession<'a> {
+    r: Renderer<'a>,
+    start_sentence: bool,
+}
+
+impl<'a> ClauseSession<'a> {
+    pub fn new(
+        phdata: &'a PhonemeData,
+        data_dir: &Path,
+        params: &VoiceParams,
+        globals: &SynthGlobals,
+        icon_budget: IconBudget,
+    ) -> Self {
+        let mut r = Renderer::new(phdata, data_dir, params).with_globals(globals);
+        r.icon_budget = icon_budget;
+        ClauseSession {
+            r,
+            start_sentence: true,
+        }
+    }
+
+    /// Replaces the sound-icon table with `icons`, which holds every icon loaded so far.
+    pub fn set_icons(&mut self, icons: &[Vec<i16>]) {
+        self.r.set_icons(icons);
+    }
+
+    /// Renders `clauses`, handing `sink` each clause's audio and whether it ends the batch;
+    /// `true` from `sink` stops the session there and is returned.
+    pub fn render(
+        &mut self,
+        clauses: &[ClauseCodes],
+        voices: &std::collections::HashMap<String, VoiceParams>,
+        sink: &mut dyn FnMut(&[i16], bool) -> bool,
+    ) -> bool {
+        clauses.iter().enumerate().any(|(ix, c)| {
+            let pcm = self.step(c, false, voices);
+            sink(&pcm, ix + 1 == clauses.len())
+        })
+    }
+
+    /// The events of the clauses rendered since the last call.
+    pub fn take_events(&mut self) -> Vec<RawEvent> {
+        std::mem::take(&mut self.r.events)
+    }
+
+    /// Hands the generator back for the next call and returns the events not yet taken.
+    pub fn finish(self) -> Vec<RawEvent> {
+        self.r.store_globals()
+    }
+
+    fn step(
+        &mut self,
+        c: &ClauseCodes,
+        unspoken: bool,
+        voices: &std::collections::HashMap<String, VoiceParams>,
+    ) -> Vec<i16> {
+        self.load_switched(&c.codes);
+        let opens_sentence = c.counters.map_or(self.start_sentence, |k| k.new_sentence);
+        let next = c.voice_after.as_ref().and_then(|id| voices.get(id));
+        let pcm = self.r.next_clause(c, opens_sentence, unspoken, next);
+        self.start_sentence = c.terminator.is_sentence();
+        pcm
+    }
+
+    fn load_switched(&mut self, codes: &[PhonemeCode]) {
+        let r = &mut self.r;
+        load_switched_tables(codes, &r.data_dir, &r.base_lang, &mut r.switched);
+    }
 }
 
 /// Synthesize a whole code stream; `sink` is that of [`render_clauses`].

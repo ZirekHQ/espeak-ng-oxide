@@ -220,12 +220,12 @@ fn run() -> std::io::Result<()> {
 
     let mbrola_pho = cli.pho && espeak_ng::voices::load_mbrola_voice(&data, &cli.voice).is_some();
     let spoken = speaks_to_wav(&cli, mbrola_pho);
-    if text_outputs && !spoken && reads_stdin_lines(&cli) {
-        return stream_stdin_text_outputs(&cli);
+    if text_outputs && !spoken && reads_input_lines(&cli) {
+        return stream_text_outputs(&cli);
     }
-    if streams_stdin_wav(&cli, &data, spoken) {
+    if streams_input_wav(&cli, &data, spoken) {
         let engine = build_engine(&cli, &data, loaded_voice, loaded_pitch)?;
-        return speak_wav(&cli, &engine, stdin_lines(&cli));
+        return speak_wav(&cli, &engine, input_lines(&cli));
     }
     let texts = gather_texts(&cli)?;
     let text = texts.concat();
@@ -344,11 +344,11 @@ fn build_engine(
     Ok(engine)
 }
 
-/// C reads stdin with `fgets` and speaks each line before reading the next, so a
-/// WAV on a pipe grows while its input is still open.
-fn streams_stdin_wav(cli: &Cli, data: &Path, spoken: bool) -> bool {
+/// C reads stdin or a FIFO `-f` with `fgets` and speaks each line before reading
+/// the next, so a WAV on a pipe grows while its input is still open.
+fn streams_input_wav(cli: &Cli, data: &Path, spoken: bool) -> bool {
     spoken
-        && reads_stdin_lines(cli)
+        && reads_input_lines(cli)
         && !cli.split_minutes.is_some_and(|m| m > 0)
         && espeak_ng::voices::load_mbrola_voice(data, &cli.voice).is_none()
         && (cli.stdout_wav || cli.wave_out.as_deref().is_some_and(wave_is_writable))
@@ -1109,8 +1109,13 @@ fn fgets_chunks(bytes: &[u8]) -> Vec<&[u8]> {
     out
 }
 
-fn reads_stdin_lines(cli: &Cli) -> bool {
-    cli.file_input.is_none() && cli.positionals.is_empty() && !cli.stdin_all
+/// C's `flag_stdin == 2`: a FIFO `-f`, even with `--stdin`, or stdin when there
+/// is neither `-f`, a text argument nor `--stdin`.
+fn reads_input_lines(cli: &Cli) -> bool {
+    match &cli.file_input {
+        Some(path) => std::fs::metadata(path).is_ok_and(|found| is_pipe(&found)),
+        None => cli.positionals.is_empty() && !cli.stdin_all,
+    }
 }
 
 fn decode_input(cli: &Cli, bytes: &[u8]) -> String {
@@ -1121,17 +1126,31 @@ fn decode_input(cli: &Cli, bytes: &[u8]) -> String {
 }
 
 /// Lines longer than 999 bytes split as `fgets(buf, 1000)` splits them.
-fn stream_stdin_text_outputs(cli: &Cli) -> std::io::Result<()> {
-    stdin_lines(cli).try_for_each(|line| {
+fn stream_text_outputs(cli: &Cli) -> std::io::Result<()> {
+    input_lines(cli).try_for_each(|line| {
         text_output(cli, &line?, true)?;
         std::io::stdout().flush()
     })
 }
 
-/// Stdin one `fgets(buf, 1000)` line at a time, each read only when asked for.
-fn stdin_lines(cli: &Cli) -> impl Iterator<Item = std::io::Result<String>> + '_ {
+fn line_source(cli: &Cli) -> Box<dyn std::io::BufRead> {
+    let Some(path) = &cli.file_input else {
+        return Box::new(std::io::stdin().lock());
+    };
+    std::fs::File::open(path).map_or_else(
+        |_| {
+            eprintln!("Failed to read file '{}'", path.display());
+            std::process::exit(1)
+        },
+        |file| Box::new(std::io::BufReader::new(file)) as Box<dyn std::io::BufRead>,
+    )
+}
+
+/// The FIFO `-f` or stdin one `fgets(buf, 1000)` line at a time, each read only
+/// when asked for. A `-f` that cannot be opened exits with status 1, as C does.
+fn input_lines(cli: &Cli) -> impl Iterator<Item = std::io::Result<String>> + '_ {
     use std::io::BufRead as _;
-    let mut input = std::io::stdin().lock();
+    let mut input = line_source(cli);
     std::iter::from_fn(move || {
         let mut line = Vec::new();
         match input.by_ref().take(999).read_until(b'\n', &mut line) {
@@ -1569,7 +1588,9 @@ impl<'a> WavStream<'a> {
 }
 
 /// Writes the inputs as one WAV, one `espeak_Synth` per input and clause by
-/// clause, so audio memory stays flat. The header is a placeholder until the
+/// clause, so audio memory stays flat. Each input's audio and phoneme lines
+/// reach the output before the next input is read, and the engine state runs
+/// on from one input into the next. The header is a placeholder until the
 /// length is known. No input writes nothing.
 fn stream_wav(
     engine: &EspeakNg,
@@ -1577,39 +1598,35 @@ fn stream_wav(
     mut stream: WavStream,
     announce: &dyn Fn(&str) -> std::io::Result<Announcement>,
 ) -> std::io::Result<()> {
+    let due: std::cell::RefCell<VecDeque<String>> = std::cell::RefCell::default();
+    let failure: std::cell::RefCell<Option<std::io::Error>> = std::cell::RefCell::default();
     let mut spoke = false;
-    for text in texts {
-        stream_text(engine, &text?, &mut stream, announce)?;
-        spoke = true;
+    let inputs = texts.map_while(|text| {
+        let announced = text.and_then(|t| {
+            due.borrow_mut().extend(announce(&t)?);
+            Ok(t)
+        });
+        spoke |= announced.is_ok();
+        announced.map_err(|e| failure.replace(Some(e))).ok()
+    });
+    engine
+        .synth_streaming_inputs_with_events(inputs, |chunk, last, _| {
+            let written = stream.clause(&mut due.borrow_mut(), chunk, last);
+            let flushed = written.and_then(|()| if last { stream.out.flush() } else { Ok(()) });
+            flushed.map_err(|e| failure.replace(Some(e))).is_err()
+        })
+        .map_err(std::io::Error::other)?;
+    if let Some(e) = failure.into_inner() {
+        return Err(e);
     }
+    due.into_inner()
+        .into_iter()
+        .try_for_each(|line| stream.print(&line))?;
     if spoke {
         stream.finish()
     } else {
         Ok(())
     }
-}
-
-/// One `espeak_Synth`: its audio and phoneme lines reach the output before the
-/// next input is read.
-fn stream_text(
-    engine: &EspeakNg,
-    text: &str,
-    stream: &mut WavStream,
-    announce: &dyn Fn(&str) -> std::io::Result<Announcement>,
-) -> std::io::Result<()> {
-    let mut due: VecDeque<String> = announce(text)?.into();
-    let mut failure: Option<std::io::Error> = None;
-    engine
-        .synth_streaming_texts(&[text], |chunk, last| {
-            failure = stream.clause(&mut due, chunk, last).err();
-            failure.is_some()
-        })
-        .map_err(std::io::Error::other)?;
-    if let Some(e) = failure {
-        return Err(e);
-    }
-    due.into_iter().try_for_each(|line| stream.print(&line))?;
-    stream.out.flush()
 }
 
 fn parse_args(args: Vec<OsString>) -> Cli {
