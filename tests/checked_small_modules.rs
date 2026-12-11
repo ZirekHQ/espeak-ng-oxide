@@ -2,8 +2,10 @@
 // `LookupAccentedLetter` letters, Mandarin tone sandhi, `LookupNum2` ordinals and
 // `NUM_SINGLE_STRESS`, dotted abbreviations, `LoadVoice` tunes and formants, `SetSpeed` above
 // 350 words per minute, `DoSample2` noise samples, the Speech Player `klatt 6` noise, SSML
-// `<voice>`, `<prosody>` and `<emphasis>` (`CalcPitches`), and `GetTranslatedPhonemeString`
-// IPA. Expected values come from `espeak-ng -q -x|--ipa <options> <text>`
+// `<voice>`, `<prosody>` and `<emphasis>` (`CalcPitches`), `GetTranslatedPhonemeString`
+// IPA, `CalcPitches_Tone` for Vietnamese and Cantonese, `CalcLengths` stop and fricative
+// clusters, and SSML `<break strength>`, `<say-as>` and `<audio>` fallback text
+// (`ProcessSsmlTag`). Expected values come from `espeak-ng -q -x|--ipa <options> <text>`
 // and `espeak-ng <options> -w out.wav <text>` (sample count and FNV-1a 64 hash of the
 // PCM bytes), C f0fb11a8.
 
@@ -22,7 +24,7 @@ type Case = (
     u64,
 );
 
-const CASES: [Case; 15] = [
+const CASES: [Case; 20] = [
     (
         &["-v", "en"],
         "é æ ɐ ʃ",
@@ -142,6 +144,46 @@ const CASES: [Case; 15] = [
         "fˈast wˈɜːdz",
         19549,
         0xa4e01273ba293eac,
+    ),
+    (
+        &["-v", "vi"],
+        "xin chào các bạn",
+        "s'i1n_| tS'a:2w_| k,a:3c_| _b'a:6n_|",
+        "sˈi1n tʃˈaː2w kˌaːɜc bˈaː6n",
+        28109,
+        0xfeb67b38f7a7885b,
+    ),
+    (
+        &["-v", "yue"],
+        "你好 我哋",
+        "n'ei5_| h'ou2_| N'o5_| d'ei2_|",
+        "nˈei5 hˈou2 ŋˈo5 dˈei2",
+        24411,
+        0x7fc81dec0d4c0ca5,
+    ),
+    (
+        &["-v", "en"],
+        "sixths splits strengths",
+        "s'IksTs spl'Its str'ENTs",
+        "sˈɪksθs splˈɪts stɹˈɛŋθs",
+        39252,
+        0x1a87c866d397cf21,
+    ),
+    (
+        &["-v", "en", "-m"],
+        "<speak>one<break strength=\"x-strong\"/>two<break strength=\"weak\"/>three</speak>",
+        "w,0n\nt'u: Tr'i:",
+        "wˌɒn\ntˈuː θɹˈiː",
+        37227,
+        0x0fb7780f6a1c6965,
+    ),
+    (
+        &["-v", "en", "-m"],
+        "<speak><say-as interpret-as=\"characters\">abc</say-as> <audio src=\"missing.wav\">fallback</audio></speak>",
+        ",eI_|b,i:_|s'i:_!\nf'O:lbak",
+        "ˌeɪbˌiːsˈiː\nfˈɔːlbak",
+        30508,
+        0x4b89c1a114c56e15,
     ),
 ];
 
