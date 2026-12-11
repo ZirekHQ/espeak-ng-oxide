@@ -40,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `synthesize::intonation` denies `clippy::indexing_slicing` and `clippy::unwrap_used`, and `synthesize` reads its frames, echo buffer and annotation codes with checked access. Output does not change (#37).
 - `synthesize::{klatt,wavegen}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`. Output does not change (#37).
 - `dictionary::{stress,rules}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`. Output does not change (#37).
+- `synthesize::cgen::{generate,klatt,wavegen}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`. Output does not change (#37).
 
 ### Security
 

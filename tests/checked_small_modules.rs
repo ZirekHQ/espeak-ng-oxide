@@ -12,7 +12,11 @@
 // `klatt3` voices (`SetSynth_Klatt`, `frame_init`, `parwave`), formant variants and a low
 // pitch (`SetSynth`, `PeaksToHarmspect`, `Wavegen`), word stress by language (`GetVowelStress`,
 // `SetWordStress`, `ChangeWordStress`), and letter rules with accents, two-letter groups and
-// suffixes (`TranslateRules`, `MatchRule`, `IsLetterGroup`). Expected values come from
+// suffixes (`TranslateRules`, `MatchRule`, `IsLetterGroup`), the `klatt` to `klatt6` voices,
+// the `f4` echo variant and pitch, amplitude, speed and word-gap options (`Generate`,
+// `DoSpect2`, `FormantTransition`, `SmoothSpect`, `Wavegen_Klatt`, `PeaksToHarmspect`,
+// `WavegenSetEcho`, `SetSpeed`; no `breath` variants, since C's breath noise is random).
+// Expected values come from
 // `espeak-ng -q -x|--ipa <options> <text>` and `espeak-ng <options> -w out.wav <text>`
 // (sample count and FNV-1a 64 hash of the PCM bytes), C f0fb11a8.
 
@@ -31,7 +35,7 @@ type Case = (
     u64,
 );
 
-const CASES: [Case; 46] = [
+const CASES: [Case; 59] = [
     (
         &["-v", "en"],
         "é æ ɐ ʃ",
@@ -399,6 +403,110 @@ const CASES: [Case; 46] = [
         "ɐ naɪˈiːv kafˈeɪ fəsˈɑːd",
         35105,
         0x068418ac680e01a6,
+    ),
+    (
+        &["-v", "en+klatt"],
+        "Bring the lazy brown dogs.",
+        "br'IN D@ l'eIzi br'aUn d'0gz",
+        "bɹˈɪŋ ðə lˈeɪzi bɹˈaʊn dˈɒɡz",
+        37039,
+        0x63949b9ebfe6d7fa,
+    ),
+    (
+        &["-v", "en+klatt2"],
+        "Seven silver vans arrived.",
+        "s'Ev@n s'Ilv3 v'anz a#r'aIvd",
+        "sˈɛvən sˈɪlvə vˈanz ɐɹˈaɪvd",
+        40063,
+        0x5bc71c93a5a13c20,
+    ),
+    (
+        &["-v", "en+klatt3"],
+        "Hello, my old friend.",
+        "h@l'oU\nmaI 'oUld fr'End",
+        "həlˈəʊ\nmaɪ ˈəʊld fɹˈɛnd",
+        37789,
+        0xe593600bc3b2668a,
+    ),
+    (
+        &["-v", "en+klatt4"],
+        "Rolling marbles mingle.",
+        "r'oUlIN m'A@b@Lz m'INg@L",
+        "ɹˈəʊlɪŋ mˈɑːbəlz mˈɪŋɡəl",
+        32657,
+        0x59b94dbb212f713c,
+    ),
+    (
+        &["-v", "en+klatt5"],
+        "Quiet waves touch the shore.",
+        "kw'aI@t w'eIvz t'VtS D@ S'o@",
+        "kwˈaɪət wˈeɪvz tˈʌtʃ ðə ʃˈɔː",
+        41615,
+        0x0bb5e99a5f418b0d,
+    ),
+    (
+        &["-v", "en+klatt6"],
+        "Strong winds blew all night.",
+        "str'0N w'Indz bl'u: 'O:l n'aIt",
+        "stɹˈɒŋ wˈɪndz blˈuː ˈɔːl nˈaɪt",
+        38731,
+        0x48df2ed2d4c041c8,
+    ),
+    (
+        &["-v", "en", "-p", "80", "-a", "150"],
+        "Strength through quiet pleasure.",
+        "str'ENT Tru: kw'aI@t pl'EZ3",
+        "stɹˈɛŋθ θɹuː kwˈaɪət plˈɛʒə",
+        38224,
+        0x83778ff8767485ea,
+    ),
+    (
+        &["-v", "en", "-p", "10", "-s", "300"],
+        "A glimpse of the river.",
+        "a# gl'Imps 0vD@ r'Iv3",
+        "ɐ ɡlˈɪmps ɒvðə ɹˈɪvə",
+        16840,
+        0xe475982d4f3a74b8,
+    ),
+    (
+        &["-v", "en", "-g", "20"],
+        "Very loud, then soft.",
+        "v'Eri_ l'aUd_\nD'En_ s'0ft_",
+        "vˈɛɹi lˈaʊd\nðˈɛn sˈɒft",
+        56265,
+        0x8205a36b0798460c,
+    ),
+    (
+        &["-v", "en+m3"],
+        "Twelve elves dwelt here.",
+        "tw'Elv 'Elvz dw'Elt h'i@3",
+        "twˈɛlv ˈɛlvz dwˈɛlt hˈiə",
+        35683,
+        0xe3070a52d1ebe8db,
+    ),
+    (
+        &["-v", "en+f4"],
+        "Shining lanterns glow.",
+        "S'aInIN l'aant3nz gl'oU",
+        "ʃˈaɪnɪŋ lˈantənz ɡlˈəʊ",
+        34697,
+        0x64391579ccde18d2,
+    ),
+    (
+        &["-v", "de+klatt"],
+        "Zwei Vögel singen laut.",
+        "tsv'aI v'Y:g@l z'IN@n l'aUt",
+        "tsvˈaɪ vˈøːɡəl zˈɪŋən lˈaʊt",
+        35207,
+        0x45f381c0c2bbab1c,
+    ),
+    (
+        &["-v", "fr"],
+        "Le grand navire arrive.",
+        "l@- gr'A~ nav'ir ar'iv",
+        "lə- ɡʁˈɑ̃ navˈiʁ aʁˈiv",
+        28848,
+        0x6bac5bb5bfe00f66,
     ),
 ];
 
