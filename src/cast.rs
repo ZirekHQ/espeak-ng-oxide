@@ -16,7 +16,9 @@ where
 }
 
 fn wide<S: ToPrimitive>(x: S) -> i128 {
-    x.to_i128().unwrap_or(0)
+    x.to_i128()
+        .or_else(|| x.to_u128().map(|u| i128::from_le_bytes(u.to_le_bytes())))
+        .unwrap_or(0)
 }
 
 /// Keeps the low 8 bits of an integer, like a C `unsigned char` conversion.
@@ -87,6 +89,12 @@ mod tests {
         assert_eq!(wrap_u32(u64::MAX), u32::MAX);
         assert_eq!(wrap_u8(0x8080_u32), 0x80);
         assert_eq!(wrap_u8(449_i32), 193);
+    }
+
+    #[test]
+    fn wrap_keeps_the_low_bits_of_a_u128_above_i128_max() {
+        assert_eq!(wrap_u8(u128::MAX), 0xff);
+        assert_eq!(wrap_u32(u128::MAX - 1), u32::MAX - 1);
     }
 
     #[test]

@@ -16,7 +16,7 @@
 
 #![cfg(feature = "c-oracle")]
 
-use std::ffi::{CStr, CString};
+use std::ffi::{CStr, CString, NulError};
 use std::os::raw::{c_char, c_int, c_void};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -135,16 +135,15 @@ fn recover_poisoned(
 /// Initialize the C library (idempotent; safe to call many times).
 ///
 /// Uses synchronous output mode so no sound card is needed.
-fn ensure_initialized(inner: &mut OracleInner) {
+fn ensure_initialized(inner: &mut OracleInner) -> Result<(), NulError> {
     if inner.initialized {
-        return;
+        return Ok(());
     }
     // Use the bundled/configured data path when available; null defers to the
     // C library's compiled-in default.  Passing null when the linked library
     // was built from a different version than the system data leads to
     // "Invalid instruction" warnings and potential SIGSEGV.
-    let path_cstr =
-        maybe_data_path().map(|p| CString::new(p).expect("ESPEAK_NG_DATA must not contain nuls"));
+    let path_cstr = maybe_data_path().map(CString::new).transpose()?;
     // SAFETY: the path is null or a live C string, and the caller holds the
     // `ORACLE` lock, so no other thread is inside the C library.
     unsafe {
@@ -166,12 +165,13 @@ fn ensure_initialized(inner: &mut OracleInner) {
         inner.sample_rate = espeak_ng_GetSampleRate() as u32;
     }
     inner.initialized = true;
+    Ok(())
 }
 
-fn ensure_voice(inner: &mut OracleInner, lang: &str) {
-    ensure_initialized(inner);
+fn ensure_voice(inner: &mut OracleInner, lang: &str) -> Result<(), NulError> {
+    ensure_initialized(inner)?;
     if inner.current_voice == lang {
-        return;
+        return Ok(());
     }
     let cname = CString::new(lang).expect("lang must not contain interior nuls");
     // SAFETY: `cname` is a live C string and `inner` comes from the `ORACLE` lock.
@@ -181,6 +181,7 @@ fn ensure_voice(inner: &mut OracleInner, lang: &str) {
         "espeak_ng_SetVoiceByName({lang:?}) failed with status {status}"
     );
     inner.current_voice = lang.to_string();
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -188,9 +189,12 @@ fn ensure_voice(inner: &mut OracleInner, lang: &str) {
 // ---------------------------------------------------------------------------
 
 /// The sample rate used by the C library (22050 Hz for espeak-ng).
+///
+/// # Panics
+/// Panics if the C library fails to initialize or the data path holds a nul.
 pub fn sample_rate() -> u32 {
     let mut guard = lock_oracle();
-    ensure_initialized(&mut guard);
+    ensure_initialized(&mut guard).unwrap_or_else(|e| panic!("ESPEAK_NG_DATA: {e}"));
     guard.sample_rate
 }
 
@@ -206,7 +210,7 @@ pub fn sample_rate() -> u32 {
 /// Panics if the C library fails to initialize or the voice is not found.
 pub fn text_to_ipa(lang: &str, text: &str) -> String {
     let mut guard = lock_oracle();
-    ensure_voice(&mut guard, lang);
+    ensure_voice(&mut guard, lang).unwrap_or_else(|e| panic!("ESPEAK_NG_DATA: {e}"));
     let mut ipa_parts: Vec<String> = Vec::new();
     let c_text = CString::new(text).expect("text must not contain interior nuls");
     let mut ptr: *const c_void = c_text.as_ptr() as *const c_void;

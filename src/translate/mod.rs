@@ -20105,6 +20105,14 @@ mod tests {
     }
 
     #[test]
+    fn tokenize_default_grammar_keeps_ideographs_in_one_word() {
+        assert_eq!(
+            tokenize("你好世界"),
+            vec![Token::Word("你好世界".to_string())]
+        );
+    }
+
+    #[test]
     fn tokenize_cjk_with_spaces() {
         let tokens = tokenize_opts("你好 世界", &NumberGrammar::for_lang("zh"));
         assert_eq!(
