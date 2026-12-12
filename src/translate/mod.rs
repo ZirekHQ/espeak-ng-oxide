@@ -483,6 +483,9 @@ pub struct NumberGrammar {
     /// and splitting that into "ni" + the number 3 made every Han character read
     /// as a word plus "three" (`你` → `qr` … `sˈan`).
     pub tone_numbers: bool,
+    /// Every ideograph is its own word (`langopts.ideographs`: Chinese, Cantonese,
+    /// Hakka). Other languages keep ideographs inside the word the rules read.
+    pub ideographs: bool,
     /// Read the fractional digits as **one number** rather than digit by digit —
     /// upstream `NUM_DFRACTION_2` (pl/cs/fi/tr/pt/…: "3,14" is "trzy przecinek
     /// **czternaście**") and `NUM_DFRACTION_4` (es/fr/lt/vi/…, same rule with a
@@ -757,6 +760,7 @@ impl NumberGrammar {
             // trailing tone digit, so digits glued to letters stay in the word.
             lang if crate::dictionary::rules::tone_numbers(lang) => {
                 grammar.tone_numbers = true;
+                grammar.ideographs = true;
             }
             // (the reversed-textmode flag for these is set on LangOptions below)
             "ru" | "bg" | "uk" | "be" => {
@@ -1019,6 +1023,7 @@ impl Default for NumberGrammar {
             hundreds: HundredsGrammar::default(),
             thousands: ThousandsGrammar::default(),
             tone_numbers: false,
+            ideographs: false,
             fraction_digits_as_number: 0,
             fraction_zero_reads_digits: false,
             fraction_whole_number: false,
@@ -2485,7 +2490,7 @@ impl Tokenizer<'_, '_> {
             self.tokens.push(dash);
         } else if c.is_ascii_digit() && !self.grammar.listed_symbols.contains(&c) {
             self.number(c);
-        } else if is_cjk_ideograph(c) {
+        } else if self.grammar.ideographs && is_cjk_ideograph(c) {
             self.ideographs(c);
         } else if self.starts_word(c) {
             self.word(c);
@@ -3053,7 +3058,7 @@ impl Tokenizer<'_, '_> {
     /// Takes `next` into the word, or says how the word ends before it.
     fn word_char(&mut self, word: &mut WordRun, next: char) -> Option<WordEnd> {
         let grammar = self.grammar;
-        if is_cjk_ideograph(next) {
+        if is_cjk_ideograph(next) && (grammar.ideographs || !word.prev.is_alphabetic()) {
             Some(WordEnd::Here)
         } else if grammar.caps_mark_stress && next.is_uppercase() {
             self.take_stressed(word, next);
@@ -3179,9 +3184,7 @@ impl Tokenizer<'_, '_> {
     }
 
     fn dot_between_letters(&self, word: &str) -> bool {
-        word.rsplit('.')
-            .next()
-            .is_some_and(|last| last.chars().count() == 1)
+        word.rsplit('.').next().is_some_and(is_one_script_letter)
             && word.chars().last().is_some_and(char::is_alphabetic)
             && self.chars.clone().nth(1).is_some_and(char::is_alphabetic)
             && !self.chars.clone().nth(2).is_some_and(char::is_alphabetic)
@@ -8438,6 +8441,18 @@ fn join_odd_dash_run(tokens: &mut [Token]) {
     }
 }
 
+/// One letter, or one letter that follows a letter of another alphabet:
+/// `TranslateClause` starts a new word at that change (`文e`).
+fn is_one_script_letter(segment: &str) -> bool {
+    let offset = |c: char| letters::alphabet_from_char(c as u32).map(|a| a.offset);
+    let mut tail = segment.chars().rev();
+    match (tail.next(), tail.next(), tail.next()) {
+        (Some(_), None, _) => true,
+        (Some(last), Some(before), _) => offset(last) != offset(before),
+        _ => false,
+    }
+}
+
 fn is_dotted_letters(word: &str) -> bool {
     word.contains('.') && word.split('.').all(is_single_letter_word)
 }
@@ -9515,9 +9530,27 @@ fn spell_aborted_switch(
         let at = usize::from(after_foreign && opens_with_pause(&letter));
         after_foreign = opens_with_pause(&letter);
         letter.insert(at, letters::Item::Ph(crate::phoneme::PHON_END_WORD));
+        join_switch_group(&mut items, &mut letter, at + 1);
         items.extend(letter);
     }
     Some(items)
+}
+
+/// Letters spelled one after another in the same voice share one `(xx)…(yy)`
+/// group: the close of the previous letter and the open of this one drop out.
+fn join_switch_group(items: &mut Vec<letters::Item>, letter: &mut Vec<letters::Item>, open: usize) {
+    let target_of = |item: &letters::Item| match item {
+        letters::Item::Switch(name) => Some(name.clone()),
+        letters::Item::Ph(_) => None,
+    };
+    let previous_target = items.iter().rev().filter_map(target_of).nth(1);
+    let reopens = items.last().and_then(target_of).is_some()
+        && letter.get(open).and_then(target_of) == previous_target
+        && previous_target.is_some();
+    if reopens {
+        items.pop();
+        letter.remove(open);
+    }
 }
 
 /// One letter of a spelled word, read as a word of its own in the original
@@ -9878,13 +9911,22 @@ fn split_abandoned_words(
     {
         return vec![None; tokens.len()];
     }
+    let silent_apostrophe = !dict_lists_word("'", dict, options)
+        && word_rules("'", dict, options, false, Some(phdata))
+            .is_none_or(|r| r.phonemes.first().is_none_or(|&b| b == 0));
     let mut out = Vec::with_capacity(tokens.len() + 4);
     let mut letters_at = Vec::with_capacity(tokens.len() + 4);
     for token in tokens.drain(..) {
         match token {
             Token::Word(word) if abandoned(&word) => {
                 let first = out.len();
-                let letters = word.chars().filter(|c| !matches!(*c as u32, 0x300..=0x36f));
+                let replaced = dict.apply_replacements(&word);
+                let letters = replaced
+                    .as_deref()
+                    .unwrap_or(&word)
+                    .chars()
+                    .filter(|c| !matches!(*c as u32, 0x300..=0x36f))
+                    .filter(|c| *c != '\'' || !silent_apostrophe);
                 for (i, letter) in letters.enumerate() {
                     if i > 0 {
                         out.push(Token::Space);
@@ -20047,7 +20089,7 @@ mod tests {
         // Each ideograph is its own word *and* is separated like a
         // whitespace-delimited one — upstream breaks words between ideographs,
         // which is what puts the `_|` gap between syllables in `-x`.
-        let tokens = tokenize("你好世界");
+        let tokens = tokenize_opts("你好世界", &NumberGrammar::for_lang("zh"));
         assert_eq!(
             tokens,
             vec![
@@ -20064,7 +20106,7 @@ mod tests {
 
     #[test]
     fn tokenize_cjk_with_spaces() {
-        let tokens = tokenize("你好 世界");
+        let tokens = tokenize_opts("你好 世界", &NumberGrammar::for_lang("zh"));
         assert_eq!(
             tokens,
             vec![
@@ -20081,7 +20123,7 @@ mod tests {
 
     #[test]
     fn tokenize_mixed_cjk_and_latin() {
-        let tokens = tokenize("Hello你好World世界");
+        let tokens = tokenize_opts("Hello你好World世界", &NumberGrammar::for_lang("zh"));
         assert_eq!(
             tokens,
             vec![
@@ -20105,7 +20147,7 @@ mod tests {
 
     #[test]
     fn tokenize_cjk_with_punctuation() {
-        let tokens = tokenize("你好，世界！");
+        let tokens = tokenize_opts("你好，世界！", &NumberGrammar::for_lang("zh"));
         assert!(tokens.contains(&Token::Word("你".to_string())));
         assert!(tokens.contains(&Token::Word("好".to_string())));
         assert!(tokens.contains(&Token::Word("世".to_string())));

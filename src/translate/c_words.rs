@@ -26,6 +26,7 @@ pub(crate) struct CutOptions {
     pub lang: String,
     pub letter_bits_offset: u32,
     pub tone_numbers: bool,
+    pub ideographs: bool,
     pub caps_in_word: bool,
     pub caps_word_split: bool,
     pub apostrophe: u8,
@@ -126,6 +127,7 @@ impl super::Translator {
             lang: super::primary_bcp47_subtag(&self.options.lang).to_string(),
             letter_bits_offset: self.options.letter_bits_offset,
             tone_numbers: g.tone_numbers,
+            ideographs: g.ideographs,
             caps_in_word: g.caps_mark_stress,
             caps_word_split: g.caps_word_split,
             apostrophe: g.apostrophe,
@@ -663,7 +665,7 @@ impl Cut<'_> {
         let foreign = |x: u32| {
             letters::alphabet_from_char(x).is_some_and(|a| a.offset != o.letter_bits_offset)
         };
-        let split_ideograph = o.tone_numbers && (st.c > 0x3040 || s.prev_out > 0x3040);
+        let split_ideograph = o.ideographs && (st.c > 0x3040 || s.prev_out > 0x3040);
         let starts_word = emoji_break
             || !alpha(s.prev_out)
             || split_ideograph
@@ -1085,6 +1087,7 @@ mod tests {
                 lang: "haw".to_string(),
                 letter_bits_offset: 0,
                 tone_numbers: false,
+                ideographs: false,
                 caps_in_word: false,
                 caps_word_split: false,
                 apostrophe: 0,

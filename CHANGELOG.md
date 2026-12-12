@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
 - **Breaking:** `translate::default_data_dir` returns a `PathBuf`, and `dictionary::rules::translate_rules_phdata` and `translate_rules_ext` take `expect_verb`.
 - **Breaking:** `translate::ssml_driver::SsmlSettings` gains the public fields `volume`, `pitch` and `range` (#199), `MarkupSynthesis` gains `replace_lines` (#82), and `synthesize::cgen::phlist::Ph` gains `held_stress` (#201), so struct literals of these types no longer compile without them.
+- **Breaking:** `translate::NumberGrammar` gains the public field `ideographs`, so a struct literal of it needs the field (`..NumberGrammar::default()` keeps the rest) (#3).
 - **Breaking:** the public `STRESSPOSN_*` and `S_*` constants in `dictionary` are removed; nothing read them and their values did not match C (#152).
 - Workflows install the Rust toolchain with `rustup` instead of the `dtolnay/rust-toolchain` action, whose moving `v1` tag failed the `Zizmor` pin check.
 - `async_synth`, `dictionary::transpose`, `engine`, `phoneme::{feature,table}`, `synthesize::setlengths` and `translate::{compat,ipa_table}` deny `clippy::indexing_slicing` and `clippy::unwrap_used` again, and `dictionary::transpose` and `phoneme::table` deny `clippy::cast_possible_truncation`. A new `clippy.toml` allows both lints in tests. Output does not change (#37).
@@ -53,6 +54,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Japanese text with kanji splits into words as C does: a kanji is its own word only where C sets `langopts.ideographs` (`zh`, `yue`, `hak`), and an abandoned word is spelled on the text after the voice's `replace` lines, so a voiced kana reads as the kana plus a spoken dakuten. Dotted letters after a letter of another script (`文e.g`) stay one word, a Han character after a non-letter starts its own word where the voice has no `ideographs`, and an abandoned word is spelled without its apostrophe where the voice gives the apostrophe no sound (#3).
 - `Synthesizer::clause_session` honours `with_unspoken`: the session skips that many clauses across batches, as `synthesize_clauses_each` does (#24).
 - With `espeak_SetPhonemeTrace` bit 3 set, SSML requests print the same `Replace:` lines as C (#82). `MarkupSynthesis` carries them in `replace_lines`.
 - A run of symbols is one word read by the language's rules across the whole run, as in C: `a != b` says "not equals", and `/:/` stays one word. `!`, `,`, `;` and `?` inside a run no longer split it. With `--punct` the port still splits a run at an announced mark (`a != b`, `/:/`), where C keeps one word. An announced mark that neither the language nor English names, such as `【`, is silent, as in C (#6).
