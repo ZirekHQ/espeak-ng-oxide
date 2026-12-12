@@ -36,3 +36,28 @@ fn dotted_letters_after_another_script_are_a_word_of_their_own() {
     });
     assert_spoken((&[], &["--"]), cases);
 }
+
+const CLOSED_CASES: [Case; 2] = [
+    (
+        "文e.g. next",
+        "tS'aIni:zl,Et3 f,O@rEgz'aamp@L n'Ekst",
+        "tʃˈaɪniːzlˌɛtə fˌɔːɹɛɡzˈampəl nˈɛkst",
+        46905,
+        0x93a9c79ce9ca56d6,
+    ),
+    (
+        "жe.g. next",
+        "Z'E: f,O@rEgz'aamp@L n'Ekst",
+        "ʒˈɛː fˌɔːɹɛɡzˈampəl nˈɛkst",
+        36715,
+        0x4a13bbeaac9cd042,
+    ),
+];
+
+#[test]
+fn dotted_letters_after_another_script_take_their_closing_dot() {
+    let cases = CLOSED_CASES.map(|(input, x, ipa, samples, hash)| {
+        (vec!["-v", "en"], input, (x, ipa, 2 * samples, hash))
+    });
+    assert_spoken((&[], &["--"]), cases);
+}

@@ -43,7 +43,8 @@ fn espeak_cmd() -> std::process::Command {
 }
 
 fn wav_to_pcm(wav: &[u8]) -> Option<Vec<i16>> {
-    let body = wav.get(44..)?;
+    let riff = wav.get(..4)? == b"RIFF" && wav.get(8..12)? == b"WAVE";
+    let body = wav.get(44..).filter(|_| riff)?;
     Some(
         body.as_chunks::<2>()
             .0
@@ -110,6 +111,12 @@ pub enum OracleError {
         /// The status it returned.
         status: u32,
     },
+    /// The `espeak-ng` binary did not start.
+    Spawn(std::io::Error),
+    /// The `espeak-ng` binary exited with a failure status.
+    Exit(std::process::ExitStatus),
+    /// The binary's output did not start with a RIFF/WAVE header.
+    Wav,
 }
 
 impl fmt::Display for OracleError {
@@ -117,11 +124,22 @@ impl fmt::Display for OracleError {
         match self {
             Self::Nul(e) => write!(f, "interior nul byte: {e}"),
             Self::Status { call, status } => write!(f, "{call} failed with status {status}"),
+            Self::Spawn(e) => write!(f, "failed to run espeak-ng: {e}"),
+            Self::Exit(s) => write!(f, "espeak-ng exited with {s}"),
+            Self::Wav => write!(f, "espeak-ng output has no RIFF/WAVE header"),
         }
     }
 }
 
-impl std::error::Error for OracleError {}
+impl std::error::Error for OracleError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Nul(e) => Some(e),
+            Self::Spawn(e) => Some(e),
+            _ => None,
+        }
+    }
+}
 
 impl From<NulError> for OracleError {
     fn from(e: NulError) -> Self {
@@ -143,7 +161,7 @@ fn check(call: &'static str, status: u32) -> Result<(), OracleError> {
 /// Internal state – lives inside the global Mutex.
 struct OracleInner {
     initialized: bool,
-    current_voice: String,
+    current_voice: Option<String>,
     sample_rate: u32,
 }
 
@@ -155,7 +173,7 @@ fn lock_oracle() -> MutexGuard<'static, OracleInner> {
         .get_or_init(|| {
             Mutex::new(OracleInner {
                 initialized: false,
-                current_voice: String::new(),
+                current_voice: None,
                 sample_rate: 0,
             })
         })
@@ -167,7 +185,7 @@ fn recover_poisoned(
     poisoned: PoisonError<MutexGuard<'static, OracleInner>>,
 ) -> MutexGuard<'static, OracleInner> {
     let mut guard = poisoned.into_inner();
-    guard.current_voice.clear();
+    guard.current_voice = None;
     guard
 }
 
@@ -202,15 +220,15 @@ fn ensure_initialized(inner: &mut OracleInner) -> Result<(), OracleError> {
 
 fn ensure_voice(inner: &mut OracleInner, lang: &str) -> Result<(), OracleError> {
     ensure_initialized(inner)?;
-    if inner.current_voice == lang {
+    if inner.current_voice.as_deref() == Some(lang) {
         return Ok(());
     }
-    inner.current_voice.clear();
+    inner.current_voice = None;
     let cname = CString::new(lang)?;
     // SAFETY: `cname` is a live C string and `inner` comes from the `ORACLE` lock.
     let status = unsafe { espeak_ng_SetVoiceByName(cname.as_ptr()) };
     check("espeak_ng_SetVoiceByName", status)?;
-    inner.current_voice = lang.to_string();
+    inner.current_voice = Some(lang.to_string());
     Ok(())
 }
 
@@ -295,26 +313,22 @@ pub fn text_to_ipa_cli(lang: &str, text: &str) -> Result<String, String> {
 
 /// Synthesize `text` to raw 16-bit PCM samples with the `espeak-ng` binary.
 ///
-/// Returns `(samples, sample_rate)`; the samples are empty if the binary fails.
+/// Returns `(samples, sample_rate)`.
 ///
 /// # Errors
-/// Returns an error if the C library fails to initialize.
+/// Returns an error if the C library fails to initialize, the binary does not
+/// start or exits with a failure, or its output has no RIFF/WAVE header.
 pub fn text_to_pcm(lang: &str, text: &str) -> Result<(Vec<i16>, u32), OracleError> {
     let sr = sample_rate()?;
-
-    let output = match espeak_cmd()
+    let output = espeak_cmd()
         .args(["--stdout", "-v", lang, "--", text])
         .output()
-    {
-        Ok(o) => o,
-        Err(_) => return Ok((Vec::new(), sr)),
-    };
-
+        .map_err(OracleError::Spawn)?;
     if !output.status.success() {
-        return Ok((Vec::new(), sr));
+        return Err(OracleError::Exit(output.status));
     }
-
-    Ok((wav_to_pcm(&output.stdout).unwrap_or_default(), sr))
+    let pcm = wav_to_pcm(&output.stdout).ok_or(OracleError::Wav)?;
+    Ok((pcm, sr))
 }
 
 // ---------------------------------------------------------------------------
@@ -369,6 +383,13 @@ mod tests {
             assert_eq!(text_to_ipa("en", "hello").unwrap(), english);
             assert_eq!(text_to_ipa("fr", "bonjour").unwrap(), french);
         }
+    }
+
+    #[test]
+    fn oracle_failed_voice_switch_is_not_cached() {
+        text_to_ipa("en", "hello").unwrap();
+        assert!(text_to_ipa("", "hello").is_err());
+        assert!(text_to_ipa("", "hello").is_err());
     }
 
     #[test]

@@ -8453,8 +8453,21 @@ fn is_one_script_letter(segment: &str) -> bool {
     }
 }
 
+/// Splits the letters before the last one of the first dotted segment off when
+/// that letter follows another alphabet (`文e.g` gives `文` and `e.g`).
+fn split_script_prefix(core: &str) -> (&str, &str) {
+    let first = core.split('.').next().unwrap_or_default();
+    match first.char_indices().last() {
+        Some((at, _)) if at > 0 && is_one_script_letter(first) => core.split_at(at),
+        _ => ("", core),
+    }
+}
+
 fn is_dotted_letters(word: &str) -> bool {
-    word.contains('.') && word.split('.').all(is_single_letter_word)
+    word.contains('.')
+        && word
+            .split('.')
+            .all(|part| is_single_letter_word(part) || is_one_script_letter(part))
 }
 
 /// [`is_dotted_letters`] for a word that keeps the dot it ends in (`a.b.c.` before a
@@ -9063,7 +9076,8 @@ fn expand_dotted_phrases(
             out.push(token.clone());
             continue;
         }
-        let pieces: Vec<String> = core
+        let (prefix, spelled) = split_script_prefix(core);
+        let pieces: Vec<String> = spelled
             .split('.')
             .map(|p| lowercase_for_lang(p, lang))
             .collect();
@@ -9109,7 +9123,10 @@ fn expand_dotted_phrases(
             }));
             continue;
         }
-        for (n, piece) in core.split('.').enumerate() {
+        if !prefix.is_empty() {
+            out.push(Token::Word(prefix.to_string()));
+        }
+        for (n, piece) in spelled.split('.').enumerate() {
             let dots = if n + 1 < pieces.len() || word.ends_with('.') {
                 1
             } else {

@@ -123,7 +123,7 @@ impl Pcm {
         let mut pos = 12;
         while let Some((id, size)) = chunk_header(bytes, pos) {
             let body_start = pos + 8;
-            let body_end = (body_start + size).min(bytes.len());
+            let body_end = body_start.saturating_add(size).min(bytes.len());
             match id {
                 b"fmt " => {
                     let fmt = bytes
@@ -147,7 +147,7 @@ impl Pcm {
                 _ => {}
             }
             // Chunks are word-aligned (padded to even length).
-            pos = body_start + size + (size & 1);
+            pos = body_start.saturating_add(size).saturating_add(size & 1);
         }
 
         if bits != 16 {
