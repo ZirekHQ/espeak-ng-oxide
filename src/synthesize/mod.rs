@@ -38,7 +38,7 @@ pub mod targets;
 pub mod tempo;
 pub mod wavegen;
 
-use crate::cast::{sat, wrap_u16};
+use crate::cast::{sat, wrap_i16, wrap_u16};
 use crate::error::{Error, Result};
 use crate::phoneme::{PH_PAUSE, PH_VOWEL};
 use crate::soundicon::IconBudget;
@@ -1760,15 +1760,15 @@ fn adjust_formants(
     fr.ffreq[5] = sat::<i32, i16>(fr.ffreq[5] as i32 + f3_adj).max(0);
     if f1_adj == 1 {
         let x = (235 - fr.ffreq[1] as i32).clamp(-100, -60);
-        fr.ffreq[1] = sat::<i32, i16>(fr.ffreq[1] as i32 + x).max(0);
+        fr.ffreq[1] = wrap_i16((fr.ffreq[1] as i32 + x).max(0));
     } else if f1_adj == 2 {
         let x = (235 - fr.ffreq[1] as i32).clamp(-300, -150);
-        fr.ffreq[1] = sat::<i32, i16>(fr.ffreq[1] as i32 + x).max(0);
-        fr.ffreq[0] = sat::<i32, i16>(fr.ffreq[0] as i32 + x).max(0);
+        fr.ffreq[1] = wrap_i16((fr.ffreq[1] as i32 + x).max(0));
+        fr.ffreq[0] = wrap_i16((fr.ffreq[0] as i32 + x).max(0));
     } else if f1_adj == 3 {
         let x = (100 - fr.ffreq[1] as i32).max(-400); // C clamps to -400
-        fr.ffreq[1] = sat::<i32, i16>(fr.ffreq[1] as i32 + x).max(0);
-        fr.ffreq[0] = sat::<i32, i16>(fr.ffreq[0] as i32 + x).max(0);
+        fr.ffreq[1] = wrap_i16((fr.ffreq[1] as i32 + x).max(0));
+        fr.ffreq[0] = wrap_i16((fr.ffreq[0] as i32 + x).max(0));
     }
     // formants_reduce_hf — only when a reduction is specified (guard against
     // f3_amp==0 zeroing the high formants).

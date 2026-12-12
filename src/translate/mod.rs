@@ -8447,8 +8447,10 @@ fn is_one_script_letter(segment: &str) -> bool {
     let offset = |c: char| letters::alphabet_from_char(c as u32).map(|a| a.offset);
     let mut tail = segment.chars().rev();
     match (tail.next(), tail.next(), tail.next()) {
-        (Some(_), None, _) => true,
-        (Some(last), Some(before), _) => offset(last) != offset(before),
+        (Some(only), None, _) => only.is_alphabetic(),
+        (Some(last), Some(before), _) => {
+            last.is_alphabetic() && before.is_alphabetic() && offset(last) != offset(before)
+        }
         _ => false,
     }
 }
@@ -20119,6 +20121,16 @@ mod tests {
                 Token::Word("界".to_string()),
             ]
         );
+    }
+
+    #[test]
+    fn dotted_letters_reject_digits_and_punctuation() {
+        for word in ["1.a", "x.1", "7.e", "?.a", "a.?"] {
+            assert!(!is_dotted_letters(word), "{word}");
+        }
+        for word in ["e.g", "a.b.c", "文.e", "ελλάδαe.g"] {
+            assert!(is_dotted_letters(word), "{word}");
+        }
     }
 
     #[test]
