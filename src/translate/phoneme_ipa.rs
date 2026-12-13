@@ -300,14 +300,14 @@ pub fn codes_to_ipa_opts(
                 wrote_phoneme = false; // a new clause starts the run again
                 leading_pause = false;
             } else {
+                let line_blank = line_is_blank(&out, codes.get(..i).unwrap_or_default());
                 // A word that is only pauses still takes its space in C, so
                 // mark it to survive the collapsing of doubled spaces below.
                 if pause_only_word && out.ends_with(' ') {
                     out.push(empty_word_mark);
                 }
                 pause_only_word = false;
-                let line_empty = out.is_empty() || out.ends_with('\n');
-                if line_empty && leading_pause && sep.is_none() {
+                if leading_pause && line_blank && sep.is_none() {
                     out.push(leading_space_mark);
                 } else {
                     out.push(' ');
@@ -348,7 +348,7 @@ pub fn codes_to_ipa_opts(
                 // writes a space before every one but the clause's first.  A
                 // silent pause at the clause start is that first phoneme, so a
                 // word break after it (a Dutch number word) still gets its space.
-                if (out.is_empty() || out.ends_with('\n'))
+                if line_is_blank(&out, codes.get(..i).unwrap_or_default())
                     && phdata
                         .get(code)
                         .is_some_and(|p| p.typ == crate::phoneme::PH_PAUSE)
@@ -428,10 +428,10 @@ pub fn codes_to_ipa_opts(
         .split('\n')
         .map(|line| {
             // C writes a word's space before its first phoneme, so a lone pause leaves none.
+            let line = line.trim();
             if line.chars().eq([leading_space_mark]) {
                 return String::new();
             }
-            let line = line.trim();
             match line.strip_prefix(leading_space_mark) {
                 Some(rest) => format!(" {}", rest.trim_start()),
                 None => line.to_string(),
@@ -444,6 +444,14 @@ pub fn codes_to_ipa_opts(
         kept.join("\n").trim_end(),
         "\n".repeat(empty_clauses)
     )
+}
+
+/// Whether the last line of `out` holds nothing, or only the word spaces of the silent word
+/// that a fullwidth bracket in `before` stands for.
+fn line_is_blank(out: &str, before: &[PhonemeCode]) -> bool {
+    let fullwidth = |k: &PhonemeCode| matches!(k.marker, Some(CodeMarker::Punctuation(p)) if super::is_fullwidth_bracket(p));
+    let line = out.rsplit('\n').next().unwrap_or_default();
+    line.is_empty() || line.chars().all(|c| c == ' ') && before.iter().any(fullwidth)
 }
 
 /// The neighbour context for the phoneme that is `real[n]`, built the same way

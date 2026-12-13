@@ -169,6 +169,28 @@ pub(crate) fn has_speech(codes: &[PhonemeCode]) -> bool {
     })
 }
 
+/// Whether the codes are punctuation marks only, at least one of them a full-width bracket.
+fn only_marks(codes: &[PhonemeCode]) -> bool {
+    let fullwidth = |c: &PhonemeCode| {
+        matches!(c.marker, Some(CodeMarker::Punctuation(p))
+            if crate::translate::is_fullwidth_bracket(p))
+    };
+    codes.iter().any(fullwidth)
+        && codes
+            .iter()
+            .all(|c| matches!(c.marker, Some(CodeMarker::Punctuation(_))))
+}
+
+/// Whether the codes are not empty and hold only punctuation marks and word ends.
+fn silent_tail(codes: &[PhonemeCode]) -> bool {
+    !codes.is_empty()
+        && codes.iter().all(|c| match c.marker {
+            Some(CodeMarker::Punctuation(_)) => true,
+            None => c.code == 0 || c.code == PHON_END_WORD,
+            Some(_) => false,
+        })
+}
+
 /// Split the code stream into clauses.
 pub fn split_clauses(codes: &[PhonemeCode]) -> Vec<ClauseCodes> {
     let mut out = Vec::new();
@@ -187,8 +209,10 @@ pub fn split_clauses(codes: &[PhonemeCode]) -> Vec<ClauseCodes> {
             cur.push(c.clone());
         }
     }
-    if has_speech(&cur) {
-        out.push(ClauseCodes::plain(cur, None));
+    match out.last_mut() {
+        Some(last) if only_marks(&last.codes) && silent_tail(&cur) => last.codes.extend(cur),
+        _ if has_speech(&cur) => out.push(ClauseCodes::plain(cur, None)),
+        _ => {}
     }
     if out.is_empty() {
         out.push(ClauseCodes::plain(Vec::new(), None));

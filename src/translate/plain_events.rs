@@ -165,19 +165,18 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
         let blank = read.map_or_else(|| span.chars().all(char::is_whitespace), |r| r.blank);
         let opens = tally.new_sentence && !blank;
         tally.sentences += u32::from(opens);
-        let eof_pad = usize::from(closing.is_none());
+        let mark = marks.get(i).copied().flatten();
+        // C ends no clause at a full-width bracket that ends the text.
+        let runs_out =
+            closing.is_none() || i == last && mark.is_some_and(super::is_fullwidth_bracket);
+        let eof_pad = usize::from(runs_out);
         clause.counters = Some(ClauseCounters {
             start_char: tally.start_char,
             start_word: tally.words + 1,
             sentences: tally.sentences,
             new_sentence: opens,
             end_char: end,
-            end_ix: wrap_u16(
-                (span.len() - unwritten_mark_bytes(span, marks.get(i).copied().flatten())
-                    + 1
-                    + eof_pad)
-                    & 0x7ff,
-            ),
+            end_ix: wrap_u16((span.len() - unwritten_mark_bytes(span, mark) + 1 + eof_pad) & 0x7ff),
         });
         tally.words += read.map_or_else(
             || sat::<usize, u32>(clause.codes.iter().filter(|c| c.source.is_some()).count()),
@@ -197,7 +196,7 @@ fn plain_clauses(codes: &[PhonemeCode], text: &str, reads: &[ClauseRead]) -> Vec
 /// `ReadClause` ends the clause before it writes the closing mark, so a mark of more than one
 /// byte leaves its extra bytes out of the clause buffer that `source_index` counts.
 fn unwritten_mark_bytes(span: &str, mark: Option<char>) -> usize {
-    mark.filter(|m| span.ends_with(*m))
+    mark.filter(|&m| span.ends_with(m) && !super::is_fullwidth_bracket(m))
         .map_or(0, |m| m.len_utf8() - 1)
 }
 
