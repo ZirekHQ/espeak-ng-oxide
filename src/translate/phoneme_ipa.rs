@@ -427,6 +427,10 @@ pub fn codes_to_ipa_opts(
     let kept: Vec<String> = out
         .split('\n')
         .map(|line| {
+            // C writes a word's space before its first phoneme, so a lone pause leaves none.
+            if line.chars().eq([leading_space_mark]) {
+                return String::new();
+            }
             let line = line.trim();
             match line.strip_prefix(leading_space_mark) {
                 Some(rest) => format!(" {}", rest.trim_start()),
