@@ -1,10 +1,14 @@
 // C's `TranslateClause` gives a bracket's pause to the word after the bracket's own, which keeps
 // every glued symbol, and `TranslateWord2` lets that pause take a silent word's embedded flag.
 
+#[path = "common/cli.rs"]
+mod cli;
 #[path = "common/reader_rows.rs"]
 mod reader_rows;
 #[path = "common/reader_rows_default.rs"]
 mod reader_rows_default;
+#[path = "common/scratch.rs"]
+mod scratch;
 
 use reader_rows::Row;
 use reader_rows_default::assert_reader_rows;
@@ -46,6 +50,38 @@ const EMBEDDED: &[Case] = &[
     ("en", "x \u{1}2T\u{2014}_", "'Eks _|\n", (26744, 0xc3b9_e1e1_e94b_148f)),
     ("en", "x \u{1}2T_\u{2022}b", "'Eks _| b'i:\n", (38990, 0xef75_f5dc_91b5_e723)),
 ];
+
+#[rustfmt::skip]
+const SWITCHED: &[Case] = &[
+    ("ar", "\"\\ 10", "(en)b'akslaS(ar)_:_: 'A-'aSar,a\n", (65266, 0x7c2f_f085_d65a_9793)),
+    ("ar", "km'\"\\ 10", "(en)k,eI'Em(ar)_:_: (en)b'akslaS(ar)_:_: 'A-'aSar,a\n", (88168, 0x2769_53d9_ec6f_339d)),
+    ("ar", "\"\\ w 10", "(en)b'akslaS(ar)_:_: (en)d'Vb@Lj,u:(ar) 'A-'aSar,a\n", (85728, 0x1066_7245_02c1_2dda)),
+];
+
+#[test]
+fn a_brackets_pause_follows_the_switch_back_of_a_glued_symbol() {
+    assert_cases(SWITCHED);
+}
+
+// `espeak-ng -v am --punct -m -w` leaves the switch open across an announced bracket.
+#[test]
+fn an_announced_brackets_pause_leaves_the_switch_open() {
+    let dir = scratch::Scratch::new();
+    let path = dir.join("out.wav");
+    let status = cli::espeak_cli()
+        .args(["-v", "am", "--punct", "-m", "-w"])
+        .arg(&path)
+        .arg("\u{201e}\u{c}U")
+        .status()
+        .expect("run");
+    assert!(status.success());
+    let wav = std::fs::read(&path).expect("wav");
+    let pcm = &wav[44..];
+    assert_eq!(
+        (pcm.len(), reader_rows::fnv1a(pcm)),
+        (52642, 0xf6ea_a053_4c76_b014)
+    );
+}
 
 fn assert_cases(cases: &[Case]) {
     let rows: Vec<Row> = cases

@@ -16605,6 +16605,11 @@ impl<'a> CodeBuilder<'a> {
         } else {
             0
         };
+        let after_blank = c != readclause::ANNOUNCED_BRACKET
+            && matches!(tokens.get(word_end + 1), Some(Token::Space));
+        if after_blank && open_pauses < pauses + left_over && self.open_switch.take().is_some() {
+            self.codes.push(switch_marker(&self.tr.options.lang));
+        }
         for _ in open_pauses..pauses + left_over {
             self.codes.push(plain_code(crate::phoneme::PHON_PAUSE));
         }

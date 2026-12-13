@@ -11,7 +11,7 @@ mod fnv;
 #[path = "transcript.rs"]
 mod transcript;
 
-use fnv::fnv1a;
+pub use fnv::fnv1a;
 use transcript::transcript;
 
 const DATA_DIR: &str = "espeak-ng-data";
