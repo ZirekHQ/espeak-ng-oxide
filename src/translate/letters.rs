@@ -2,10 +2,9 @@
 //! front of a letter from another script and the letter itself taken from the
 //! language `alphabets[]` nominates.
 use crate::cast::wrap_u8;
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{
     apply_list_editing_instructions, double_lengthened_consonants,
@@ -200,22 +199,23 @@ impl LangCtx {
 /// The other languages C reaches through `translator3`, loaded on first use.
 pub(crate) struct AltLangs {
     data_dir: PathBuf,
-    cache: RefCell<HashMap<String, Option<Rc<LangCtx>>>>,
+    cache: Mutex<HashMap<String, Option<Arc<LangCtx>>>>,
 }
 
 impl AltLangs {
     pub(crate) fn new(data_dir: &Path) -> Self {
         Self {
             data_dir: data_dir.to_path_buf(),
-            cache: RefCell::new(HashMap::new()),
+            cache: Mutex::new(HashMap::new()),
         }
     }
 
-    pub(super) fn get(&self, lang: &str) -> Option<Rc<LangCtx>> {
+    pub(super) fn get(&self, lang: &str) -> Option<Arc<LangCtx>> {
         self.cache
-            .borrow_mut()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .entry(lang.to_string())
-            .or_insert_with(|| LangCtx::load(lang, &self.data_dir).map(Rc::new))
+            .or_insert_with(|| LangCtx::load(lang, &self.data_dir).map(Arc::new))
             .clone()
     }
 }
@@ -456,7 +456,7 @@ fn run_programs(items: Vec<Item>, first: Ctx, alts: &AltLangs) -> Vec<Item> {
     let mut out = Vec::with_capacity(items.len());
     let mut run: Vec<PhonemeCode> = Vec::new();
     let mut ctx = Some(first);
-    let mut held: Option<Rc<LangCtx>>;
+    let mut held: Option<Arc<LangCtx>>;
     for item in items {
         match item {
             Item::Ph(b) => run.push(code(b)),
@@ -667,7 +667,7 @@ pub(super) fn spell_in_target(
     target: &str,
     letter: char,
     announce: bool,
-) -> Option<(Rc<LangCtx>, Vec<Item>)> {
+) -> Option<(Arc<LangCtx>, Vec<Item>)> {
     let mut target = target.to_string();
     for attempt in 0..2 {
         let tr = alts.get(&target)?;

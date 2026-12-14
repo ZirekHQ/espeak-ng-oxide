@@ -728,7 +728,8 @@ impl<'a> Renderer<'a> {
         let empty = clause.codes.iter().all(|c| {
             c.marker.is_none() && (c.code == 0 || c.code == crate::phoneme::PHON_END_WORD)
         });
-        let wordless = empty || !phlist::has_speech(&clause.codes);
+        // C counts a word with no phonemes, and it leaves a word end before the clause's own.
+        let wordless = !phlist::has_speech(&clause.codes) || empty && clause.codes.len() < 2;
         let post_pause = self.clause_pause(
             clause.terminator.pause_ms() as i32,
             empty,

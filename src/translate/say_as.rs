@@ -95,8 +95,23 @@ pub(crate) fn tokenize_clause(
             Piece::Text(t) => tokens.extend(tokenize_text(t, grammar, state)),
         }
     }
+    drop_inner_no_break_words(&mut tokens);
     tokens.dedup_by(|a, b| matches!((a, b), (Token::Space, Token::Space)));
     tokens
+}
+
+/// Each piece is tokenized alone, so a no-break space that starts a later piece looks as if
+/// it opens the clause.
+fn drop_inner_no_break_words(tokens: &mut Vec<Token>) {
+    let mut opens = true;
+    tokens.retain(|token| match token {
+        Token::NoBreakWord => opens,
+        Token::Space | Token::DotEndsClause | Token::Embedded(_) => true,
+        other => {
+            opens = matches!(other, Token::ClauseBoundary(_));
+            true
+        }
+    });
 }
 
 fn note_mode(token: &Token, state: &mut SayAs) {

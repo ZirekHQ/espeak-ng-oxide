@@ -16,7 +16,7 @@ mod repo_data;
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 
-use mask_rows::{assert_rows, Row, ALL, EVENTS, IPA, WAV, X};
+use mask_rows::{assert_rows, Row, ALL, IPA, X};
 
 const ROWS: &[Row] = &[
     (
@@ -217,7 +217,7 @@ const ROWS: &[Row] = &[
         30690,
         0x90a9b4166e1484c6,
         0x19524f125d43ad91,
-        IPA,
+        ALL,
     ),
     (
         "fr",
@@ -247,7 +247,7 @@ const ROWS: &[Row] = &[
         46116,
         0x77fdd117ae9cdb88,
         0x05789fdd9b63b4bb,
-        IPA,
+        ALL,
     ),
     (
         "fr",
@@ -307,7 +307,7 @@ const ROWS: &[Row] = &[
         29274,
         0xabbd9a6bbd2bc66f,
         0xbe7dd3bffeb11e9a,
-        IPA,
+        ALL,
     ),
     (
         "es",
@@ -337,7 +337,7 @@ const ROWS: &[Row] = &[
         45178,
         0xf4ca7d4c29cc9c2a,
         0x6d05de6ac163b570,
-        IPA,
+        ALL,
     ),
     (
         "es",
@@ -467,7 +467,7 @@ const ROWS: &[Row] = &[
         39444,
         0x55c47312415fb960,
         0xecbcc7e771617ac0,
-        WAV | EVENTS,
+        ALL,
     ),
     (
         "pl",
@@ -487,7 +487,7 @@ const ROWS: &[Row] = &[
         42954,
         0x42600b3ba31bd2dc,
         0x06328f5338c7ee51,
-        IPA,
+        ALL,
     ),
     (
         "pl",
@@ -517,7 +517,7 @@ const ROWS: &[Row] = &[
         57336,
         0xe12b4b4b9dc4ebad,
         0xdd7e345f737e6a39,
-        IPA,
+        ALL,
     ),
     (
         "uk",
@@ -737,7 +737,7 @@ const ROWS: &[Row] = &[
         35416,
         0xf13b283b98ed85b2,
         0x31cf62a344e61852,
-        IPA,
+        ALL,
     ),
     (
         "pt",
@@ -767,7 +767,7 @@ const ROWS: &[Row] = &[
         50872,
         0xfa0ebf8cd89223bf,
         0xef70027fc4e2b8ff,
-        IPA,
+        ALL,
     ),
     (
         "pt",
@@ -897,7 +897,7 @@ const ROWS: &[Row] = &[
         59084,
         0xacf727533ffd7e10,
         0x335b5f6f4b760fe0,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "ja",
@@ -927,7 +927,7 @@ const ROWS: &[Row] = &[
         74888,
         0x25c0b07d202b9b21,
         0x09b59d52ea36f37d,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "ja",
@@ -937,7 +937,7 @@ const ROWS: &[Row] = &[
         74888,
         0x25c0b07d202b9b21,
         0xe4b3e7ef2741d92b,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "cmn",
@@ -1107,7 +1107,7 @@ const ROWS: &[Row] = &[
         27096,
         0xef1f9673b6a0e9a2,
         0x338a7eddac7767fa,
-        WAV | EVENTS,
+        ALL,
     ),
     (
         "ca",
@@ -1127,7 +1127,7 @@ const ROWS: &[Row] = &[
         27546,
         0xe66fb462b7fef31b,
         0x585774969393192d,
-        WAV | EVENTS,
+        ALL,
     ),
     (
         "ca",

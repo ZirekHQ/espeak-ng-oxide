@@ -3,7 +3,7 @@
 //! of the clause, so an English word inside Chinese text takes a tone too.
 use std::collections::HashSet;
 use std::iter::Peekable;
-use std::rc::Rc;
+use std::sync::Arc;
 
 use super::letters::{AltLangs, LangCtx};
 use super::{is_tone_phoneme, phoneme_mnemonic, CodeMarker, PhonemeCode};
@@ -23,7 +23,7 @@ struct Walk<'a> {
     voice: &'a PhonemeData,
     alts: &'a AltLangs,
     voice_name: &'a str,
-    table: Option<Rc<LangCtx>>,
+    table: Option<Arc<LangCtx>>,
     pause: bool,
     new_word: bool,
 }

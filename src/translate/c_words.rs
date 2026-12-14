@@ -6,10 +6,8 @@
 //! tokenizer cuts differently, so this walks the same characters the way C does and only keeps
 //! what the events need: how many words C made, and where each one starts and how long it is.
 use super::letters;
-use super::plain_events::next_position;
 use super::ucd_alpha::{is_alpha, is_emoji};
-use crate::cast::{sat, wrap_u8};
-use crate::phoneme::{PHON_PAUSE, PHON_PAUSE_NOLINK};
+use crate::cast::wrap_u8;
 
 const N_CLAUSE_WORDS: usize = 300;
 const N_TR_SOURCE: usize = 800;
@@ -155,60 +153,6 @@ impl CutWord {
             len: wrap_u8(self.length.min(31)),
         }
     }
-}
-
-/// Gives each word start the position and length C cut for the word that starts there, or
-/// for the word it lies inside when C translated that one word in several pieces.
-pub(crate) fn apply_cut_words(codes: &mut [super::PhonemeCode], cut: &[CutWord]) {
-    let switched: Vec<bool> = (0..codes.len())
-        .map(|i| opens_switch(codes.get(i..).unwrap_or_default()))
-        .collect();
-    let cut: Vec<CutWord> = cut.iter().copied().filter(|w| !w.silent).collect();
-    let starts = codes.iter().filter(|c| c.source.is_some()).count();
-    let in_order = starts == cut.len() && cut.iter().any(|w| w.first == 0 || w.sourceix == 0);
-    let mut nth = 0;
-    let mut owner: Option<(super::SourceIx, super::SourceIx)> = None;
-    for (code, switched) in codes.iter_mut().zip(switched) {
-        let Some(source) = code.source.as_mut() else {
-            continue;
-        };
-        let original = *source;
-        nth += 1;
-        let found = if in_order {
-            cut.get(nth - 1)
-        } else {
-            cut.iter()
-                .find(|w| w.first > 0 && w.first as u32 == source.ix)
-        };
-        let inside = |w: &&CutWord| (switched || w.tone) && covers(w, source.ix);
-        if let Some(word) = found.or_else(|| cut.iter().find(inside)) {
-            *source = word.source();
-        } else if let Some((_, word)) = owner.filter(|&(was, _)| next_position(was) == original) {
-            *source = next_position(word);
-            continue;
-        }
-        owner = Some((original, *source));
-    }
-}
-
-/// Whether the word that starts at the first of `codes` is read through another language's
-/// dictionary.
-fn opens_switch(codes: &[super::PhonemeCode]) -> bool {
-    let pause = |c: &super::PhonemeCode| {
-        c.marker.is_none() && matches!(c.code, PHON_PAUSE | PHON_PAUSE_NOLINK)
-    };
-    codes
-        .iter()
-        .find(|c| !pause(c))
-        .or(codes.first())
-        .is_some_and(|c| matches!(c.marker, Some(super::CodeMarker::LangSwitch(_))))
-}
-
-/// Whether `ix` lies inside the word C cut, past its first character: C translated the word in
-/// pieces (one per character) that all report the whole word.
-fn covers(word: &CutWord, ix: u32) -> bool {
-    let first = word.first.max(0) as u32;
-    first > 0 && (first..first + sat::<_, u32>(word.length)).contains(&ix)
 }
 
 fn is_digit09(c: u32) -> bool {

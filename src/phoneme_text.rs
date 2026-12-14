@@ -210,10 +210,23 @@ pub fn format_mnemonics(
     data_dir: &Path,
     lang: &str,
 ) -> String {
+    let tables = &mut Default::default();
+    format_mnemonics_with(codes, phdata, sep, tie, data_dir, lang, tables)
+}
+
+/// [`format_mnemonics`] over several clauses, sharing the tables their switches load.
+pub(crate) fn format_mnemonics_with(
+    codes: &[PhonemeCode],
+    phdata: &PhonemeData,
+    sep: Option<char>,
+    tie: Option<char>,
+    data_dir: &Path,
+    lang: &str,
+    tables: &mut crate::translate::SwitchTables,
+) -> String {
     let mut writer = MnemonicWriter::new(sep, tie);
     // The table the codes that follow belong to; `None` = the clause's own.
     let mut switched: Option<String> = None;
-    let mut tables = crate::translate::SwitchTables::default();
 
     for pc in codes {
         if let Some(crate::translate::CodeMarker::LangSwitch(target)) = &pc.marker {

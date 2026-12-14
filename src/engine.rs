@@ -909,7 +909,6 @@ impl EspeakNg {
             options.preserve_punctuation,
             options.flatten_clauses,
             options.markup,
-            true,
         )
     }
 
@@ -1533,43 +1532,17 @@ impl EspeakNg {
 
     /// Synthesize a plain (icon-free) text run through the normal pipeline.
     fn synth_text(&self, text: &str) -> Result<PcmBuffer> {
-        let installed = self.installed_voices();
-        let translator = self.make_translator(&installed)?;
-        let mut phdata = self.load_phdata()?;
-        // A regional locale may have no phoneme table of its own
-        // (`en-gb-scotland`, `pt-br`); `select_phoneme_table` honours the
-        // voice's `phonemes` directive and then falls back to the base
-        // subtag, where `select_table_by_name` simply fails.
-        crate::translate::select_phoneme_table(
-            &mut phdata,
-            &self.data_dir,
-            self.voice_spec.effective_lang(),
-        )
-        .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
-
-        let codes = translator.translate_to_codes(text)?;
-        // Inline embedded commands (`\x01…P/S/A`) adjust the utterance levels.
-        let voice = self.make_voice_params(&installed);
-        let synth = Synthesizer::new(voice).with_globals(&self.call_globals());
-        synth.synthesize_codes(&codes, &phdata)
+        Ok(self.synth_plain_raw(text)?.0)
     }
 
     /// Synthesize text and also return the associated [`SynthEvent`] stream —
     /// the equivalent of `espeak_ng_Synthesize()` with an `espeak_SetSynthCallback`
     /// registered, providing word/sentence timing alongside the PCM.
     ///
-    /// For the plain-text path this yields a `Sentence` event, one
-    /// [`EventKind::Word`] per spoken word (with its start time in the audio and a
-    /// best-effort source `text_position`), and `End`/`MsgTerminated`.  With
-    /// SSML markup the events come from the clause generator, as C's do.  When
-    /// sound icons are present the runs are spliced, so only message-level
-    /// events (and, with markup, the `Mark` events at their sample in the spliced audio) are
-    /// produced.
-    ///
-    /// # Note on `text_position`
-    /// The audio timing is exact; the source char offset is derived by scanning
-    /// the input for word starts and pairing by index, so it can drift where a
-    /// source token expands to several spoken words (numbers, abbreviations).
+    /// Plain text and SSML markup are read a clause at a time and their events come
+    /// from the clause generator, as C's do.  When sound icons are present the runs
+    /// are spliced, so only message-level events (and, with markup, the `Mark`
+    /// events at their sample in the spliced audio) are produced.
     pub fn synth_with_events(&self, text: &str) -> Result<(PcmBuffer, u32, Vec<SynthEvent>)> {
         let _scope = RenderScope::enter();
         let rate = self.sample_rate();
@@ -1776,10 +1749,21 @@ impl EspeakNg {
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
-        let codes = translator.translate_to_codes(text)?;
+        let clauses = translator.translate_plain_clauses(text)?;
         let synth =
             Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
-        synth.synthesize_codes_streaming(&codes, &phdata, &mut callback)?;
+        let mut stopped = false;
+        let (tail, _) = {
+            let mut sink = |chunk: &[i16], last: bool| -> bool {
+                let stop = callback(chunk, last);
+                stopped |= stop;
+                stop
+            };
+            synth.synthesize_clauses_streaming_with_events(&clauses, &phdata, &mut sink)?
+        };
+        if !stopped {
+            callback(&tail, true);
+        }
         Ok(rate)
     }
 

@@ -175,6 +175,36 @@ pub fn codes_to_ipa_opts(
     tie: Option<char>,
     sep: Option<char>,
 ) -> String {
+    let marks = IpaMarks {
+        preserve_punctuation,
+        tie,
+        sep,
+    };
+    let tables = &mut Default::default();
+    codes_to_ipa_with(codes, phdata, data_dir, lang, marks, tables)
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct IpaMarks {
+    pub preserve_punctuation: bool,
+    pub tie: Option<char>,
+    pub sep: Option<char>,
+}
+
+/// [`codes_to_ipa_opts`] over several clauses, sharing the tables their switches load.
+pub(super) fn codes_to_ipa_with(
+    codes: &[PhonemeCode],
+    phdata: &PhonemeData,
+    data_dir: &Path,
+    lang: &str,
+    marks: IpaMarks,
+    tables: &mut super::SwitchTables,
+) -> String {
+    let IpaMarks {
+        preserve_punctuation,
+        tie,
+        sep,
+    } = marks;
     let (empty_word_mark, leading_space_mark) = layout_marks(sep, tie);
     // Indices of the codes that are actual sounds, for neighbour lookups.
     let is_sound = |c: &PhonemeCode| {
@@ -202,7 +232,6 @@ pub fn codes_to_ipa_opts(
     let mut out = String::new();
     // The table the codes that follow belong to; `None` = the clause's own.
     let mut switched: Option<String> = None;
-    let mut tables = super::SwitchTables::default();
     let mut straight_quote_open = false;
     // `--sep` bookkeeping: whether a phoneme has been written in this clause,
     // whether a word break has just happened (no separator straight after one,

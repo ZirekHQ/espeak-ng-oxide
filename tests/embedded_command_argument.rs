@@ -2308,10 +2308,7 @@ const ROWS: &[Row] = &[
 /// - ja, ru and uk differ when a command sits between two words of another language (the
 ///   switch back to the first language) and in the word event that follows a command.
 /// - en `a` before a number: C stresses it after a command (`,eI`), the port does not.
-/// - `\x01B1` makes C speak punctuation names; the port consumes the argument but does not
-///   apply the punctuation option.
 const UNMATCHED: &[(&str, &str, u8)] = &[
-    ("en", "\u{1}B1 hello, world!", ALL),
     ("en", "a \u{1}S5 b", ALL),
     ("ru", "a \u{1}B0 b", ALL),
     ("ru", "a \u{1}B. b", ALL),
