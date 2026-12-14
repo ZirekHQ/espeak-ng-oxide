@@ -9,6 +9,8 @@ use espeak_ng::{EspeakNg, EventKind, Translator};
 mod fnv;
 #[path = "common/transcript.rs"]
 mod transcript;
+#[path = "common/wav.rs"]
+mod wav;
 
 fn data() -> &'static Path {
     Path::new("espeak-ng-data")
@@ -317,6 +319,17 @@ fn raw_codes_keep_the_clause_boundaries() {
     assert_eq!(marks("Hello? World, now"), ['?', ',']);
     assert_eq!(marks("Yes; no!"), [';', '!']);
     assert_eq!(marks("one\n\ntwo"), ['.']);
+}
+
+#[test]
+fn a_switched_word_behind_a_command_keeps_its_tonic() {
+    let input = "\u{1}3FMr";
+    assert_eq!(mnemonics_in("am", input), "_!(en)m'Ist3(am)\n");
+    let pcm = wav::wav_samples(&["-v", "am"], &["--", input]);
+    assert_eq!(
+        (pcm.len(), fnv::fnv1a(&pcm)),
+        (31_866, 0x8903_4df8_1b1b_3a8f)
+    );
 }
 
 #[test]

@@ -37,7 +37,7 @@ pub mod ssml_driver;
 pub mod start;
 pub(crate) mod ucd_alpha;
 pub(crate) mod ucd_lower;
-use ssml_driver::{ClauseCarry, TokenizeMode};
+use ssml_driver::{single_clause, ClauseCarry};
 mod accent;
 pub(crate) mod letters;
 mod mandarin_sandhi;
@@ -2244,31 +2244,6 @@ const CLAUSE_HARD_BYTES: usize = CLAUSE_SOURCE_BYTES - 4;
 /// Past this size, the next non-alphanumeric byte ends the clause.
 const CLAUSE_SOFT_BYTES: usize = CLAUSE_SOURCE_BYTES - 75;
 
-/// C's `end_clause_after_tag`: a full stop that is followed, past blanks, by an
-/// SSML tag does not end its clause; the tag's own terminator does.
-fn merge_full_stop_into_tag_boundary(tokens: Vec<Token>) -> Vec<Token> {
-    let tag_follows = |rest: &[Token]| {
-        rest.iter()
-            .find(|t| !matches!(t, Token::Space | Token::Embedded(_)))
-            .is_some_and(
-                |t| matches!(t, Token::ClauseBoundary(c) if *c == ssml_driver::TAG_CLAUSE_END),
-            )
-    };
-    let drop: Vec<bool> = tokens
-        .iter()
-        .enumerate()
-        .map(|(i, t)| {
-            matches!(t, Token::ClauseBoundary('.'))
-                && tag_follows(tokens.get(i + 1..).unwrap_or_default())
-        })
-        .collect();
-    tokens
-        .into_iter()
-        .zip(drop)
-        .filter_map(|(t, d)| (!d).then_some(t))
-        .collect()
-}
-
 /// Splits `text` at the hard clause limit, flagging each piece after which a clause ends. Updates `used`.
 fn clause_pieces(text: &str, used: &mut usize) -> Vec<(String, bool)> {
     let mut pieces: Vec<(String, bool)> = Vec::new();
@@ -2288,59 +2263,6 @@ fn clause_pieces(text: &str, used: &mut usize) -> Vec<(String, bool)> {
 }
 
 /// Adds the clause boundaries C's `ReadClause` inserts when its source buffer fills.
-/// `--punct`: C's `AnnouncePunctuation` for a clause-ending mark.  A clause
-/// that already holds text ends with a short pause, and the mark's name is then
-/// read as a clause of its own; a mark that is the last character of the text
-/// is lost with it.  Marks the option does not cover pass through.
-fn announce_clause_punctuation(tokens: Vec<Token>, options: &LangOptions) -> Vec<Token> {
-    let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
-    let total = tokens.len();
-    for (ix, token) in tokens.into_iter().enumerate() {
-        let Token::ClauseBoundary(c) = token else {
-            out.push(token);
-            continue;
-        };
-        if !punct_covers(options, c) {
-            out.push(Token::ClauseBoundary(c));
-            continue;
-        }
-        let has_text = out
-            .iter()
-            .rev()
-            .take_while(|t| !matches!(t, Token::ClauseBoundary(_)))
-            .any(|t| !matches!(t, Token::Space | Token::WordJoin | Token::Embedded(_)));
-        if has_text {
-            out.push(Token::ClauseBoundary(if c == ',' { ',' } else { ';' }));
-        }
-        if has_text && ix + 1 == total {
-            continue;
-        }
-        out.push(Token::Punctuation(c));
-        out.push(Token::ClauseBoundary(c));
-    }
-    out
-}
-
-/// C's `ReadClause` announces a mark that `--punct` covers before `TranslateClause` builds
-/// words, so the mark never joins a run of symbols: a blank separates it from them.
-fn separate_announced_marks(tokens: Vec<Token>, options: &LangOptions) -> Vec<Token> {
-    let announced = |t: &Token| {
-        matches!(t, Token::Punctuation(c) if punct_covers(options, *c)) && symbol_char(t).is_some()
-    };
-    let mut out: Vec<Token> = Vec::with_capacity(tokens.len());
-    for token in tokens {
-        let joins = out.last().is_some_and(|prev| {
-            (announced(prev) && symbol_char(&token).is_some())
-                || (announced(&token) && symbol_char(prev).is_some())
-        });
-        if joins {
-            out.push(Token::Space);
-        }
-        out.push(token);
-    }
-    out
-}
-
 fn split_overlong_clauses(tokens: Vec<Token>) -> Vec<Token> {
     let mut out = Vec::with_capacity(tokens.len());
     let mut used = 0usize;
@@ -9161,45 +9083,6 @@ impl SwitchTables {
     }
 }
 
-const TRANSLATE_PIECE_BYTES: usize = 64 * 1024;
-const MAX_RESERVED_CODES: usize = 8 * 1024 * 1024;
-
-/// Splits `text` into pieces of at least `limit` bytes (except the last), each
-/// ending at a sentence end that no number, initial or abbreviation can fake: a
-/// `.`, `!` or `?` after a word of four or more letters, then whitespace.
-fn split_after_sentences(text: &str, limit: usize) -> Vec<&str> {
-    let bytes = text.as_bytes();
-    let ends_sentence = |i: usize| {
-        matches!(bytes.get(i), Some(b'.' | b'!' | b'?'))
-            && bytes.get(i + 1).is_some_and(u8::is_ascii_whitespace)
-            && i.checked_sub(4)
-                .and_then(|from| bytes.get(from..i))
-                .is_some_and(|w| w.iter().all(u8::is_ascii_alphabetic))
-    };
-    let mut pieces = Vec::new();
-    let mut start = 0;
-    while text.len() - start > limit {
-        let Some(end) = (start + limit..bytes.len())
-            .find(|&i| ends_sentence(i))
-            .map(|i| {
-                let blanks = bytes
-                    .get(i + 1..)
-                    .unwrap_or_default()
-                    .iter()
-                    .take_while(|b| b.is_ascii_whitespace())
-                    .count();
-                i + 1 + blanks
-            })
-        else {
-            break;
-        };
-        pieces.push(&text[start..end]);
-        start = end;
-    }
-    pieces.push(&text[start..]);
-    pieces
-}
-
 /// Whether an ASCII clause punctuation mark `c` ends the clause, given the
 /// text after it: C needs a space, a bracket, a `?` or the end of the text
 /// (after skipping a run of `?` and `!`), and otherwise reads the mark inside
@@ -13981,8 +13864,6 @@ pub(crate) fn build_translate_entries(
             }
             Token::ClauseBoundary(punct) => {
                 // A clause boundary resets the part-of-speech expectation.
-                // `--punct` names were split into their own clause beforehand
-                // (`announce_clause_punctuation`).
                 prev_word = None;
                 repeat.clear();
                 entries.push(TranslateEntry {
@@ -15248,56 +15129,15 @@ impl Translator {
         Ok(self.plain_document(text)?.ipa_lines(false)?.join("\n"))
     }
 
-    /// [`translate_to_codes`](Self::translate_to_codes) with `phonSWITCH`
-    /// language switching selectable — a word reached *through* a switch is
-    /// translated with `allow_switch = false`, so a switch can't recurse.
-    pub(crate) fn translate_to_codes_inner(
-        &self,
-        text: &str,
-        allow_switch: bool,
-    ) -> Result<Vec<PhonemeCode>> {
-        self.translate_in_pieces(text, allow_switch, TRANSLATE_PIECE_BYTES)
+    /// A word reached through `phonSWITCH`, in this voice. It may not switch again, and
+    /// it ends no clause.
+    pub(crate) fn translate_switched_word(&self, text: &str) -> Result<Vec<PhonemeCode>> {
+        self.translate_one_clause(text, false, false, None, None, None)
     }
 
-    /// Translates long text a sentence-bounded piece at a time, so the token and
-    /// entry lists of the whole input never exist together; only the finished
-    /// phoneme codes accumulate.
-    pub(crate) fn translate_in_pieces(
-        &self,
-        text: &str,
-        allow_switch: bool,
-        limit: usize,
-    ) -> Result<Vec<PhonemeCode>> {
-        let pieces = split_after_sentences(text, limit);
-        if let [only] = pieces[..] {
-            return self.translate_to_codes_tracked(only, allow_switch, None);
-        }
-        // About one code per input byte; reserving up front avoids the
-        // doubling reallocation that would hold two copies at the peak.
-        let mut codes = Vec::with_capacity((text.len() / 4 * 5).min(MAX_RESERVED_CODES));
-        for piece in pieces {
-            codes.extend(self.translate_to_codes_tracked(piece, allow_switch, None)?);
-        }
-        Ok(codes)
-    }
-
-    /// [`translate_to_codes_inner`](Self::translate_to_codes_inner) with an
-    /// optional record of **which source token produced which codes**, which is
-    /// what the word-level API ([`text_to_ipa_words`](Self::text_to_ipa_words))
-    /// needs: the tokens have been through fifteen rewriting passes by the time
-    /// they are translated, so the mapping can only be taken from the pipeline
-    /// itself.
-    pub(crate) fn translate_to_codes_tracked(
-        &self,
-        text: &str,
-        allow_switch: bool,
-        track: Option<&mut Vec<TokenCodes>>,
-    ) -> Result<Vec<PhonemeCode>> {
-        self.translate_codes_in_mode(text, allow_switch, track, TokenizeMode::Plain, None, None)
-    }
-
-    /// One clause as the SSML clause reader ended it (C `TranslateClause` on `source[]`):
+    /// One clause as the clause reader ended it (C `TranslateClause` on `source[]`):
     /// punctuation the reader kept is text, and the clause closes with one boundary.
+    /// `no_tonic` is C `CalcPitches` `clause_type == 4`.
     pub(crate) fn translate_clause(
         &self,
         text: &str,
@@ -15306,22 +15146,15 @@ impl Translator {
         cut: &[c_words::CutWord],
         track: Option<&mut Vec<TokenCodes>>,
     ) -> Result<Vec<PhonemeCode>> {
-        self.translate_codes_in_mode(
-            text,
-            true,
-            track,
-            TokenizeMode::Clause { no_tonic },
-            Some(carry),
-            Some(cut),
-        )
+        self.translate_one_clause(text, true, no_tonic, track, Some(carry), Some(cut))
     }
 
-    fn translate_codes_in_mode(
+    fn translate_one_clause(
         &self,
         text: &str,
         allow_switch: bool,
+        no_tonic: bool,
         track: Option<&mut Vec<TokenCodes>>,
-        mode: TokenizeMode,
         carry: Option<&mut ClauseCarry>,
         cut: Option<&[c_words::CutWord]>,
     ) -> Result<Vec<PhonemeCode>> {
@@ -15330,8 +15163,8 @@ impl Translator {
         // which says nothing about the real problem (upstream #2469, where C
         // prints "Unknown phoneme table: ''" and then crashes).
         let loaded = self.loaded_data()?;
-        let cap_codes = self.capital_codes(&loaded, mode);
-        let clause = self.prepare_clause(&loaded, text, mode, carry);
+        let cap_codes = self.capital_codes();
+        let clause = self.prepare_clause(&loaded, text, carry);
         let tracking = track.is_some() || cut.is_some();
         let mut built =
             CodeBuilder::new(self, &loaded, &clause, cap_codes, allow_switch, tracking).build();
@@ -15345,39 +15178,29 @@ impl Translator {
             &self.shared.alts,
             built.codes,
             built.from_dict,
-            mode,
+            no_tonic,
         );
         marks.apply(&out, track);
         Ok(out)
     }
 
     /// The codes put before a capitalised word: a short pause and `phonCAPITAL` for `-k 1`,
-    /// the `_cap` word for `-k 2`; empty for every other setting.  `announce_capital` places them.
-    fn capital_codes(&self, loaded: &LoadedData, mode: TokenizeMode) -> Vec<u8> {
+    /// empty otherwise (`ReadClause` names the capital for `-k 2`).  `announce_capital` places
+    /// them.
+    fn capital_codes(&self) -> Vec<u8> {
         match self.options.capitals {
             1 => vec![
                 crate::phoneme::PHON_PAUSE_SHORT,
                 crate::phoneme::PHON_CAPITAL,
             ],
-            // A clause from `ReadClause` already names the capital.
-            2 if matches!(mode, TokenizeMode::Plain) => {
-                word_to_phonemes(
-                    "_cap",
-                    &loaded.dict,
-                    &loaded.phdata,
-                    &loaded.stress_opts,
-                    &self.options,
-                )
-                .phonemes
-            }
             _ => Vec::new(),
         }
     }
 
     /// The options that decide which marks the translator names. `ReadClause` has already spoken
     /// them in a clause it cut, and C `TranslateClause` knows nothing of `--punct`.
-    fn translation_options(&self, mode: TokenizeMode) -> Cow<'_, LangOptions> {
-        if matches!(mode, TokenizeMode::Plain) || self.options.punct.is_none() {
+    fn translation_options(&self) -> Cow<'_, LangOptions> {
+        if self.options.punct.is_none() {
             return Cow::Borrowed(&self.options);
         }
         Cow::Owned(LangOptions {
@@ -15390,21 +15213,14 @@ impl Translator {
         &self,
         loaded: &LoadedData,
         text: &str,
-        mode: TokenizeMode,
         mut carry: Option<&mut ClauseCarry>,
     ) -> PreparedClause {
         let (dict, phdata) = (&loaded.dict, &loaded.phdata);
         let lang = &self.options.lang;
         let alts = &self.shared.alts;
         let start_emphasis = carry.as_deref().map_or(0, |c| c.emphasis);
-        let (mut tokens, number_grammar) = self.tokenize_clause_text(
-            loaded,
-            text,
-            mode,
-            carry.as_deref_mut(),
-            start_emphasis,
-            alts,
-        );
+        let (mut tokens, number_grammar) =
+            self.tokenize_clause_text(loaded, text, carry.as_deref_mut(), start_emphasis, alts);
         let spelled = split_abandoned_words(&mut tokens, dict, &self.options, phdata);
         let english_word = |c: char, by_name: bool| {
             let en = self.english_translator()?;
@@ -15419,7 +15235,7 @@ impl Translator {
             dict,
             phdata,
             &loaded.stress_opts,
-            &self.translation_options(mode),
+            &self.translation_options(),
             &english_word,
             alts,
             &spelled,
@@ -15464,7 +15280,6 @@ impl Translator {
         &self,
         loaded: &LoadedData,
         text: &str,
-        mode: TokenizeMode,
         carry: Option<&mut ClauseCarry>,
         start_emphasis: i32,
         alts: &letters::AltLangs,
@@ -15474,24 +15289,25 @@ impl Translator {
         let text = normalize_apostrophes(text);
         let text = schwa_for_article_apostrophe(&text, lang);
         let number_grammar = NumberGrammar {
-            clause_text: matches!(mode, TokenizeMode::Clause { .. }),
+            clause_text: true,
             phoneme_input: self.phoneme_input,
             ..with_dict_ordinal_suffixes(&self.options.number_grammar, &text, dict)
         };
         let say_as_start = carry.as_deref().map_or(0, |c| c.say_as.mode);
         let raw = match carry {
-            Some(c) if matches!(mode, TokenizeMode::Clause { .. }) => {
-                say_as::tokenize_clause(&text, &number_grammar, &mut c.say_as)
-            }
-            _ => tokenize_marked(&text, &number_grammar),
+            Some(c) => say_as::tokenize_clause(&text, &number_grammar, &mut c.say_as),
+            None => tokenize_marked(&text, &number_grammar),
         };
-        let mut tokens = split_overlong_clauses(mode.apply(raw));
-        tokens = merge_full_stop_into_tag_boundary(tokens);
+        // A switched word is not a clause: a closing boundary would cost it its tonic.
+        let clause = if self.options.switched {
+            raw
+        } else {
+            single_clause(raw)
+        };
+        let mut tokens = split_overlong_clauses(clause);
         split_unrecognised_ordinals(&mut tokens, dict, &number_grammar);
         merge_digit_follow(&mut tokens, dict);
         expand_dotted_phrases(&mut tokens, dict, lang, start_emphasis);
-        tokens = announce_clause_punctuation(tokens, &self.translation_options(mode));
-        tokens = separate_announced_marks(tokens, &self.translation_options(mode));
         suppress_abbreviation_periods(&mut tokens);
         join_dot_hyphen(&mut tokens);
         join_odd_dash_run(&mut tokens);
@@ -15510,9 +15326,7 @@ impl Translator {
         apply_dimensions(&mut tokens, lang);
         apply_space_grouping(&mut tokens, &self.options.number_grammar);
         apply_exponents(&mut tokens, lang);
-        if matches!(mode, TokenizeMode::Clause { .. }) {
-            tokens = say_as::individual_digit_tokens(tokens, say_as_start, &number_grammar);
-        }
+        tokens = say_as::individual_digit_tokens(tokens, say_as_start, &number_grammar);
         split_script_runs(&mut tokens, dict, &self.options);
         (tokens, number_grammar)
     }
@@ -15559,7 +15373,7 @@ impl Translator {
         alts: &letters::AltLangs,
         codes: Vec<PhonemeCode>,
         from_dict: Vec<bool>,
-        mode: TokenizeMode,
+        no_tonic: bool,
     ) -> Vec<PhonemeCode> {
         let toned_voice = crate::dictionary::rules::default_tone_language(&self.options.lang);
         let (codes, from_dict) = if toned_voice {
@@ -15568,7 +15382,7 @@ impl Translator {
             (codes, from_dict)
         };
         let out = self.finish_voice_runs(loaded, codes, &from_dict);
-        self.finish_clause(loaded, alts, out, mode)
+        self.finish_clause(loaded, alts, out, no_tonic)
     }
 
     /// The post-passes resolve codes against *this* clause's phoneme table, so
@@ -15654,7 +15468,7 @@ impl Translator {
         loaded: &LoadedData,
         alts: &letters::AltLangs,
         mut out: Vec<PhonemeCode>,
-        mode: TokenizeMode,
+        no_tonic: bool,
     ) -> Vec<PhonemeCode> {
         let (phdata, stress_opts) = (&loaded.phdata, &loaded.stress_opts);
         if matches!(primary_bcp47_subtag(&self.options.lang), "cmn" | "zh") {
@@ -15687,7 +15501,7 @@ impl Translator {
             |(l, f)| (l.as_str(), *f),
         );
         let tone_language = crate::dictionary::rules::tone_language(tonic_lang);
-        if !outer_continues && !tone_language && !mode.no_tonic() {
+        if !outer_continues && !tone_language && !no_tonic {
             promote_clause_tonics(&mut out, phdata, &self.options.lang, tonic_flags);
         }
         out
@@ -16258,7 +16072,7 @@ impl<'a> CodeBuilder<'a> {
             None => self
                 .switch_cache
                 .get(target)
-                .and_then(|tr| tr.translate_to_codes_inner(&switched_text, false).ok()),
+                .and_then(|tr| tr.translate_switched_word(&switched_text).ok()),
         };
         // A switch whose target says nothing leaves no markers:
         // they would print as an empty `(en)(ru)` pair.
@@ -19965,39 +19779,6 @@ mod tests {
     fn clause_flags_fields_do_not_overlap() {
         assert!((ClauseFlags::PAUSE_MASK & ClauseFlags::INTONATION_MASK).is_empty());
         assert!((ClauseFlags::INTONATION_MASK & ClauseFlags::TYPE_MASK).is_empty());
-    }
-
-    #[test]
-    fn piecewise_translation_matches_whole_text() {
-        let samples = [
-            ("en", "The quick brown fox jumps over the lazy dog, then 42 cats sat quietly. Where did everyone go? Nobody knows! "),
-            ("de", "Guten Morgen miteinander. Heute scheint die Sonne wirklich schoen! Habt ihr das gesehen? "),
-            ("fr", "Bonjour tout le monde. Il fait vraiment beau aujourd'hui! Avez-vous vu cela? "),
-            ("es", "Buenos dias a todos. Hoy hace muy buen tiempo! Habeis visto eso? "),
-        ];
-        for (lang, sentence) in samples {
-            let Some(t) = test_data::translator(lang) else {
-                return;
-            };
-            let text = sentence.repeat(12);
-            let whole = t.translate_in_pieces(&text, true, usize::MAX).unwrap();
-            let pieces = t.translate_in_pieces(&text, true, 200).unwrap();
-            let first = whole.iter().zip(&pieces).position(|(a, b)| a != b);
-            let window = |v: &[PhonemeCode], at: usize| {
-                v[at.saturating_sub(4)..(at + 4).min(v.len())]
-                    .iter()
-                    .map(|c| (c.code, c.is_boundary, c.clause_char))
-                    .collect::<Vec<_>>()
-            };
-            assert!(
-                whole == pieces,
-                "{lang}: lens {} vs {}, first diff {first:?}: {:?} vs {:?}",
-                whole.len(),
-                pieces.len(),
-                first.map(|i| window(&whole, i)),
-                first.map(|i| window(&pieces, i)),
-            );
-        }
     }
 
     #[test]

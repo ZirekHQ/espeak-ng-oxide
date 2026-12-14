@@ -16,30 +16,6 @@ use super::{CodeMarker, PhonemeCode, Result, Token, Translator};
 use crate::synthesize::cgen::phlist::{ClauseCodes, ClauseCounters};
 use crate::voices::{list_catalog, list_voices, select_voice_by_name, VoiceEntry};
 
-/// How the token stream of one translation call is cut into clauses.
-#[derive(Clone, Copy)]
-pub(crate) enum TokenizeMode {
-    Plain,
-    /// The text is one clause already: only a closing boundary ends it.  `no_tonic` is C
-    /// `CalcPitches` `clause_type == 4`: the clause gets no tonic syllable.
-    Clause {
-        no_tonic: bool,
-    },
-}
-
-impl TokenizeMode {
-    pub(crate) fn apply(self, tokens: Vec<Token>) -> Vec<Token> {
-        match self {
-            TokenizeMode::Plain => tokens,
-            TokenizeMode::Clause { .. } => single_clause(tokens),
-        }
-    }
-
-    pub(crate) fn no_tonic(self) -> bool {
-        matches!(self, TokenizeMode::Clause { no_tonic: true })
-    }
-}
-
 pub(super) const INTONATION_NONE: u8 = 4;
 
 /// The translator statics C keeps across the clauses of one text (`option_emphasis` and
@@ -129,7 +105,8 @@ pub(crate) const TAG_CLAUSE_END: char = '\u{E002}';
 /// which C ends with `CLAUSE_VOICE`: no pause, no intonation, no sentence.
 pub(crate) const VOICE_CLAUSE_END: char = '\u{E003}';
 
-fn single_clause(mut tokens: Vec<Token>) -> Vec<Token> {
+/// The text is one clause already: only a closing boundary ends it.
+pub(super) fn single_clause(mut tokens: Vec<Token>) -> Vec<Token> {
     let last = tokens.iter().rposition(|t| !matches!(t, Token::Space));
     let closing = last.filter(|&i| matches!(tokens.get(i), Some(Token::ClauseBoundary(_))));
     let kept_dots: Vec<bool> = (0..tokens.len())

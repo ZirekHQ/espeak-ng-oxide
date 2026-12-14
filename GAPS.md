@@ -257,7 +257,7 @@ dictionary entry can cover several source words.
 
 The alignment comes from the pipeline, not from a second tokenizer: the tokens
 have been through fifteen rewriting passes by translation time, so
-`translate_to_codes_tracked` records which token pushed which codes and converts
+`translate_clause` records which token pushed which codes, and `token_ipa` converts
 that to **boundary coordinates** — the number of word/clause boundaries before a
 code — because the post-passes (virtual phonemes, list editing, liaison, word
 gaps) insert and delete phonemes but never a boundary.  Spans are located by
