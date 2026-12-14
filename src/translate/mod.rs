@@ -17898,6 +17898,16 @@ fn drop_default_tone_of_lost_vowel(
     flags.retain(|_| keep.next().unwrap_or(true));
 }
 
+fn has_silent_mark(gap: &[PhonemeCode]) -> bool {
+    gap.iter()
+        .any(|c| matches!(c.marker, Some(CodeMarker::Punctuation(_))))
+}
+
+fn has_switch(gap: &[PhonemeCode]) -> bool {
+    gap.iter()
+        .any(|c| matches!(c.marker, Some(CodeMarker::LangSwitch(_))))
+}
+
 fn closes_switch(code: Option<&PhonemeCode>, voice_lang: &str) -> bool {
     matches!(code.and_then(|c| c.marker.as_ref()), Some(CodeMarker::LangSwitch(t)) if t == voice_lang)
 }
@@ -17954,10 +17964,19 @@ fn insert_word_gaps(
                 .iter()
                 .any(|c| c.is_boundary && c.code == 0)
         });
-        if !at_clause_end && starts.get(n) != Some(&true) {
+        let prev = code_at(codes, last);
+        // C gives a silent mark's pauses no `sourceix`, so the next word's first phoneme carries
+        // one. A switched word's codes are in the other language's table: `typ` cannot read them.
+        let after_silent_mark = || {
+            typ(prev) == PH_PAUSE
+                && following.is_some_and(|k| {
+                    let gap = codes.get(last + 1..k).unwrap_or_default();
+                    has_silent_mark(gap) && (has_switch(gap) || typ(code_at(codes, k)) != PH_PAUSE)
+                })
+        };
+        if !at_clause_end && starts.get(n) != Some(&true) && !after_silent_mark() {
             continue; // not a word boundary
         }
-        let prev = code_at(codes, last);
         let next = following
             .filter(|_| !at_clause_end)
             .map_or(0, |k| code_at(codes, k));

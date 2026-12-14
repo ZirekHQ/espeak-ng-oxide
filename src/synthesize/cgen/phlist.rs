@@ -478,23 +478,24 @@ impl<'a> ListBuilder<'a> {
         let leading_pause = matches!(c.code, PHON_PAUSE | PHON_PAUSE_NOLINK)
             && self.newword & PHLIST_START_OF_CLAUSE != 0
             && self.word_source.is_none();
+        // Neither the list's leading pause nor a `MakePhonemeList` gap pause opens a word.
+        let off_word = leading_pause || self.inserted.is_some();
         // C starts a word only where its `sourceix` is not 0; the sentence and clause starts
         // wait for the next word that has one.
-        let sourceless =
-            !leading_pause && self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0);
+        let sourceless = !off_word && self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0);
         if sourceless {
             self.carried |= self.newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);
         }
         let mut p = Ph::new(
             t.clone(),
             s,
-            if leading_pause || sourceless {
+            if off_word || sourceless {
                 0
             } else {
                 self.newword
             },
         );
-        if !leading_pause {
+        if !off_word {
             p.source = self.word_source.take().filter(|_| !sourceless);
             p.split_word = std::mem::take(&mut self.split_word);
             self.newword = 0;
