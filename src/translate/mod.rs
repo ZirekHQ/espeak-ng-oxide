@@ -1243,6 +1243,9 @@ pub enum Token {
     /// two characters wide in C's buffer (`true`: the zero goes) or wider than the tokens show
     /// (`false`: the zero stays); `apply_time_reading` takes it away.
     MinutePad(bool),
+    /// Precedes a word that a rewrite added and the text does not hold, such as the `by` of
+    /// `8x10`; tokenization takes it away.
+    Unwritten,
     /// A no-break space that opens a clause or follows an embedded command: C
     /// `TranslateClause` counts it as a word.
     NoBreakWord,
@@ -11464,6 +11467,29 @@ fn strip_minute_pads(tokens: &mut Vec<Token>) -> Vec<Option<bool>> {
     padded_hour
 }
 
+/// Takes the [`Token::Unwritten`] markers out, and says which tokens had one.  The token
+/// indices in `spelled` move with their tokens.
+fn strip_unwritten(
+    tokens: &mut Vec<Token>,
+    spelled: Vec<Option<usize>>,
+) -> (Vec<Option<usize>>, Vec<bool>) {
+    let mut moved = Vec::with_capacity(tokens.len());
+    let mut unwritten = Vec::with_capacity(tokens.len());
+    let mut groups = Vec::with_capacity(tokens.len());
+    let mut marked = false;
+    for (token, group) in std::mem::take(tokens).into_iter().zip(spelled) {
+        moved.push(tokens.len());
+        if matches!(token, Token::Unwritten) {
+            marked = true;
+            continue;
+        }
+        tokens.push(token);
+        groups.push(group.and_then(|first| moved.get(first).copied()));
+        unwritten.push(std::mem::take(&mut marked));
+    }
+    (groups, unwritten)
+}
+
 /// A cardinal token whose surface is exactly two digits (a minute/second).
 fn two_digit_cardinal(t: Option<&Token>) -> Option<String> {
     match t {
@@ -11640,7 +11666,7 @@ fn apply_dash_reading(tokens: &mut Vec<Token>, lang: &str) {
         {
             out.push(current.clone()); // the first number
             out.push(Token::Space);
-            out.push(Token::Word(dash.to_string()));
+            out.extend([Token::Unwritten, Token::Word(dash.to_string())]);
             out.push(Token::Space);
             // Leave the second number for the next iteration so a chain
             // ("3-4-5") keeps matching.
@@ -11657,7 +11683,7 @@ fn apply_dash_reading(tokens: &mut Vec<Token>, lang: &str) {
 /// `8x10` → "eight by ten", `1920x1080` → "…by…".  English-only; requires a
 /// number on both sides so algebra (`2x`) and multipliers (`3x faster`) — which
 /// have no number after the `x` — are left as the letter.
-fn apply_dimensions(tokens: &mut [Token], lang: &str) {
+fn apply_dimensions(tokens: &mut Vec<Token>, lang: &str) {
     if primary_bcp47_subtag(lang) != "en" {
         return;
     }
@@ -11684,9 +11710,10 @@ fn apply_dimensions(tokens: &mut [Token], lang: &str) {
             is_num(prev) && is_num(next)
         })
         .collect();
-    for i in dimensions {
+    for i in dimensions.into_iter().rev() {
         if let Some(t) = tokens.get_mut(i) {
             *t = Token::Word("by".to_string());
+            tokens.insert(i, Token::Unwritten);
         }
     }
 }
@@ -11716,7 +11743,7 @@ fn apply_decades(tokens: &mut Vec<Token>, lang: &str) {
             };
             if consumed > 0 {
                 if let Some(decade) = decade_reading(digits) {
-                    out.extend(decade);
+                    out.extend(decade.into_iter().flat_map(|w| [Token::Unwritten, w]));
                     i += consumed;
                     continue;
                 }
@@ -11801,7 +11828,7 @@ fn apply_exponents(tokens: &mut Vec<Token>, lang: &str) {
                 if let Some(Token::Number(exp)) = tokens.get(i + 2) {
                     out.push(Token::Number(base.clone()));
                     for w in ["to", "the", "power", "of"] {
-                        out.push(Token::Word(w.to_string()));
+                        out.extend([Token::Unwritten, Token::Word(w.to_string())]);
                     }
                     out.push(Token::Number(exp.clone()));
                     i += 3;
@@ -14857,8 +14884,12 @@ impl Translator {
     pub fn text_to_ipa_words(&self, text: &str) -> Result<Vec<WordPhonemes>> {
         let doc = self.plain_document(text)?;
         let mut search_from = 0;
-        let locate = |(word, phonemes): (&str, String)| {
-            let (offset, length) = find_token_span(text, word, search_from);
+        let locate = |(written, word, phonemes): (bool, &str, String)| {
+            let (offset, length) = if written {
+                find_token_span(text, word, search_from)
+            } else {
+                (search_from, 0)
+            };
             search_from = offset + length;
             WordPhonemes {
                 word: word.to_string(),
@@ -15222,6 +15253,7 @@ impl Translator {
         let (mut tokens, number_grammar) =
             self.tokenize_clause_text(loaded, text, carry.as_deref_mut(), start_emphasis, alts);
         let spelled = split_abandoned_words(&mut tokens, dict, &self.options, phdata);
+        let (spelled, unwritten) = strip_unwritten(&mut tokens, spelled);
         let english_word = |c: char, by_name: bool| {
             let en = self.english_translator()?;
             en.symbol_switch_word(&en.loaded_data().ok()?.dict, c, by_name)
@@ -15266,6 +15298,7 @@ impl Translator {
         debug_assert_eq!(tokens.len(), entries.len());
         PreparedClause {
             tokens,
+            unwritten,
             entries,
             replaced,
             embedded_carries,
@@ -15531,8 +15564,10 @@ impl Translator {
         // word boundary the separator before it pushed, and counting that
         // boundary as "not yet passed" would start the span one word early.
         let first = first_owned_codes(codes, owners, tokens.len());
-        let sources =
-            cut.map(|cut| token_sources(source_text, tokens, &self.options.number_grammar, cut));
+        let sources = cut.map(|cut| {
+            let grammar = &self.options.number_grammar;
+            token_sources(source_text, tokens, &clause.unwritten, grammar, cut)
+        });
         let mut marks = SourceMarks::default();
         for (ix, token) in tokens.iter().enumerate() {
             let found = sources.as_ref().and_then(|s| s.get(ix));
@@ -15556,7 +15591,8 @@ impl Translator {
             };
             let text = token_surface(token, &self.options.number_grammar);
             if !text.is_empty() {
-                marks.groups.push((text, before));
+                let added = clause.unwritten.get(ix).is_some_and(|&u| u);
+                marks.groups.push((text, !added, before));
             }
         }
         marks
@@ -15567,6 +15603,8 @@ impl Translator {
 /// stream is built from it.
 struct PreparedClause {
     tokens: Vec<Token>,
+    /// Words a rewrite added, parallel to `tokens`.
+    unwritten: Vec<bool>,
     entries: Vec<TranslateEntry>,
     replaced: Vec<Vec<String>>,
     embedded_carries: Vec<bool>,
@@ -15600,7 +15638,7 @@ struct PrePause {
 /// Where the tokens of a clause start in the finished code list, in boundary coordinates.
 #[derive(Default)]
 struct SourceMarks {
-    groups: Vec<(String, usize)>,
+    groups: Vec<(String, bool, usize)>,
 }
 
 impl SourceMarks {
@@ -15623,12 +15661,14 @@ impl SourceMarks {
             }
         };
         if let Some(track) = track {
-            let starts: Vec<usize> = self.groups.iter().map(|&(_, b)| start_of(b)).collect();
+            let starts: Vec<usize> = self.groups.iter().map(|g| start_of(g.2)).collect();
             let ends = starts.iter().skip(1).copied().chain([out_len]);
-            for ((text, _), (&start, end)) in self.groups.into_iter().zip(starts.iter().zip(ends)) {
+            let spans = starts.iter().zip(ends);
+            for ((text, written, _), (&start, end)) in self.groups.into_iter().zip(spans) {
                 let end = end.max(start);
                 track.push(TokenCodes {
                     text,
+                    written,
                     codes: start..end,
                 });
             }
@@ -15734,6 +15774,10 @@ fn end_word_code() -> PhonemeCode {
         is_boundary: true,
         ..Default::default()
     }
+}
+
+fn is_end_word(code: &PhonemeCode) -> bool {
+    code.code == crate::phoneme::PHON_END_WORD && code.is_boundary && code.marker.is_none()
 }
 
 fn plain_code(code: u8) -> PhonemeCode {
@@ -16214,7 +16258,7 @@ impl<'a> CodeBuilder<'a> {
             | Token::Punctuation(_) => self.emit_word(token_ix),
             // A hyphen-joined pair is spoken as one word: no boundary, no
             // space in the output.
-            Token::WordJoin | Token::DotEndsClause | Token::MinutePad(_) => {}
+            Token::WordJoin | Token::DotEndsClause | Token::MinutePad(_) | Token::Unwritten => {}
             Token::NoBreakWord => self.emit_no_break_word(token_ix),
             Token::Space => self.emit_space(token_ix),
             Token::ClauseBoundary(punct) => self.emit_clause_boundary(token_ix, *punct),
@@ -17009,6 +17053,8 @@ pub(crate) struct TokenCodes {
     /// The token's text as it appeared (after the number/abbreviation rewrites,
     /// which is how the tokens reach translation).
     pub(crate) text: String,
+    /// `false` for a word a rewrite added, which the source text does not hold.
+    pub(crate) written: bool,
     /// Its codes in the finished clause.
     pub(crate) codes: std::ops::Range<usize>,
 }
@@ -17195,6 +17241,7 @@ fn is_pre_pause_code(code: u8) -> bool {
 fn token_sources(
     text: &str,
     tokens: &[Token],
+    unwritten: &[bool],
     grammar: &NumberGrammar,
     cut: &[c_words::CutWord],
 ) -> Vec<TokenSource> {
@@ -17204,7 +17251,15 @@ fn token_sources(
         cut,
         cursor: 0,
     };
-    tokens.iter().map(|token| walk.source_of(token)).collect()
+    let added = unwritten.iter().copied().chain(std::iter::repeat(false));
+    let sources = tokens.iter().zip(added).map(|(token, added)| {
+        if added {
+            walk.cut_source(token, None)
+        } else {
+            walk.source_of(token)
+        }
+    });
+    sources.collect()
 }
 
 /// A token's word position, where each of its digit runs starts, and the byte both count from.
@@ -17358,6 +17413,7 @@ fn token_surface(token: &Token, grammar: &NumberGrammar) -> String {
         | Token::Embedded(_)
         | Token::DotEndsClause
         | Token::MinutePad(_)
+        | Token::Unwritten
         | Token::NoBreakWord => String::new(),
     }
 }

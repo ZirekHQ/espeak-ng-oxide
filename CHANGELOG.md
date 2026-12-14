@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
 - **Breaking:** `synthesize::VoiceParams`, `MarkupSynthesis`, `synthesize::cgen::voice::LangSynth` and `translate::LangOptions` gain public fields for intonation state; downstream code that builds them with a struct literal naming every field must add the new ones. A `<voice>` inside markup now drops the intonation group `SetParameter(INTONATION)` set for the previous voice, as C's `DoVoiceChange` does.
 - **Breaking:** `translate::Token` gains the variant `NoBreakWord`, so an exhaustive match on it needs the arm (#221).
+- **Breaking:** `translate::Token` gains the variant `Unwritten`, and `readclause::SourceClause` gains the field `mark`, the punctuation character that ended the clause (#104).
 - **Breaking:** `translate::default_data_dir` returns a `PathBuf`, and `dictionary::rules::translate_rules_phdata` and `translate_rules_ext` take `expect_verb`.
 - **Breaking:** `translate::ssml_driver::SsmlSettings` gains the public fields `volume`, `pitch` and `range` (#199), `MarkupSynthesis` gains `replace_lines` (#82), and `synthesize::cgen::phlist::Ph` gains `held_stress` (#201), so struct literals of these types no longer compile without them.
 - **Breaking:** `translate::NumberGrammar` gains the public field `ideographs`, so a struct literal of it needs the field (`..NumberGrammar::default()` keeps the rest). `tokenize` and the default grammar no longer split ideographs into words; pass `NumberGrammar { ideographs: true, ..NumberGrammar::default() }` to `tokenize_opts` for that (#3).
@@ -192,6 +193,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `--punct` or `--capitals`, `-m`, start-position speaking and `translate_message` say each mark and capital once, and name a mark the language lacks in English, as C does; phoneme input after `_^_<lang>` is read from that language's phoneme table (#104).
 - `--punct=<list>` on the command line no longer matches non-ASCII marks and reads at most 99 bytes, as C does (#104).
 - An unknown mnemonic ends a `[[ ]]` word's phonemes, as in C, instead of being skipped, so a mark with no name in any language is silent under `--punct`. Also changes plain-text phoneme input and dictionary compilation (#104).
+- A word the port adds, such as the `by` of `8x10` or the `dash` of `3-4`, no longer takes the text position of a later word in word events and `text_to_ipa_words` (#104).
 - The same paths keep the word event after a number whose reading ends in a pause (`ja` `3 b`) and for a switched word whose stress mandarin tone sandhi drops (`cmn` `好 x`) (#104).
 
 ### Changed

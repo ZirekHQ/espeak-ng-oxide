@@ -322,6 +322,43 @@ fn raw_codes_keep_the_clause_boundaries() {
 }
 
 #[test]
+fn raw_codes_close_a_clause_with_the_written_mark_alone() {
+    let translator = Translator::new("en", Some(data())).expect("translator");
+    let boundaries = |text| -> Vec<Option<char>> {
+        let codes = translator.translate_to_codes(text).expect("codes");
+        codes
+            .iter()
+            .filter(|c| c.is_boundary)
+            .map(|c| c.clause_char)
+            .collect()
+    };
+    assert_eq!(boundaries("a."), [Some('.')]);
+    assert_eq!(boundaries("a\u{3002}"), [Some('\u{3002}')]);
+    assert_eq!(boundaries("a\u{ff0c}"), [Some('\u{ff0c}')]);
+    assert_eq!(boundaries("a\u{3002} b"), [Some('\u{3002}')]);
+}
+
+#[test]
+fn a_word_the_port_generates_has_no_span_in_the_text() {
+    let translator = Translator::new("en", None).expect("translator");
+    let words = translator.text_to_ipa_words("3-4 dash").expect("words");
+    let spans: Vec<(&str, usize, usize)> = words
+        .iter()
+        .map(|w| (w.word.as_str(), w.offset, w.length))
+        .collect();
+    assert_eq!(
+        spans,
+        [("3", 0, 1), ("dash", 1, 0), ("4", 2, 1), ("dash", 4, 4)]
+    );
+}
+
+#[test]
+fn a_word_the_port_generates_does_not_claim_a_later_word() {
+    assert_eq!(words("en", "8x10 by").1, [(1, 1), (2, 1), (3, 2), (6, 2)]);
+    assert_eq!(words("en", "3-4 dash").1, [(1, 1), (2, 1), (3, 1), (5, 4)]);
+}
+
+#[test]
 fn a_switched_word_behind_a_command_keeps_its_tonic() {
     let input = "\u{1}3FMr";
     assert_eq!(mnemonics_in("am", input), "_!(en)m'Ist3(am)\n");

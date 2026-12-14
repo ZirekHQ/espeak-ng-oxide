@@ -39,6 +39,8 @@ pub struct SourceClause {
     pub terminator: Terminator,
     /// The `.,!?;:` that ended the clause, which `text` leaves out.
     pub end_mark: Option<char>,
+    /// The punctuation character that ended the clause, in any script.
+    pub mark: Option<char>,
     pub tone_override: Option<u8>,
     pub voice_change: Option<String>,
     /// C `Eof()` once the clause is read.

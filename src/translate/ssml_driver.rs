@@ -172,14 +172,14 @@ fn group_has_source(group: &[PhonemeCode]) -> bool {
 
 /// Replaces each token's own rendering with its words of the clause `line`, which is
 /// authoritative, when the word counts add up to it.
-fn cut_from_line(spoken: &mut [(&str, String)], line: &str) {
+fn cut_from_line(spoken: &mut [(bool, &str, String)], line: &str) {
     let pieces: Vec<&str> = line.split_whitespace().collect();
     let words = |phonemes: &str| phonemes.split_whitespace().count();
-    if spoken.iter().map(|(_, p)| words(p)).sum::<usize>() != pieces.len() {
+    if spoken.iter().map(|(_, _, p)| words(p)).sum::<usize>() != pieces.len() {
         return;
     }
     let mut rest = pieces.as_slice();
-    for (_, phonemes) in spoken {
+    for (_, _, phonemes) in spoken {
         let (own, tail) = rest.split_at(words(phonemes).min(rest.len()));
         *phonemes = own.join(" ");
         rest = tail;
@@ -266,6 +266,8 @@ pub struct TranslatedClause {
     pub(super) tokens: Vec<super::TokenCodes>,
     /// [`SourceClause::end_mark`].
     pub(super) end_mark: Option<char>,
+    /// [`SourceClause::mark`].
+    mark: Option<char>,
 }
 
 /// The clause mark with `terminator`'s intonation, for a clause that no ASCII mark ended.
@@ -384,8 +386,9 @@ impl SsmlDocument<'_> {
         self.clauses.iter().map(line).collect()
     }
 
-    /// Each source token that was spoken, with its part of its clause's `--ipa` line.
-    pub(super) fn token_ipa(&self) -> Result<Vec<(&str, String)>> {
+    /// Each source token that was spoken: whether the text holds it, its word, and its part of
+    /// its clause's `--ipa` line.
+    pub(super) fn token_ipa(&self) -> Result<Vec<(bool, &str, String)>> {
         let mut tables = super::SwitchTables::default();
         let mut out = Vec::new();
         for clause in &self.clauses {
@@ -398,7 +401,7 @@ impl SsmlDocument<'_> {
         &self,
         clause: &'c TranslatedClause,
         tables: &mut super::SwitchTables,
-    ) -> Result<Vec<(&'c str, String)>> {
+    ) -> Result<Vec<(bool, &'c str, String)>> {
         let t = self.translator(clause.voice);
         let mut render = |codes: &[PhonemeCode]| {
             let (sep, tie) = (t.options.ipa_separator, t.options.ipa_tie);
@@ -408,10 +411,11 @@ impl SsmlDocument<'_> {
         let mut spoken = Vec::with_capacity(clause.tokens.len());
         for token in &clause.tokens {
             let codes = clause.codes.get(token.codes.clone()).unwrap_or_default();
-            spoken.push((token.text.as_str(), render(codes)?.trim().to_string()));
+            let ipa = render(codes)?.trim().to_string();
+            spoken.push((token.written, token.text.as_str(), ipa));
         }
         cut_from_line(&mut spoken, &line);
-        spoken.retain(|(_, phonemes)| !phonemes.is_empty());
+        spoken.retain(|(_, _, phonemes)| !phonemes.is_empty());
         Ok(spoken)
     }
 
@@ -444,8 +448,12 @@ impl SsmlDocument<'_> {
         let mut out = Vec::new();
         for (n, clause) in self.clauses.iter().enumerate() {
             out.extend(self.synth_clause(clause).codes);
+            // The space the reader left before the mark ends no word of its own.
+            if out.last().is_some_and(super::is_end_word) {
+                out.pop();
+            }
             let mark = clause
-                .end_mark
+                .mark
                 .or_else(|| (n < last).then(|| mark_of(clause.terminator)));
             out.extend(mark.map(boundary));
         }
@@ -520,8 +528,12 @@ impl Translator {
         load_sound: &dyn Fn(&str) -> Option<i32>,
         uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
     ) -> Result<SsmlDocument<'_>> {
-        let voices = list_voices(&self.data_dir);
-        let all_voices = list_catalog(&self.data_dir);
+        // Only markup selects voices, and listing them reads every voice file.
+        let (voices, all_voices) = if reading.ssml {
+            (list_voices(&self.data_dir), list_catalog(&self.data_dir))
+        } else {
+            Default::default()
+        };
         let catalog = EntryCatalog(&all_voices);
         let env = self.ssml_env(&catalog, load_sound, uri_callback);
         let mut state = self.opening_state(&voices, &catalog, &settings);
@@ -610,6 +622,7 @@ impl Translator {
             word_ix,
             tokens,
             end_mark: clause.end_mark,
+            mark: clause.mark,
         })
     }
 

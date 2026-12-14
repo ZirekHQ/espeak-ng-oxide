@@ -153,7 +153,8 @@ impl<T: TagProcessor> ClauseReader<T> {
             s.punct_data = s.punct_data.without(Terminator::DOT_AFTER_LAST_WORD);
         }
         // An announced mark is spoken by name, so it is not also kept as a mark.
-        s.end_mark = char::from_u32(s.c1).filter(|c| ".,!?;:".contains(*c) && s.announced != s.c1);
+        s.mark = char::from_u32(s.c1).filter(|_| s.announced != s.c1);
+        s.end_mark = s.mark.filter(|c| ".,!?;:".contains(*c));
         Step::End(paragraph_pause(s.punct_data, nl_count))
     }
 
