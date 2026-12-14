@@ -29,6 +29,7 @@ fn a_clause_that_opens_with_silent_marks_gets_the_word_gap() {
             "l'ing4_|\n_:_:_|l'ing4_|\n",
             (52998, 0x6ee790e8e663e91),
         ),
+        row("yue", "`\u{1}0B〕", "_:_:_|\n", (18430, 0xae5123f702543b9d)),
         row(
             "yue",
             "`\u{1} 0B〕",
