@@ -5159,7 +5159,11 @@ fn num3_phonemes_g(
                 // the dict lookup above is empty, so compose ten + unit.  (Without
                 // this, `tr`/`tk`/`hy`/`hu` produced nothing for 11–19.)
                 let ten = lookup_num_phonemes(dict, "_1X");
-                let unit = lookup_num_phonemes(dict, &num_key(tensunits - 10));
+                let unit = if combining && !feminine {
+                    unit_before_scale(dict, tensunits - 10, grammar, thousandplex)
+                } else {
+                    lookup_num_phonemes(dict, &num_key(tensunits - 10))
+                };
                 if ten.is_empty() {
                     // C drops the tens word a language lacks and speaks the unit alone.
                     tens_part.push_lookup_word(&unit);
