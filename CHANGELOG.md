@@ -57,6 +57,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- English treats a single letter other than `i` before a dot (`a.`, `x .`) as an abbreviation, so the clause ends in the short abbreviation pause and not a full sentence pause, as C `TranslateWord2` does. Non-ASCII letters (`ä.`, `é.`) still differ from C (#7).
 - `espeak_SetParameter(espeakINTONATION)` and `Parameter::Intonation` change synthesis as in C: a non-zero low byte sets the current voice's intonation group, which a later voice selection (by name, properties or file) drops. The full value is `option_tone_flags`, one value that both the parameter and the `intonation` keyword of every voice file write, so a voice's flags reach translation, outlive the voice and apply inside SSML `<voice>` changes. Bit `0x100` emphasizes words in capitals and `0x200` moves the emphasis to the penultimate stressed syllable. An explicit `0` clears a voice's tone flags. An `intonation` keyword loaded by an SSML `<voice>` stays for later calls, and `get_parameter(Parameter::Intonation)` returns only a value passed to `set_parameter` (#50).
 - A bracket's pause now follows the symbols glued to the bracket (`"+a` says "plus", pauses, then `a`), and a silent word that receives a pending pause adds no second pause for an embedded command, as C `TranslateWord2` does (#173).
 - `--ipa` prints an empty line, with no leading space and no lost newline, for a clause that is only the very short pause of a silent word, as C `GetTranslatedPhonemeString` does (#173).

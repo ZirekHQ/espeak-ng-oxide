@@ -332,7 +332,7 @@ fn raw_codes_close_a_clause_with_the_written_mark_alone() {
             .map(|c| c.clause_char)
             .collect()
     };
-    assert_eq!(boundaries("a."), [Some('.')]);
+    assert_eq!(boundaries("ab."), [Some('.')]);
     assert_eq!(boundaries("a\u{3002}"), [Some('\u{3002}')]);
     assert_eq!(boundaries("a\u{ff0c}"), [Some('\u{ff0c}')]);
     assert_eq!(boundaries("a\u{3002} b"), [Some('\u{3002}')]);

@@ -7908,9 +7908,24 @@ pub(crate) enum TranslateEntryKind {
     Silent,
 }
 
+/// C `TranslateWord2`: in English a single ASCII letter other than `i` or `I` (C reads the lowercased
+/// word) that a dot follows is an abbreviation. C overwrites the flag when a later lookup matches only
+/// flags (`C` → `$abbrev $allcaps`); the caller skips this flag for such words.
+fn english_single_letter_dot_flag(lang: &str, word: &str) -> u32 {
+    let mut chars = word.chars().flat_map(char::to_lowercase);
+    match (chars.next(), chars.next()) {
+        (Some(c), None)
+            if primary_bcp47_subtag(lang) == "en" && c.is_ascii_alphabetic() && c != 'i' =>
+        {
+            crate::dictionary::FLAG_ALLOW_DOT
+        }
+        _ => 0,
+    }
+}
+
 /// C `TranslateClause`: a clause ended by a dot whose last word may take a dot (`$allowdot`,
 /// `$needsdot`) stopped on an abbreviation such as `Dr.`; the flag marks that boundary.
-fn abbreviation_flags(entries: &[TranslateEntry]) -> u32 {
+fn abbreviation_flags(entries: &[TranslateEntry], lang: &str, dot_after_last_word: bool) -> u32 {
     let last_word = entries
         .iter()
         .rev()
@@ -7918,7 +7933,14 @@ fn abbreviation_flags(entries: &[TranslateEntry]) -> u32 {
     last_word
         .filter(|e| e.kind == TranslateEntryKind::Word)
         .map_or(0, |e| {
-            e.dict_flags & (crate::dictionary::FLAG_ALLOW_DOT | crate::dictionary::FLAG_NEEDS_DOT)
+            let letter = if dot_after_last_word && (e.found_in_list || e.dict_flags == 0) {
+                english_single_letter_dot_flag(lang, e.word_lower.as_deref().unwrap_or(""))
+            } else {
+                0
+            };
+            letter
+                | (e.dict_flags
+                    & (crate::dictionary::FLAG_ALLOW_DOT | crate::dictionary::FLAG_NEEDS_DOT))
         })
 }
 
@@ -12966,6 +12988,7 @@ fn symbol_ends_clause(tokens: &[Token], token_ix: usize) -> bool {
 
 #[allow(clippy::too_many_arguments)] // each argument is an independent voice or text setting
 pub(crate) fn build_translate_entries(
+    dot_after_last_word: bool,
     tokens: &[Token],
     dict: &Dictionary,
     phdata: &PhonemeData,
@@ -13896,7 +13919,17 @@ pub(crate) fn build_translate_entries(
                 entries.push(TranslateEntry {
                     phonemes: Vec::new(),
                     dict_flags: if matches!(*punct, '.' | ssml_driver::TAG_CLAUSE_END) {
-                        abbreviation_flags(&entries)
+                        let word_last = tokens
+                            .get(..token_ix)
+                            .and_then(|before| {
+                                before.iter().rev().find(|t| !matches!(t, Token::Space))
+                            })
+                            .is_some_and(|t| matches!(t, Token::Word(_)));
+                        abbreviation_flags(
+                            &entries,
+                            &options.lang,
+                            dot_after_last_word && word_last,
+                        )
                     } else {
                         0
                     },
@@ -15262,7 +15295,9 @@ impl Translator {
         if self.switched_emphasized {
             emphasized.fill(true);
         }
+        let dot_after_last_word = carry.as_ref().is_some_and(|c| c.dot_after_last_word);
         let (mut entries, swallowed, replaced, caps_blocked) = build_translate_entries(
+            dot_after_last_word,
             &tokens,
             dict,
             phdata,

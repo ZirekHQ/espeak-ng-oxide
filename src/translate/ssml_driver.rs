@@ -25,6 +25,7 @@ pub(crate) struct ClauseCarry {
     pub emphasis: i32,
     pub say_as: super::say_as::SayAs,
     pub counts: MessageCounts,
+    pub dot_after_last_word: bool,
 }
 
 /// `count_words`, `count_sentences` and `new_sentence`: kept for the whole message, across
@@ -595,6 +596,7 @@ impl Translator {
         let no_tonic = u32::from(terminator.intonation()) == u32::from(INTONATION_NONE);
         let say_as = carry.say_as;
         let cut = self.cut_clause_words(&clause.text, &clause.charix, say_as.mode, say_as.digits());
+        carry.dot_after_last_word = clause.terminator.dot_after_last_word();
         let mut tokens = Vec::new();
         let mut codes =
             self.translate_clause(&clause.text, no_tonic, carry, &cut, Some(&mut tokens))?;
