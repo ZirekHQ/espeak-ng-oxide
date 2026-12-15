@@ -8026,6 +8026,75 @@ pub(crate) fn parse_inline_phonemes(content: &str, phdata: &PhonemeData) -> Vec<
     codes
 }
 
+/// C `TranslateWord2` on phoneme input, one word at a time: a stress code with no vowel after
+/// it in the word gives its stress to nothing and is dropped, and a lengthener with no phoneme
+/// before it in the word sets the length of the phoneme before the word. Returns the codes and
+/// whether such a lengthener found no phoneme in them.
+fn settle_inline_phonemes(codes: &[u8], phdata: &PhonemeData) -> (Vec<u8>, bool) {
+    if codes.contains(&crate::phoneme::PHON_SWITCH) {
+        return (codes.to_vec(), false);
+    }
+    let (mut out, mut unplaced) = (Vec::new(), false);
+    for word in codes.split(|&c| c == crate::phoneme::PHON_END_WORD) {
+        let (kept, leading) = settle_phoneme_word(word, phdata);
+        if leading {
+            unplaced |= out.is_empty();
+            if !out.is_empty() {
+                out.push(crate::phoneme::PHON_LENGTHEN);
+            }
+        }
+        if !kept.is_empty() {
+            if !out.is_empty() {
+                out.push(crate::phoneme::PHON_END_WORD);
+            }
+            out.extend(kept);
+        }
+    }
+    (out, unplaced)
+}
+
+fn settle_phoneme_word(word: &[u8], phdata: &PhonemeData) -> (Vec<u8>, bool) {
+    let is_vowel = |c: u8| {
+        phdata
+            .get(c)
+            .is_some_and(|p| p.typ == crate::phoneme::PH_VOWEL)
+    };
+    let is_stress = |c: u8| {
+        phdata
+            .get(c)
+            .is_some_and(|p| p.typ == crate::phoneme::PH_STRESS && p.program == 0)
+    };
+    let last_vowel = word.iter().rposition(|&c| is_vowel(c));
+    let (mut kept, mut leading, mut spoken) = (Vec::new(), false, false);
+    for (i, &c) in word.iter().enumerate() {
+        if is_stress(c) {
+            if last_vowel.is_some_and(|v| i < v) {
+                kept.push(c);
+            }
+        } else if c == crate::phoneme::PHON_LENGTHEN && !spoken {
+            leading = true;
+        } else {
+            spoken = true;
+            kept.push(c);
+        }
+    }
+    (kept, leading)
+}
+
+/// C's `ph_list2[n_ph_list2-1]`: the lengthener of a phoneme-input word that opens a clause
+/// goes to the last phoneme the clause already holds.
+fn lengthen_previous_phoneme(entries: &mut [TranslateEntry]) {
+    for entry in entries.iter_mut().rev() {
+        if matches!(entry.kind, TranslateEntryKind::ClauseBoundary) {
+            return;
+        }
+        if !entry.phonemes.is_empty() {
+            entry.phonemes.push(crate::phoneme::PHON_LENGTHEN);
+            return;
+        }
+    }
+}
+
 /// `phonSWITCH` is followed by a language name, which C lowercases and drops
 /// entirely when it is the default voice (`_^_EN` in de_list is just "switch to the default").
 fn push_switch_name(bytes: &[u8], from: usize, codes: &mut Vec<u8>) -> usize {
@@ -13906,8 +13975,13 @@ pub(crate) fn build_translate_entries(
                 });
             }
             Token::InlinePhonemes(content) => {
+                let (phonemes, unplaced) =
+                    settle_inline_phonemes(&parse_inline_phonemes(content, phdata), phdata);
+                if unplaced {
+                    lengthen_previous_phoneme(&mut entries);
+                }
                 entries.push(TranslateEntry {
-                    phonemes: parse_inline_phonemes(content, phdata),
+                    phonemes,
                     dict_flags: 0,
                     kind: TranslateEntryKind::Word,
                     word_lower: None,
