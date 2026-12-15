@@ -281,6 +281,7 @@ fn code(b: u8) -> PhonemeCode {
         clause_char: None,
         marker: None,
         voice_table: false,
+        own_word: false,
         source: None,
     }
 }

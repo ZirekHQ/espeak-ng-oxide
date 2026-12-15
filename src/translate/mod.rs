@@ -1216,7 +1216,9 @@ pub enum Token {
     DigitColon { before: String, after: String },
     /// Inline phonemes given directly in `[[ … ]]` (espeak phoneme mnemonics).
     /// These bypass the dictionary and are emitted verbatim.
-    InlinePhonemes(String),
+    /// The flag is set for the text mark form (`\u{2}`) that C writes for an announced name,
+    /// whose closing `_^_<lang>` stays in the word it follows.
+    InlinePhonemes(String, bool),
     /// An inline embedded command (`\x01[±]<value><letter>`) — a rate, pitch or
     /// amplitude change that takes effect **from this point on**, not for the
     /// whole utterance.
@@ -2552,7 +2554,7 @@ impl Tokenizer<'_, '_> {
 
     /// Inline phonemes: `[[ mnemonics ]]`, read verbatim to the closing `]]`.
     fn inline_phonemes(&mut self) {
-        self.chars.next();
+        let announced = self.chars.next() == Some(PHONEME_TEXT_MARK);
         let mut content = self.glued_punctuation();
         while let Some(nc) = self.chars.next() {
             if nc == ']' && self.chars.next_if(|&n| n == ']').is_some() {
@@ -2560,7 +2562,7 @@ impl Tokenizer<'_, '_> {
             }
             content.push(nc);
         }
-        self.tokens.push(Token::InlinePhonemes(content));
+        self.tokens.push(Token::InlinePhonemes(content, announced));
         let mut ahead = self.chars.clone();
         if ahead.next() == Some('-') && ahead.next().is_some_and(char::is_alphabetic) {
             self.chars.next();
@@ -3297,7 +3299,7 @@ fn close_text_after_blanked_dot(tokens: &mut Vec<Token>) {
     let is_word = |t: &Token| {
         matches!(
             t,
-            Token::Word(_) | Token::Number(_) | Token::InlinePhonemes(_)
+            Token::Word(_) | Token::Number(_) | Token::InlinePhonemes(..)
         )
     };
     let is_mark = |t: &Token| matches!(t, Token::Operator(c) if is_clause_punctuation(*c));
@@ -7971,6 +7973,10 @@ impl TranslateEntry {
             && self.word_lower.is_none()
             && self.phonemes.is_empty()
     }
+}
+
+fn has_switch_word(content: &str) -> bool {
+    content.split_whitespace().any(|w| w.starts_with("_^_"))
 }
 
 /// Parse the content of a `[[ … ]]` inline-phoneme span into phoneme codes.
@@ -13054,7 +13060,7 @@ fn symbol_ends_clause(tokens: &[Token], token_ix: usize) -> bool {
         .any(|t| {
             matches!(
                 t,
-                Token::Word(_) | Token::Number(_) | Token::InlinePhonemes(_)
+                Token::Word(_) | Token::Number(_) | Token::InlinePhonemes(..)
             )
         })
 }
@@ -13974,7 +13980,7 @@ pub(crate) fn build_translate_entries(
                     found_in_list: wr.found_in_list,
                 });
             }
-            Token::InlinePhonemes(content) => {
+            Token::InlinePhonemes(content, _) => {
                 let (phonemes, unplaced) =
                     settle_inline_phonemes(&parse_inline_phonemes(content, phdata), phdata);
                 if unplaced {
@@ -14258,9 +14264,10 @@ pub(crate) fn build_translate_entries(
     }
     // Retag words whose translation is a language-switch marker so that
     // stress promotion skips them (they hold language bytes, not phonemes).
-    for e in &mut entries {
+    for (token, e) in tokens.iter().zip(entries.iter_mut()) {
+        let switch_input = matches!(token, Token::InlinePhonemes(c, false) if has_switch_word(c));
         if e.kind == TranslateEntryKind::Word
-            && e.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH)
+            && (switch_input || e.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH))
         {
             e.kind = TranslateEntryKind::LangSwitch;
         }
@@ -15825,7 +15832,7 @@ fn word_follows_flags(tokens: &[Token], entries: &[TranslateEntry]) -> Vec<bool>
             let before = seen;
             seen |= matches!(
                 t,
-                Token::Word(_) | Token::Number(_) | Token::InlinePhonemes(_)
+                Token::Word(_) | Token::Number(_) | Token::InlinePhonemes(..)
             ) || (matches!(t, Token::Punctuation(_) | Token::Operator(_))
                 && e.phonemes.iter().any(|&b| b != 0));
             before
@@ -15840,7 +15847,7 @@ fn is_word_token(t: &Token) -> bool {
         t,
         Token::Word(_)
             | Token::Number(_)
-            | Token::InlinePhonemes(_)
+            | Token::InlinePhonemes(..)
             | Token::Spelled { .. }
             | Token::Digits(_)
     )
@@ -15878,6 +15885,13 @@ fn switch_marker(lang: &str) -> PhonemeCode {
     PhonemeCode {
         marker: Some(CodeMarker::LangSwitch(lang.to_string())),
         ..Default::default()
+    }
+}
+
+fn switch_word_marker(lang: &str) -> PhonemeCode {
+    PhonemeCode {
+        own_word: true,
+        ..switch_marker(lang)
     }
 }
 
@@ -16074,10 +16088,66 @@ impl<'a> CodeBuilder<'a> {
         self.from_dict.resize(self.codes.len(), entry.found_in_list);
     }
 
-    /// C `SwitchLanguage`: phoneme input that opens with `_^_<lang>` is read from that
-    /// language's table. Returns whether the token is done.
+    /// C `SwitchLanguage`: each `_^_<lang>` word in phoneme input selects that language's
+    /// table for the words after it, and nothing switches back at the end. A switch to the
+    /// table already in use, or one followed by another switch, is dropped, as in C's
+    /// `MakePhonemeList`. An unknown language selects nothing.
+    /// Returns whether the token is done.
     fn switch_phoneme_input(&mut self, token_ix: usize) -> bool {
-        let Some(Token::InlinePhonemes(content)) = self.clause.tokens.get(token_ix) else {
+        let Some(Token::InlinePhonemes(content, announced)) = self.clause.tokens.get(token_ix)
+        else {
+            return false;
+        };
+        if !has_switch_word(content) {
+            return false;
+        }
+        if *announced {
+            return self.switch_announced_name(token_ix);
+        }
+        let base = self.tr.options.lang.clone();
+        let (mut table, mut pending) = (base.clone(), None::<String>);
+        let mut codes = Vec::new();
+        for word in content.split_whitespace() {
+            if let Some(name) = word.strip_prefix("_^_") {
+                let name = name.to_ascii_lowercase();
+                if !self.has_phoneme_table(&name) {
+                    continue;
+                }
+                self.prepare_switch_target(token_ix, &name);
+                if name == base || self.switch_cache.contains_key(&name) {
+                    pending = Some(name);
+                }
+                continue;
+            }
+            if let Some(name) = pending.take().filter(|n| *n != table) {
+                codes.extend([switch_word_marker(&name), end_word_code()]);
+                table = name;
+            }
+            let Some((word_codes, leading)) = self.phoneme_word_codes(&table, word) else {
+                return false;
+            };
+            if leading && codes.iter().any(|c| c.marker.is_none() && !c.is_boundary) {
+                let ended = codes.last().is_some_and(|c| c.is_boundary);
+                let at = codes.len() - usize::from(ended);
+                codes.insert(at, plain_code(crate::phoneme::PHON_LENGTHEN));
+            }
+            if word_codes.is_empty() {
+                continue;
+            }
+            codes.extend(word_codes);
+            codes.push(end_word_code());
+        }
+        if let Some(name) = pending.filter(|n| *n != table) {
+            codes.extend([switch_word_marker(&name), end_word_code()]);
+        }
+        self.push_phoneme_input_codes(codes);
+        true
+    }
+
+    /// C `LookupCharName`'s English fallback: `_^_en <name> _^_<own>` whose closing switch
+    /// stays in the name's word.
+    fn switch_announced_name(&mut self, token_ix: usize) -> bool {
+        let Some(Token::InlinePhonemes(content, _)) = self.clause.tokens.get(token_ix) else {
             return false;
         };
         let Some((target, rest)) = content
@@ -16106,6 +16176,43 @@ impl<'a> CodeBuilder<'a> {
         tr.resolve_programs(&mut codes);
         self.push_switched(token_ix, &target, codes);
         true
+    }
+
+    fn has_phoneme_table(&self, name: &str) -> bool {
+        self.tr
+            .loaded_data()
+            .is_ok_and(|loaded| loaded.phdata.find_table(name).is_ok())
+    }
+
+    fn phoneme_word_codes(&self, table: &str, word: &str) -> Option<(Vec<PhonemeCode>, bool)> {
+        let tr = if table == self.tr.options.lang {
+            self.tr
+        } else {
+            self.switch_cache.get(table)?
+        };
+        let loaded = tr.loaded_data().ok()?;
+        let (kept, leading) =
+            settle_phoneme_word(&parse_inline_phonemes(word, &loaded.phdata), &loaded.phdata);
+        let mut codes: Vec<PhonemeCode> = kept.into_iter().map(plain_code).collect();
+        tr.resolve_programs(&mut codes);
+        Some((codes, leading))
+    }
+
+    fn push_phoneme_input_codes(&mut self, codes: Vec<PhonemeCode>) {
+        let word_open = self
+            .codes
+            .iter()
+            .rfind(|k| k.marker.is_none())
+            .is_some_and(|c| !c.is_boundary)
+            && !only_pauses_since_clause_start(&self.codes);
+        if self.open_switch.take().is_some() {
+            self.codes.push(switch_marker(&self.tr.options.lang));
+        }
+        if word_open {
+            self.codes.push(end_word_code());
+        }
+        self.codes.extend(codes);
+        self.from_dict.resize(self.codes.len(), false);
     }
 
     /// Returns whether the word was spoken in the target language, so the token is done.
@@ -16151,7 +16258,7 @@ impl<'a> CodeBuilder<'a> {
             .any(|t| {
                 matches!(
                     t,
-                    Token::Word(_) | Token::Number(_) | Token::InlinePhonemes(_)
+                    Token::Word(_) | Token::Number(_) | Token::InlinePhonemes(..)
                 )
             });
         let digits_before = match item_before(tokens, token_ix) {
@@ -16365,7 +16472,7 @@ impl<'a> CodeBuilder<'a> {
             | Token::Number(_)
             | Token::Spelled { .. }
             | Token::Digits(_)
-            | Token::InlinePhonemes(_)
+            | Token::InlinePhonemes(..)
             | Token::DigitColon { .. }
             | Token::Operator(_)
             | Token::Punctuation(_) => self.emit_word(token_ix),
@@ -17518,7 +17625,7 @@ fn token_surface(token: &Token, grammar: &NumberGrammar) -> String {
             format!("{integer}{}{fractional}", grammar.decimal_separator)
         }
         Token::Number(n) => n.surface(),
-        Token::InlinePhonemes(p) => format!("[[{p}]]"),
+        Token::InlinePhonemes(p, _) => format!("[[{p}]]"),
         Token::Operator(c) | Token::Punctuation(c) | Token::ClauseBoundary(c) => c.to_string(),
         Token::DigitColon { .. } => ":".to_string(),
         Token::Space
@@ -17747,6 +17854,7 @@ fn insert_word_gaps(
                 clause_char: None,
                 marker: None,
                 voice_table: false,
+                own_word: false,
                 source: None,
             },
         );
@@ -18880,6 +18988,7 @@ fn splice_list_edits(codes: &mut Vec<PhonemeCode>, edits: Vec<(usize, u8, bool)>
         clause_char: None,
         marker: None,
         voice_table: false,
+        own_word: false,
         source: None,
     };
     let is_lengthen = |c: &PhonemeCode| c.code == crate::phoneme::PHON_LENGTHEN && !c.is_boundary;
@@ -19350,6 +19459,9 @@ pub struct PhonemeCode {
     /// A tone phoneme of the clause's own voice inside a stretch spoken in
     /// another language's table, so it is named from the voice's table.
     pub voice_table: bool,
+    /// A `LangSwitch` marker that is a word of its own (`_^_en` in phoneme input), so
+    /// the space before it stays; any other closing marker binds to the word before it.
+    pub own_word: bool,
     /// Where the word this code opens starts in the clause source (C's
     /// `ph_list2[].sourceix`).  Set on the first code of each word of a clause
     /// the SSML reader produced; nothing in synthesis reads it yet.

@@ -84,14 +84,15 @@ impl MnemonicWriter {
         }
     }
 
-    fn lang_switch(&mut self, phdata: &PhonemeData, target: &str, lang: &str) {
+    fn lang_switch(&mut self, phdata: &PhonemeData, target: &str, lang: &str, own_word: bool) {
         self.flush_word();
+        let closing = target == lang && !own_word;
         // A *closing* marker binds to the word it follows — upstream writes
         // `(en)h@l'oU(ru) p@-r…`, so the word-boundary space moves after it.
         // (A switched word emits its own word boundary and the separator
         // token emits another, so there can be more than one space here.)
-        let trailing_space = target == lang && self.out.ends_with(' ');
-        while target == lang && self.out.ends_with(' ') {
+        let trailing_space = closing && self.out.ends_with(' ');
+        while closing && self.out.ends_with(' ') {
             self.out.pop();
         }
         self.out.push_str(&format!(
@@ -230,7 +231,7 @@ pub(crate) fn format_mnemonics_with(
 
     for pc in codes {
         if let Some(crate::translate::CodeMarker::LangSwitch(target)) = &pc.marker {
-            writer.lang_switch(phdata, target, lang);
+            writer.lang_switch(phdata, target, lang, pc.own_word);
             switched = (target != lang).then(|| target.to_string());
             continue;
         }

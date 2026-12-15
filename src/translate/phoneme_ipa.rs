@@ -274,7 +274,7 @@ pub(super) fn codes_to_ipa_with(
             // Put back exactly as many spaces as were taken, so a space
             // separator keeps the doubling the word break already wrote.
             let mut popped_spaces = 0usize;
-            while target == lang && out.ends_with(' ') {
+            while target == lang && !pc.own_word && out.ends_with(' ') {
                 out.pop();
                 popped_spaces += 1;
             }
