@@ -2350,6 +2350,8 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
     let text = normalize_number_symbols_except(text, &grammar.listed_symbols);
     let text = ellipsis_for_dot_runs(text.as_ref());
     let text = dots_blanked_before_hyphens(text.as_ref());
+    // C's `ReadClause` reads a virama before a zero width joiner as U+0D4E, the chillu virama.
+    let text = text.replace("\u{d4d}\u{200d}", "\u{d4e}\u{200d}");
     let mut tokenizer = Tokenizer {
         grammar,
         mark_text_dashes,
@@ -2362,6 +2364,17 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
         tokenizer.step(c);
     }
     tokenizer.finish()
+}
+
+/// Whether `c` separates words: whitespace, or an interlinear annotation mark. C's `IsSpace`
+/// counts those marks and other ranges this leaves out.
+fn is_gap(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\u{fff9}'..='\u{fffb}')
+}
+
+/// Whether `c` is a gap that C's `iswspace` rejects, such as a no-break space.
+fn is_no_break(c: char) -> bool {
+    c.is_whitespace() && !readclause::ctype::is_blank(c)
 }
 
 /// The state [`tokenize_with`] carries from one character to the next.
@@ -2409,7 +2422,7 @@ impl Tokenizer<'_, '_> {
         let Some((c, blanks)) = self.embedded(c, previous) else {
             return;
         };
-        if c.is_whitespace() {
+        if is_gap(c) {
             self.blank(c, blanks);
         } else if c == '[' && self.opens_phonemes() {
             self.inline_phonemes();
@@ -2495,11 +2508,11 @@ impl Tokenizer<'_, '_> {
 
     /// Collapses a run of whitespace into a single `Space` token.
     fn blank(&mut self, first: char, mut blanks: usize) {
-        let mut no_break = !readclause::ctype::is_blank(first);
+        let mut no_break = is_no_break(first);
         let mut newlines = usize::from(first == '\n');
-        while let Some(next) = self.chars.next_if(|c| c.is_whitespace()) {
+        while let Some(next) = self.chars.next_if(|&c| is_gap(c)) {
             self.before = self.before.and_then(|last| char_before_next(last, next));
-            no_break |= !readclause::ctype::is_blank(next);
+            no_break |= is_no_break(next);
             blanks += 1;
             newlines += usize::from(next == '\n');
         }
@@ -3408,11 +3421,8 @@ fn is_indic_combining(c: char) -> bool {
         | 0x0CBC | 0x0CCD // Kannada
         | 0x0D3B | 0x0D3C | 0x0D4D // Malayalam
         | 0x0DCA          // Sinhala
-        // ZWJ / ZWNJ: a joiner between letters is part of the word, not a break.
-        // Sinhala writes conjuncts as consonant + virama + ZWJ + consonant
-        // (`ක්‍ර` = kra); breaking there read the parts as separate letters
-        // (`k ɹˈə` instead of `kɹˈɐ`) — upstream fixed the same bug in 1.53.0.
-        | 0x200C | 0x200D
+        // ZWNJ: C's `chars_ignore` deletes it, so the letters around it stay one word.
+        | 0x200C
     )
 }
 

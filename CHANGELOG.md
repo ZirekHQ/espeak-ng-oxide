@@ -199,7 +199,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An unknown mnemonic ends a `[[ ]]` word's phonemes, as in C, instead of being skipped, so a mark with no name in any language is silent under `--punct`. Also changes plain-text phoneme input and dictionary compilation (#104).
 - A word the port adds, such as the `by` of `8x10` or the `dash` of `3-4`, no longer takes the text position of a later word in word events and `text_to_ipa_words` (#104).
 - The same paths keep the word event after a number whose reading ends in a pause (`ja` `3 b`) and for a switched word whose stress mandarin tone sandhi drops (`cmn` `好 x`) (#104).
-
+- Format characters such as U+200B are never announced under `--punct`, a zero width joiner ends a word, and U+FFF9 to U+FFFB count as spaces, as in C (#190).
 ### Changed
 
 - **Breaking:** `[[ ]]` is text unless phoneme input is switched on, as in C without `espeakPHONEMES`. Rust callers that pass phoneme input, including to `Translator::text_to_ipa` and `translate_to_codes`, now call `set_phoneme_input(true)`; the free functions `tokenize` and `tokenize_opts` read the brackets as text unless `NumberGrammar::phoneme_input` is set. The C ABI follows the `espeakPHONEMES` flag of the last synthesis call, in `espeak_TextToPhonemes` and the phoneme trace too. The command line still switches it on (#104).
