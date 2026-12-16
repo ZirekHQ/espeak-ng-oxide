@@ -43,6 +43,9 @@ pub struct Settings {
     /// Bumped on every write that can change `intonation`, so a call can tell whether a
     /// callback set the flags while it delivered audio (the later write, which wins).
     pub intonation_seq: u64,
+    /// Bumped on each `set_param` of a parameter that `reaches_running_call` names, so a call can
+    /// tell that a callback wrote one while it delivered a clause.
+    pub params_seq: u64,
     /// C's `option_phoneme_input`: the last synthesis call's `espeakPHONEMES` flag.
     pub phoneme_input: bool,
 }
@@ -73,6 +76,7 @@ impl Settings {
             phoneme_events: 0,
             intonation: None,
             intonation_seq: 0,
+            params_seq: 0,
             phoneme_input: false,
         }
     }
@@ -103,6 +107,9 @@ impl Settings {
             _ => value,
         };
         self.params[index] = new_value;
+        if Self::reaches_running_call(index) {
+            self.params_seq = self.params_seq.wrapping_add(1);
+        }
         if index == PARAM_INTONATION {
             self.intonation_seq = self.intonation_seq.wrapping_add(1);
             let group = match new_value & 0xff {
@@ -114,10 +121,28 @@ impl Settings {
                 tone_flags: new_value,
             });
         }
+        Self::reaches_running_call(index)
+    }
+
+    /// True for the parameters that C's `SetParameter` applies to the clauses a running call has
+    /// not read yet. The others, such as the capitals and punctuation modes, reach C's translator
+    /// only with the next call.
+    fn reaches_running_call(index: usize) -> bool {
         matches!(
             index,
             PARAM_RATE..=PARAM_RANGE | PARAM_WORDGAP | PARAM_INTONATION | PARAM_SSML_BREAK
         )
+    }
+
+    /// Takes the parameters that [`Self::reaches_running_call`] names, and the intonation state,
+    /// from `later`.
+    pub fn adopt_params(&mut self, later: &Settings) {
+        for (index, (slot, new)) in self.params.iter_mut().zip(later.params).enumerate() {
+            if Self::reaches_running_call(index) {
+                *slot = new;
+            }
+        }
+        self.intonation = later.intonation;
     }
 
     /// A voice (`voice` and `voice_file` already name it) was selected: C's new translator drops
@@ -296,6 +321,15 @@ mod tests {
         let mut s = Settings::new(PathBuf::from("."));
         assert!(!s.set_param(PARAM_PUNCTUATION, 1, false));
         assert_eq!(s.params[PARAM_PUNCTUATION], 1);
+    }
+
+    #[test]
+    fn only_a_parameter_the_running_call_reads_advances_the_write_sequence() {
+        let mut s = Settings::new(PathBuf::from("."));
+        assert!(!s.set_param(PARAM_PUNCTUATION, 1, false));
+        assert_eq!(s.params_seq, 0);
+        assert!(s.set_param(PARAM_RATE, 200, false));
+        assert_eq!(s.params_seq, 1);
     }
 
     #[test]

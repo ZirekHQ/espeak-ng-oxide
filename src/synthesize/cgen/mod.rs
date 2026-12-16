@@ -707,6 +707,31 @@ impl<'a> Renderer<'a> {
         Self::remember_slots(&mut self.globals.lock().slots, &list);
     }
 
+    /// A clause the caller already has the audio of: the translator's state (voice, table and
+    /// embedded speed) moves on as if it ran, while the generator, the slots and the events
+    /// stay as the caller restored them.
+    fn replay_clause(
+        &mut self,
+        clause: &ClauseCodes,
+        start_sentence: bool,
+        unspoken: bool,
+        next: Option<&VoiceParams>,
+    ) {
+        let wavegen = self.wavegen.clone();
+        let slots = self.globals.lock().slots.clone();
+        let (wave_flag, sourceix, emitted, events) = (
+            self.wave_flag,
+            self.sourceix,
+            self.emitted,
+            self.events.len(),
+        );
+        self.next_clause(clause, start_sentence, unspoken, next);
+        self.wavegen = wavegen;
+        self.globals.lock().slots = slots;
+        (self.wave_flag, self.sourceix, self.emitted) = (wave_flag, sourceix, emitted);
+        self.events.truncate(events);
+    }
+
     fn next_clause(
         &mut self,
         clause: &ClauseCodes,
@@ -850,6 +875,18 @@ pub struct ClauseExtras<'a> {
     /// How many leading clauses come before the start position; see
     /// [`Renderer::unspoken_clause`].
     pub unspoken: usize,
+    /// Leading clauses that an earlier render with other settings already spoke.
+    pub carried: Resumed,
+}
+
+/// The leading clauses of a call that an earlier render already spoke, for a call that goes on
+/// with new settings from the generator state that render left in the globals.  The clauses are
+/// run for the voice, the table and the embedded speed they leave, and nothing else changes that
+/// state; `samples` is how much audio they made, so event positions go on from there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Resumed {
+    pub clauses: usize,
+    pub samples: usize,
 }
 
 /// Synthesize clauses as the SSML reader ended them (C `SpeakNextClause`): each keeps its
@@ -871,8 +908,10 @@ pub fn render_clauses(
         globals,
         stop,
         unspoken,
+        carried,
     } = extras;
     let mut r = Renderer::new(phdata, data_dir, params).with_globals(globals);
+    r.emitted = carried.samples;
     r.set_icons(icons);
     r.icon_budget = icon_budget;
     let all: Vec<PhonemeCode> = clauses
@@ -884,6 +923,7 @@ pub fn render_clauses(
         r,
         start_sentence: true,
         unspoken: 0,
+        carried: carried.clauses,
     };
     for (ix, c) in clauses.iter().enumerate() {
         let stopping = stop.filter(|(at, _)| *at == ix);
@@ -906,6 +946,7 @@ pub struct ClauseSession<'a> {
     r: Renderer<'a>,
     start_sentence: bool,
     unspoken: usize,
+    carried: usize,
 }
 
 impl<'a> ClauseSession<'a> {
@@ -922,6 +963,7 @@ impl<'a> ClauseSession<'a> {
             r,
             start_sentence: true,
             unspoken: 0,
+            carried: 0,
         }
     }
 
@@ -930,6 +972,16 @@ impl<'a> ClauseSession<'a> {
     #[must_use]
     pub fn with_unspoken(mut self, clauses: usize) -> Self {
         self.unspoken = clauses;
+        self
+    }
+
+    /// Does not speak the first `carried.clauses` clauses of the session, whose audio the caller
+    /// has already, and counts `carried.samples` as emitted so event positions continue from
+    /// there: see [`Resumed`].
+    #[must_use]
+    pub fn with_carried(mut self, carried: Resumed) -> Self {
+        self.carried = carried.clauses;
+        self.r.emitted = carried.samples;
         self
     }
 
@@ -973,7 +1025,13 @@ impl<'a> ClauseSession<'a> {
         self.load_switched(&c.codes);
         let opens_sentence = c.counters.map_or(self.start_sentence, |k| k.new_sentence);
         let next = c.voice_after.as_ref().and_then(|id| voices.get(id));
-        let pcm = self.r.next_clause(c, opens_sentence, unspoken, next);
+        let pcm = if self.carried > 0 {
+            self.carried -= 1;
+            self.r.replay_clause(c, opens_sentence, unspoken, next);
+            Vec::new()
+        } else {
+            self.r.next_clause(c, opens_sentence, unspoken, next)
+        };
         self.start_sentence = c.terminator.is_sentence();
         pcm
     }

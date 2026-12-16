@@ -5,6 +5,8 @@
 
 mod api;
 mod blocks;
+#[cfg(test)]
+mod callback_param_tests;
 mod delivery;
 #[cfg(test)]
 mod intonation_tests;

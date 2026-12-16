@@ -404,6 +404,8 @@ pub struct EspeakNg {
     punct: Option<Vec<char>>,
     /// Suppress the end-of-utterance trailing silence (`-z`).
     no_final_pause: bool,
+    /// Leading clauses of the call that an earlier render with other settings spoke.
+    carried: crate::synthesize::cgen::Resumed,
     /// What C keeps in statics across `espeak_Synth` calls (`phoneme_list` slots, wave generator).
     globals: crate::synthesize::cgen::SynthGlobals,
     /// Seed for the unvoiced-noise generator (`espeak_ng_SetRandSeed`, `-D`).
@@ -510,6 +512,7 @@ impl EspeakNg {
             capitals: 0,
             punct: None,
             no_final_pause: false,
+            carried: crate::synthesize::cgen::Resumed::default(),
             globals: crate::synthesize::cgen::SynthGlobals::default(),
             rand_seed: 0,
             data_dir: data_dir.to_path_buf(),
@@ -816,6 +819,17 @@ impl EspeakNg {
     /// Suppress (or restore) the end-of-utterance trailing silence (`-z`).
     pub fn set_no_final_pause(&mut self, value: bool) {
         self.no_final_pause = value;
+    }
+
+    /// Continue a call that a render with other settings began: the first `carried.clauses`
+    /// clauses are run again for the voice, table and embedded speed they leave but add no audio
+    /// or events, and the globals must hold the state that render left after them.
+    ///
+    /// A parameter that a callback writes reaches the clauses after the one it was in this way,
+    /// as C's `SpeakNextClause` reads each clause with the values then set. Applies to the
+    /// clause-by-clause renders, not to sound icons or the tempo/pitch post-pass.
+    pub fn set_carried_clauses(&mut self, carried: crate::synthesize::cgen::Resumed) {
+        self.carried = carried;
     }
 
     /// The state this engine carries from call to call. Hand the same handle to
@@ -1395,6 +1409,7 @@ impl EspeakNg {
         let clauses = translator.translate_plain_clauses(text)?;
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
+            .with_carried(self.carried)
             .with_stop(clause, samples);
         synth.synthesize_clauses_streaming_with_events(&clauses, &phdata, &mut |_, _| false)?;
         Ok(())
@@ -1409,7 +1424,8 @@ impl EspeakNg {
     ) -> Synthesizer {
         let synth = Synthesizer::new(self.make_voice_params(installed))
             .with_globals(&self.call_globals())
-            .with_unspoken(unspoken);
+            .with_unspoken(unspoken)
+            .with_carried(self.carried);
         match stop {
             Some((clause, samples)) => synth.with_stop(clause, samples),
             None => synth,
@@ -1678,8 +1694,9 @@ impl EspeakNg {
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
         let clauses = translator.translate_plain_clauses(text)?;
         let head = self.pending_rate_event(rate);
-        let synth =
-            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
+        let synth = Synthesizer::new(self.make_voice_params(&installed))
+            .with_globals(&self.call_globals())
+            .with_carried(self.carried);
 
         let mut stopped = false;
         let (tail, raw) = {

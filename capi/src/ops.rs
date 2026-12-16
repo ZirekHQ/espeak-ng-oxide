@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 
 use espeak_ng::dictionary::compile_files::{compile_for_voice, CompileError, CompileVoice};
+use espeak_ng::engine::EventKind;
+use espeak_ng::synthesize::cgen::Resumed;
 use espeak_ng::translate::start::StartAt;
 use espeak_ng::translate::{
     data_dir_from_path, default_data_dir, resolve_dict_stem, split_voice_variant,
@@ -198,6 +200,44 @@ pub struct Job {
     pub flags: u32,
     pub start: Option<StartAt>,
     pub buflength_ms: i32,
+    /// The leading clauses already delivered before a callback wrote a parameter.
+    pub carried: Resumed,
+}
+
+/// The chunks of the `carried.clauses` clauses an earlier render spoke: empty ones, the last
+/// holding silence as long as all their audio, so that the event positions, which count from
+/// the start of the call, still fall in the right clause.
+fn carried_chunks(carried: Resumed) -> Vec<Vec<i16>> {
+    let mut chunks = vec![Vec::new(); carried.clauses];
+    if let Some(last) = chunks.last_mut() {
+        *last = vec![0; carried.samples];
+    }
+    chunks
+}
+
+/// The `End` event of each carried clause, which an earlier render already delivered. The event
+/// list maps an event to its clause by counting `End` events, so these keep the count.
+fn carried_events(carried: Resumed) -> Vec<Ev> {
+    let end = |sample: usize| Ev {
+        kind: EventKind::End(0),
+        position: 0,
+        length: 0,
+        sample: i32::try_from(sample).unwrap_or(i32::MAX),
+        audio_ms: 0,
+    };
+    let mut events = vec![end(0); carried.clauses];
+    if let Some(last) = events.last_mut() {
+        *last = end(carried.samples);
+    }
+    events
+}
+
+/// Replaces the carried clauses' chunks of a render that kept an empty chunk for each.
+fn restore_carried(chunks: &mut [Vec<i16>], carried: Resumed) {
+    let silent = carried_chunks(carried);
+    for (chunk, silence) in chunks.iter_mut().zip(silent) {
+        *chunk = silence;
+    }
 }
 
 /// `espeak_Synth`'s `position` as a place to start; 0, or an unknown type, is the beginning.
@@ -299,19 +339,24 @@ fn engine_for(job: &Job, known: &[i32], log: &UriLog) -> espeak_ng::Result<Espea
     let wants_uri = crate::state::callbacks().uri.is_some();
     engine.set_uri_callback(wants_uri.then(|| recording_hook(known.to_vec(), log.clone())));
     engine.set_no_final_pause(job.flags & ENDPAUSE == 0);
+    engine.set_carried_clauses(job.carried);
     Ok(engine)
 }
 
 /// C reads clause after clause and stops at the buffer the callback stopped on, so the carried
 /// state is that of clause `clause` after `samples` of it (all of it when `None`), not of the
 /// whole text; render that much again from the state before the call.
-pub fn settle_after_stop(job: &Job, known: &[i32], clause: usize, samples: Option<usize>) {
+pub fn settle_after_stop(
+    job: &Job,
+    known: &[i32],
+    clause: usize,
+    samples: Option<usize>,
+) -> espeak_ng::Result<()> {
     let log = UriLog::default();
-    if let Ok(engine) = engine_for(job, known, &log) {
-        let _ = match &job.start {
-            Some(start) => engine.settle_clauses_after_stop(&job.text, start, clause, samples),
-            None => engine.settle_after_stop(&job.text, clause, samples),
-        };
+    let engine = engine_for(job, known, &log)?;
+    match &job.start {
+        Some(start) => engine.settle_clauses_after_stop(&job.text, start, clause, samples),
+        None => engine.settle_after_stop(&job.text, clause, samples),
     }
 }
 
@@ -336,7 +381,11 @@ fn render_plain(job: &Job, engine: &EspeakNg) -> espeak_ng::Result<Rendered> {
         CANCEL.load(Ordering::SeqCst)
     })?;
     let size = buffer_samples(job.buflength_ms, rate);
-    let events: Vec<Ev> = events.iter().map(Ev::from).collect();
+    let events: Vec<Ev> = carried_events(job.carried)
+        .into_iter()
+        .chain(events.iter().map(Ev::from))
+        .collect();
+    chunks.splice(0..0, carried_chunks(job.carried));
     Ok(Rendered {
         clauses: build(&chunks, &events, size),
         markup: None,
@@ -372,9 +421,13 @@ fn render_clauses(
     trace: Option<i32>,
     log: &UriLog,
 ) -> espeak_ng::Result<Rendered> {
-    let done = speak_clauses(job, engine, trace)?;
+    let mut done = speak_clauses(job, engine, trace)?;
     let size = buffer_samples(job.buflength_ms, engine.sample_rate());
-    let events: Vec<Ev> = done.events.iter().map(Ev::from).collect();
+    let events: Vec<Ev> = carried_events(job.carried)
+        .into_iter()
+        .chain(done.events.iter().map(Ev::from))
+        .collect();
+    restore_carried(&mut done.chunks, job.carried);
     let clauses = blocks_from(done.skipped_clauses, &done.chunks, &events, size);
     let markup = MarkupReport {
         uri_calls: uri_calls(log, &done.uri_clauses),

@@ -3,7 +3,7 @@
 use std::ffi::{c_int, c_uint, c_void};
 use std::sync::atomic::Ordering;
 
-use espeak_ng::synthesize::cgen::SynthGlobals;
+use espeak_ng::synthesize::cgen::{Resumed, SynthGlobals};
 use espeak_ng::translate::start::StartAt;
 
 use crate::delivery::{deliver, Flow, Target, Trace};
@@ -71,6 +71,7 @@ impl Session {
                 flags: req.flags,
                 start: req.start,
                 buflength_ms: snapshot.buflength_ms,
+                carried: Resumed::default(),
             },
             callbacks: state::callbacks(),
             trace_mode: snapshot.trace_mode,
@@ -140,7 +141,12 @@ impl Session {
         #[cfg(test)]
         state::fault::visit();
         let trace = self.trace(&rendered);
-        let mut before = |k: usize| answer_uri_calls(&rendered, known, k, self.callbacks.uri);
+        let written = self.job.settings.params_seq;
+        let mut before = |k: usize| {
+            answer_uri_calls(&rendered, known, k, self.callbacks.uri)
+                || (parameter_written(written, k, rendered.clauses.len())
+                    && spoke_before(&rendered, k))
+        };
         let flow = deliver(target, &rendered.clauses, &trace, from, &mut before);
         Ok((rendered, flow))
     }
@@ -150,7 +156,7 @@ impl Session {
             .clauses
             .get(clause)
             .map_or(0, |b| b.iter().map(|x| x.samples.len()).sum());
-        ops::settle_after_stop(
+        let _ = ops::settle_after_stop(
             &self.job,
             known,
             clause,
@@ -158,20 +164,20 @@ impl Session {
         );
     }
 
-    /// One pass from the state before the call; the clause to restart at, or `None` when done.
+    /// One pass from the state `base`; where to restart, or `None` when done.
     ///
     /// `intonation_before` is the sequence from before the first pass: every pass compares against
     /// it, so a callback write in an earlier pass still counts after a [`Flow::Restart`].
     fn step(
         &self,
         target: Option<&Target>,
-        pre_call: &SynthGlobals,
+        base: &SynthGlobals,
         intonation_before: Option<u64>,
         known: &mut Vec<i32>,
         from: usize,
-    ) -> espeak_ng::Result<Option<usize>> {
+    ) -> espeak_ng::Result<Option<Restart>> {
         let globals = process_globals();
-        globals.restore(pre_call);
+        globals.restore(base);
         let (rendered, flow) = self.pass(target, known, from)?;
         // C keeps the flags a call's markup left, unless a callback wrote `espeakINTONATION`
         // while the call delivered audio: that later write stands as `Settings::set_param`
@@ -187,9 +193,12 @@ impl Session {
                 });
                 Ok(None)
             }
-            Flow::Restart(k) => Ok(Some(k)),
+            Flow::Restart(k) => Ok(Some(Restart {
+                clause: k,
+                samples: prefix_samples(&rendered, k),
+            })),
             Flow::Stopped { clause, samples } => {
-                globals.restore(pre_call);
+                globals.restore(base);
                 self.settle(&rendered, known, clause, samples);
                 with_state(|s| {
                     if intonation_before == Some(s.settings.intonation_seq) {
@@ -201,19 +210,53 @@ impl Session {
         }
     }
 
-    fn run(&self, target: Option<&Target>) -> c_int {
-        let pre_call = process_globals().snapshot();
+    fn run(&mut self, target: Option<&Target>) -> c_int {
+        let mut base = process_globals().snapshot();
         // Snapshot once: a callback write during any pass is later than the rendered flags of
         // the whole call, including the passes after a URI restart.
         let intonation_before = with_state(|s| s.settings.intonation_seq);
         let (mut known, mut from) = (Vec::new(), 0);
         loop {
-            match self.step(target, &pre_call, intonation_before, &mut known, from) {
-                Ok(Some(k)) => from = k,
+            match self.step(target, &base, intonation_before, &mut known, from) {
+                Ok(Some(at)) => {
+                    from = at.clause;
+                    if let Err(e) = self.resume(at, &mut base, &known) {
+                        return error_status(&e);
+                    }
+                }
                 Ok(None) => return ENS_OK,
                 Err(e) => return error_status(&e),
             }
         }
+    }
+
+    /// C reads a parameter a callback wrote for the clauses after the one the callback was in.
+    /// Leaves `base` as the state after the clauses before `at`, spoken with the old settings,
+    /// and has the next pass speak the rest with the new ones.
+    fn resume(
+        &mut self,
+        at: Restart,
+        base: &mut SynthGlobals,
+        known: &[i32],
+    ) -> espeak_ng::Result<()> {
+        let Some(later) = with_state(|s| s.settings.clone()) else {
+            return Ok(());
+        };
+        if later.params_seq == self.job.settings.params_seq {
+            return Ok(());
+        }
+        if let Some(last) = at.clause.checked_sub(1) {
+            process_globals().restore(base);
+            ops::settle_after_stop(&self.job, known, last, None)?;
+            *base = process_globals().snapshot();
+        }
+        self.job.settings.adopt_params(&later);
+        self.job.settings.params_seq = later.params_seq;
+        self.job.carried = Resumed {
+            clauses: at.clause,
+            samples: at.samples,
+        };
+        Ok(())
     }
 }
 
@@ -228,7 +271,7 @@ pub unsafe fn synthesize(req: Request, uid_out: *mut c_uint, user_data: *mut c_v
     // SAFETY: `uid_out` is null or the caller's writable unsigned int.
     unsafe { write_out(uid_out, uid) };
     CANCEL.store(false, Ordering::SeqCst);
-    let session = Session::new(req, snapshot);
+    let mut session = Session::new(req, snapshot);
     let target = session.target(uid, retrieval, user_data);
     session.run(target.as_ref())
 }
@@ -253,6 +296,38 @@ fn answer_uri_calls(
         }
     }
     false
+}
+
+/// True when the clause before `clause` has audio, so the callback ran during it. C calls the
+/// synth callback only with audio.
+fn spoke_before(rendered: &Rendered, clause: usize) -> bool {
+    clause
+        .checked_sub(1)
+        .and_then(|last| rendered.clauses.get(last))
+        .is_some_and(|blocks| blocks.iter().any(|b| !b.samples.is_empty()))
+}
+
+/// C's `SetParameter` changes what the reader and the synthesizer read for the clauses after the
+/// one the callback is in: true when a write came after the rendering and a clause is left.
+fn parameter_written(rendered_with: u64, clause: usize, clauses: usize) -> bool {
+    let now = with_state(|s| s.settings.params_seq);
+    clause < clauses && now.is_some_and(|seq| seq != rendered_with)
+}
+
+/// Where a pass hands over to the next: the clause, and the audio of the clauses before it.
+struct Restart {
+    clause: usize,
+    samples: usize,
+}
+
+fn prefix_samples(rendered: &Rendered, clause: usize) -> usize {
+    rendered
+        .clauses
+        .iter()
+        .take(clause)
+        .flatten()
+        .map(|block| block.samples.len())
+        .sum()
 }
 
 fn error_status(e: &espeak_ng::Error) -> c_int {

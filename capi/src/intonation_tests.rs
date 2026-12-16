@@ -21,7 +21,7 @@ const PARAM_INTONATION: i32 = 9;
 const CAPS: &str = "This is VERY IMPORTANT news for everyone here.";
 
 /// The samples one `espeak_Synth` of `text` delivered.
-fn synth(text: &str, flags: c_uint) -> usize {
+pub(crate) fn synth(text: &str, flags: c_uint) -> usize {
     SAMPLES
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
