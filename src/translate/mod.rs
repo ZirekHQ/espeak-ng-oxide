@@ -16925,7 +16925,8 @@ impl<'a> CodeBuilder<'a> {
             TranslateEntryKind::Word | TranslateEntryKind::LangSwitch
         );
         let spoken = is_word_token(token) || (opens_word && symbol);
-        if self.option_emphasis >= 3 && pre_pause < 1 && (spoken || emphasized_silent) {
+        let as_text = !written_as_phonemes(token);
+        if as_text && self.option_emphasis >= 3 && pre_pause < 1 && (spoken || emphasized_silent) {
             pre_pause = 1;
         }
         // C gives an emphasized word `FLAG_PAUSE1` after dropping it from the last word, and
@@ -18585,9 +18586,15 @@ fn caps_emphasized_words(
         .collect()
 }
 
+/// Whether C takes this token's phonemes as written (`FLAG_PHONEMES`).
+fn written_as_phonemes(token: &Token) -> bool {
+    matches!(token, Token::InlinePhonemes(..))
+}
+
 /// Which tokens are words spoken under an `F` embedded command of level 3 or more (C
 /// `word_emphasis`, set by `EmbeddedCommand` and carried across clauses).  Returns the flags
-/// and the level the command stream leaves behind.
+/// and the level the command stream leaves behind.  A word written as phonemes is never
+/// flagged: C's `TranslateWord2` does not translate it, so it gets no emphasis.
 fn emphasized_tokens(tokens: &[Token], level: i32) -> (Vec<bool>, i32) {
     let mut level = level;
     let flags = tokens
@@ -18598,7 +18605,7 @@ fn emphasized_tokens(tokens: &[Token], level: i32) -> (Vec<bool>, i32) {
                     level = cmd.value.max(0);
                 }
             }
-            level >= 3
+            level >= 3 && !written_as_phonemes(t)
         })
         .collect();
     (flags, level)
