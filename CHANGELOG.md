@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In `[[ ]]` phoneme input, a stress mark moves to the next vowel of its word as in C, and a `_^_<lang>` switch selects the phoneme table named exactly like the language (`_^_pt` is the Brazilian table) and applies that language's own passes, such as Italian `m:` lengthening. A switch to a name with no table is ignored. (#179)
+- The carried `End` events of a call that starts past the first clause leave out the skipped clauses.
 - The capi test `a_panic_at_any_fault_point_of_synth_leaves_the_library_usable` no longer fails when a call passes fewer fault points than the counting run did: the sweep skips an armed point that the call never reaches and still fails when a reached point does not become an error code (#243).
 - A voice file's `breath`, `flutter` and `voicing` keywords wrap on extreme integers as C does, where a debug build panicked on `-2147483648` or `2147483647`. (#228).
 - With `-m`, a `<voice>` that a stdin line leaves open still applies to the next line, as C's `InitText2` keeps the translator: `-x`, `--ipa` and `--stdout` read the next line in that voice. `Translator::translate_ssml_continuing` takes the voice a call starts in and `SsmlDocument::ending_voice` gives the voice it ends in. (#210).

@@ -119,6 +119,59 @@ const ROWS: &[Row] = &[
     ),
 ];
 
+const TEXT: u8 = X | IPA;
+
+const SETTLED_ROWS: &[Row] = &[
+    (
+        "en",
+        "[[ _^_it som:a ]]",
+        "(it) somm'a",
+        "(it) sommˈa",
+        0,
+        0,
+        0,
+        TEXT,
+    ),
+    (
+        "pt-pt",
+        "[[ _^_it som:a ]]",
+        "(it) somm'a",
+        "(it) sommˈa",
+        0,
+        0,
+        0,
+        TEXT,
+    ),
+    (
+        "pt-pt",
+        "[[ _^_pt a ]]",
+        "(pt) 'a",
+        "(pt) ˈa",
+        0,
+        0,
+        0,
+        TEXT,
+    ),
+    (
+        "pt-br",
+        "[[ _^_pt ba'ta ]]",
+        "bat'a",
+        "batˈa",
+        0,
+        0,
+        0,
+        TEXT,
+    ),
+    ("en", "[[ 'ba ]]", "b'a", "bˈa", 0, 0, 0, TEXT),
+    ("en", "[[ ,ba'ta ]]", "b,at'a", "bˌatˈa", 0, 0, 0, TEXT),
+    ("en", "[[ b,a'ta ]]", "b,at'a", "bˌatˈa", 0, 0, 0, TEXT),
+];
+
+#[test]
+fn switched_tables_and_stress_marks_follow_c() {
+    assert_rows(SETTLED_ROWS, |row| row.7);
+}
+
 #[test]
 fn language_switch_words_follow_c() {
     assert_rows(ROWS, |row| row.7);

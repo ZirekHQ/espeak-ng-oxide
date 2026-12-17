@@ -449,6 +449,9 @@ pub struct LangOptions {
     /// the *first* language's `.replace` table while reading the clause, so the
     /// table of the language that reads the word is not applied again.
     pub switched: bool,
+    /// For a table switch: C's `SelectPhonemeTableName` takes the table named exactly like the
+    /// language, not the one its voice file declares (`pt` is the Brazilian table, not `pt-pt`).
+    pub exact_table: bool,
     /// For a switched translator: the word it re-reads ends the first language's
     /// clause, so end-of-clause stress applies.
     pub switched_last: bool,
@@ -1083,6 +1086,7 @@ impl Default for LangOptions {
             unpronouncable: 0,
             letter_bits_offset: 0,
             switched: false,
+            exact_table: false,
             switched_last: false,
             switched_after: None,
             switched_from: None,
@@ -8105,15 +8109,19 @@ fn settle_phoneme_word(word: &[u8], phdata: &PhonemeData) -> (Vec<u8>, bool) {
     };
     let last_vowel = word.iter().rposition(|&c| is_vowel(c));
     let (mut kept, mut leading, mut spoken) = (Vec::new(), false, false);
+    let mut stress = None;
     for (i, &c) in word.iter().enumerate() {
         if is_stress(c) {
             if last_vowel.is_some_and(|v| i < v) {
-                kept.push(c);
+                stress = Some(c);
             }
         } else if c == crate::phoneme::PHON_LENGTHEN && !spoken {
             leading = true;
         } else {
             spoken = true;
+            if is_vowel(c) {
+                kept.extend(stress.take());
+            }
             kept.push(c);
         }
     }
@@ -14865,7 +14873,9 @@ impl Translator {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !templates.contains_key(lang) {
-            let new = Translator::new(lang, Some(&self.data_dir)).ok()?;
+            let mut new = Translator::new(lang, Some(&self.data_dir)).ok()?;
+            new.options.exact_table = true;
+            new.loaded_data().ok()?.phdata.find_table(lang).ok()?;
             templates.insert(lang.to_string(), new);
         }
         let template = templates.get(lang)?;
@@ -14913,7 +14923,9 @@ impl Translator {
         let mut phdata = PhonemeData::load(&self.data_dir)?;
         // The table is usually named after the language; a few voices redirect
         // it (`phonemes <name>`, e.g. Norwegian Bokmål `nb` → `no`).
-        select_phoneme_table(&mut phdata, &self.data_dir, lang)?;
+        if !(self.options.exact_table && phdata.select_table_by_name(lang).is_ok()) {
+            select_phoneme_table(&mut phdata, &self.data_dir, lang)?;
+        }
         let replacements = crate::voices::voice_replacements(&self.data_dir, lang)
             .into_iter()
             .filter_map(|(f, old, new)| {
@@ -16161,7 +16173,7 @@ impl<'a> CodeBuilder<'a> {
         if !has_switch_word(content) {
             return false;
         }
-        let base = self.tr.options.lang.clone();
+        let base = self.own_table();
         let (mut table, mut pending) = (base.clone(), None::<String>);
         let mut codes = Vec::new();
         for word in content.split_whitespace() {
@@ -16207,8 +16219,18 @@ impl<'a> CodeBuilder<'a> {
             .is_ok_and(|loaded| loaded.phdata.find_table(name).is_ok())
     }
 
+    /// The name of the phoneme table the voice selected, which C compares a switch against.
+    fn own_table(&self) -> String {
+        self.tr
+            .loaded_data()
+            .ok()
+            .and_then(|loaded| loaded.phdata.active_table_name().map(str::to_string))
+            .unwrap_or_else(|| self.tr.options.lang.clone())
+    }
+
     fn phoneme_word_codes(&self, table: &str, word: &str) -> Option<(Vec<PhonemeCode>, bool)> {
-        let tr = if table == self.tr.options.lang {
+        let own = table == self.own_table();
+        let tr = if own {
             self.tr
         } else {
             self.switch_cache.get(table)?
@@ -16218,6 +16240,10 @@ impl<'a> CodeBuilder<'a> {
             settle_phoneme_word(&parse_inline_phonemes(word, &loaded.phdata), &loaded.phdata);
         let mut codes: Vec<PhonemeCode> = kept.into_iter().map(plain_code).collect();
         tr.resolve_programs(&mut codes);
+        if !own {
+            let mut flags = vec![false; codes.len()];
+            tr.run_own_passes(&loaded, &mut codes, &mut flags);
+        }
         Some((codes, leading))
     }
 
