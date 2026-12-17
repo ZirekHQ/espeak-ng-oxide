@@ -10,6 +10,8 @@ use espeak_ng::{EspeakNg, EventKind};
 
 #[path = "common/fnv.rs"]
 mod fnv;
+#[path = "common/scratch.rs"]
+mod scratch;
 
 use fnv::fnv1a;
 
@@ -31,12 +33,8 @@ fn text(voice: &str, flag: &str, input: &str) -> String {
 }
 
 fn pcm_hash(voice: &str, input: &str) -> u64 {
-    let name = format!(
-        "paragraph_pause_{}_{:x}.wav",
-        std::process::id(),
-        fnv1a(input.as_bytes())
-    );
-    let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{voice}_{name}"));
+    let dir = scratch::Scratch::new();
+    let path = dir.join("out.wav");
     cli(
         voice,
         &[
@@ -47,7 +45,6 @@ fn pcm_hash(voice: &str, input: &str) -> u64 {
         ],
     );
     let bytes = std::fs::read(&path).expect("wav");
-    let _ = std::fs::remove_file(&path);
     fnv1a(&bytes[44..])
 }
 

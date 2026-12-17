@@ -423,7 +423,11 @@ fn render_clauses(
 ) -> espeak_ng::Result<Rendered> {
     let mut done = speak_clauses(job, engine, trace)?;
     let size = buffer_samples(job.buflength_ms, engine.sample_rate());
-    let events: Vec<Ev> = carried_events(job.carried)
+    let after_skip = Resumed {
+        clauses: job.carried.clauses.saturating_sub(done.skipped_clauses),
+        samples: job.carried.samples,
+    };
+    let events: Vec<Ev> = carried_events(after_skip)
         .into_iter()
         .chain(done.events.iter().map(Ev::from))
         .collect();
