@@ -354,7 +354,7 @@ fn a_word_the_port_generates_has_no_span_in_the_text() {
 
 /// The tonic C `CalcPitches` adds moves no phoneme into the next word's event.
 #[test]
-fn a_promoted_tonic_keeps_each_word_event_on_its_own_word() {
+fn a_promoted_tonic_keeps_each_word_event_at_its_sample() {
     let mut engine = engine();
     engine.set_phoneme_input(true);
     let (_, _, events) = engine
@@ -365,7 +365,6 @@ fn a_promoted_tonic_keeps_each_word_event_on_its_own_word() {
         .filter(|event| matches!(event.kind, EventKind::Word(_)))
         .map(|event| (event.text_position, event.sample))
         .collect();
-    // C: (3, 0), (9, 154), (15, 2192). The port places the second word at 4.
     assert_eq!(
         words.iter().map(|w| w.1).collect::<Vec<_>>(),
         [0, 154, 2_192]

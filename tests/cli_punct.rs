@@ -112,6 +112,8 @@ fn a_switch_stays_across_the_pauses_of_a_name() {
 #[test]
 fn a_name_switches_straight_to_the_next_table() {
     let out = spoken(&["-v", "el", "--punct=;:", "-x", "--", ":\u{bae}\u{bbf}"]);
+    assert!(out.contains("(en) k'oUl@n (ta)"), "{out}");
+    assert!(out.ends_with("m'i(el)\n"), "{out}");
     assert!(!out.contains("(el) (ta)"), "{out}");
 }
 

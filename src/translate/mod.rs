@@ -1822,12 +1822,15 @@ fn normalize_apostrophes(text: &str, phoneme_input: bool) -> std::borrow::Cow<'_
     let chars: Vec<char> = text.chars().collect();
     let command_ends = embedded_command_ends(&chars);
     let after_command = |i: usize| i.checked_sub(1).is_some_and(|p| command_ends.contains(&p));
-    let phonemes = phoneme_text_mask(&chars, phoneme_input);
-    let apostrophe = |i: usize| {
-        phonemes.get(i) == Some(&false)
-            && (chars.get(i).is_some_and(|c| SMART.contains(c))
-                || lost_smart_quote(&chars, i) && !after_command(i))
+    let candidate = |i: usize| {
+        chars.get(i).is_some_and(|c| SMART.contains(c))
+            || lost_smart_quote(&chars, i) && !after_command(i)
     };
+    if !(0..chars.len()).any(candidate) {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let phonemes = phoneme_text_mask(&chars, phoneme_input);
+    let apostrophe = |i: usize| phonemes.get(i) == Some(&false) && candidate(i);
     if !(0..chars.len()).any(apostrophe) {
         return std::borrow::Cow::Borrowed(text);
     }
@@ -8360,8 +8363,8 @@ fn ends_apostrophe_pause(
     true
 }
 
-/// C translates a `[[ ]]` word apart from the next one, so the pause it took stays beside
-/// that next word's own.
+/// C translates a `[[ ]]` word or a switched name apart from the next word, so the pause it
+/// took stays beside that next word's own.
 fn follows_phoneme_word(tokens: &[Token], ix: usize) -> bool {
     let before = tokens.get(..ix).unwrap_or_default();
     let last = before.iter().rfind(|t| !matches!(t, Token::Space));
@@ -16260,12 +16263,7 @@ impl<'a> CodeBuilder<'a> {
 
     fn remove_code(&mut self, at: usize) {
         self.codes.remove(at);
-        if at < self.owners.len() {
-            self.owners.remove(at);
-        }
-        if at < self.from_dict.len() {
-            self.from_dict.remove(at);
-        }
+        self.forget_code(at);
     }
 
     /// C `CalcPitches` puts the tonic of a clause spoken wholly by phoneme text of another
@@ -16285,16 +16283,21 @@ impl<'a> CodeBuilder<'a> {
             if self.tracking {
                 self.owners.resize(self.codes.len(), self.owner_now);
             }
+            self.from_dict.resize(self.codes.len(), false);
             let replaced = promote_clause_tonics(&mut self.codes, &other.phdata, &table, flags);
             self.replace_owners(&replaced);
         }
     }
 
-    /// Gives the two codes of each promoted tonic the owner of the vowel they precede.
+    /// Gives the two codes of each promoted tonic the owner of the vowel they precede, and
+    /// marks them as not from the dictionary.
     fn replace_owners(&mut self, replaced: &[std::ops::Range<usize>]) {
         for range in replaced.iter().rev() {
             if let Some(&owner) = self.owners.get(range.end) {
                 self.owners.splice(range.clone(), [owner; 2]);
+            }
+            if range.end <= self.from_dict.len() {
+                self.from_dict.splice(range.clone(), [false; 2]);
             }
         }
     }
@@ -18010,7 +18013,6 @@ fn insert_word_gaps(
                 .count();
             let switch = codes.get(at + boundaries);
             let hoist = closes_switch(switch, voice_lang);
-            // A closing switch that is a word of its own takes a gap on each side.
             let own_word =
                 hoist && switch.is_some_and(|c| c.own_word) && !in_sourceless_word(codes, last);
             let mut moved = if hoist { boundaries } else { 0 };
@@ -18600,7 +18602,6 @@ fn stress_levels_by(
             .unwrap_or_default()
             .iter()
             .any(PhonemeCode::is_sourceless);
-        // `MakePhonemeList` leaves a `wordstress` of 0 ahead of the first word start.
         before_first_word &= sourceless || max.is_none();
         if let Some(word) = wordstress.get_mut(start..end) {
             word.fill(if before_first_word && sourceless {
