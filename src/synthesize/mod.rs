@@ -439,7 +439,9 @@ impl Synthesizer {
     }
 
     /// Skip the leading clauses that an earlier render with other settings spoke; see
-    /// [`cgen::Resumed`].  The globals must hold the state that render left.
+    /// [`cgen::Resumed`].  The globals must hold the state that render left.  Only the
+    /// clause-list and session renders honour it; `synthesize_codes` and its streaming
+    /// counterpart render every clause.
     #[must_use]
     pub fn with_carried(mut self, carried: cgen::Resumed) -> Self {
         self.carried = carried;
