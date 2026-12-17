@@ -212,8 +212,8 @@ impl Session {
 
     fn run(&mut self, target: Option<&Target>) -> c_int {
         let mut base = process_globals().snapshot();
-        // Snapshot once: a callback write during any pass is later than the rendered flags of
-        // the whole call, including the passes after a URI restart.
+        // Read once per call: a callback write during any pass is later than the intonation
+        // the call started with, including in the passes after a restart.
         let intonation_before = with_state(|s| s.settings.intonation_seq);
         let (mut known, mut from) = (Vec::new(), 0);
         loop {
@@ -298,8 +298,8 @@ fn answer_uri_calls(
     false
 }
 
-/// True when the clause before `clause` has audio, so the callback ran during it. C calls the
-/// synth callback only with audio.
+/// True when the clause before `clause` has audio. C calls the synth callback only with audio,
+/// so such a clause is taken to have reached the callback.
 fn spoke_before(rendered: &Rendered, clause: usize) -> bool {
     clause
         .checked_sub(1)

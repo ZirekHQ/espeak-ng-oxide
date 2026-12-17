@@ -2388,8 +2388,7 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
     tokenizer.finish()
 }
 
-/// Whether `c` separates words: whitespace, or an interlinear annotation mark. C's `IsSpace`
-/// counts those marks and other ranges this leaves out.
+/// Whether `c` separates words: whitespace, or an interlinear annotation mark.
 fn is_gap(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{fff9}'..='\u{fffb}')
 }
@@ -2553,7 +2552,8 @@ impl Tokenizer<'_, '_> {
         }
     }
 
-    /// Whether only blanks stand between the last clause end and here.
+    /// Whether only blanks, dot clause ends and embedded commands stand between the last clause
+    /// end and here.
     fn opens_clause(&self) -> bool {
         let last = self
             .tokens
@@ -7946,9 +7946,10 @@ pub(crate) enum TranslateEntryKind {
     Silent,
 }
 
-/// C `TranslateWord2`: in English a single ASCII letter other than `i` or `I` (C reads the lowercased
-/// word) that a dot follows is an abbreviation. C overwrites the flag when a later lookup matches only
-/// flags (`C` → `$abbrev $allcaps`); the caller skips this flag for such words.
+/// C `TranslateWord2`: in English a single ASCII letter other than `i` or `I` (C reads the
+/// lowercased word) is an abbreviation flag when a dot follows; the caller checks the dot. C
+/// overwrites the flag when a later lookup matches only flags (`C` → `$abbrev $allcaps`); the
+/// caller skips this flag for such words.
 fn english_single_letter_dot_flag(lang: &str, word: &str) -> u32 {
     let mut chars = word.chars().flat_map(char::to_lowercase);
     match (chars.next(), chars.next()) {

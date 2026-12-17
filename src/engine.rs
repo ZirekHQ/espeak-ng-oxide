@@ -1556,7 +1556,7 @@ impl EspeakNg {
     /// registered, providing word/sentence timing alongside the PCM.
     ///
     /// Plain text and SSML markup are read a clause at a time and their events come
-    /// from the clause generator, as C's do.  When sound icons are present the runs
+    /// from the clause generator, as C's do. When sound icons are present the runs
     /// are spliced, so only message-level events (and, with markup, the `Mark`
     /// events at their sample in the spliced audio) are produced.
     pub fn synth_with_events(&self, text: &str) -> Result<(PcmBuffer, u32, Vec<SynthEvent>)> {

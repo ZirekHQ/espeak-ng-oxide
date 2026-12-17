@@ -708,8 +708,9 @@ impl<'a> Renderer<'a> {
     }
 
     /// A clause the caller already has the audio of: the translator's state (voice, table and
-    /// embedded speed) moves on as if it ran, while the generator, the slots and the events
-    /// stay as the caller restored them.
+    /// embedded speed) moves on as if it ran, while the generator, the slots, `wave_flag`,
+    /// `sourceix` and `emitted` stay as the caller restored them and `events` is truncated to
+    /// the restored length.
     fn replay_clause(
         &mut self,
         clause: &ClauseCodes,
@@ -753,8 +754,8 @@ impl<'a> Renderer<'a> {
         let empty = clause.codes.iter().all(|c| {
             c.marker.is_none() && (c.code == 0 || c.code == crate::phoneme::PHON_END_WORD)
         });
-        // C counts a word with no phonemes, and it leaves a word end before the clause's own.
-        let wordless = !phlist::has_speech(&clause.codes) || empty && clause.codes.len() < 2;
+        // Wordless: no speech, or only a word end that C leaves before the clause's own.
+        let wordless = !phlist::has_speech(&clause.codes) || (empty && clause.codes.len() < 2);
         let post_pause = self.clause_pause(
             clause.terminator.pause_ms() as i32,
             empty,

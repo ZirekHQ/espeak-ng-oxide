@@ -124,9 +124,10 @@ impl Settings {
         Self::reaches_running_call(index)
     }
 
-    /// True for the parameters that C's `SetParameter` applies to the clauses a running call has
-    /// not read yet. The others, such as the capitals and punctuation modes, reach C's translator
-    /// only with the next call.
+    /// True for the parameters that C's `SetParameter` applies to a running call: rate, word gap
+    /// and intonation for the clauses it has not read yet, pitch, range and volume as it speaks.
+    /// The others, such as the capitals and punctuation modes, reach C's translator only with
+    /// the next call.
     fn reaches_running_call(index: usize) -> bool {
         matches!(
             index,

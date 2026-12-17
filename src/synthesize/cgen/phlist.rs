@@ -480,8 +480,8 @@ impl<'a> ListBuilder<'a> {
             && self.word_source.is_none();
         // Neither the list's leading pause nor a `MakePhonemeList` gap pause opens a word.
         let off_word = leading_pause || self.inserted.is_some();
-        // C starts a word only where its `sourceix` is not 0; the sentence and clause starts
-        // wait for the next word that has one.
+        // C starts a word only where `sourceix` is not 0; a word with `ix` and `len` both 0 has
+        // none, so the sentence and clause starts wait for the next word that has one.
         let sourceless = !off_word && self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0);
         if sourceless {
             self.carried |= self.newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);

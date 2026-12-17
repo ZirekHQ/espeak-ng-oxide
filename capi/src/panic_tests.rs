@@ -104,7 +104,8 @@ fn count_fault_points(parent: &CString) -> usize {
     accesses
 }
 
-/// Panics at fault point `n`, checks the next call, and returns the samples delivered first.
+/// Panics at fault point `n`, asserts that the next call matches `baseline`, and returns the
+/// samples delivered first.
 ///
 /// Returns `None` when the call passed fewer than `n` fault points, so the fault never fired.
 fn panic_at(parent: &CString, n: usize, accesses: usize, baseline: &[i16]) -> Option<usize> {

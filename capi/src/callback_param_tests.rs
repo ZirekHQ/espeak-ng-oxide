@@ -34,7 +34,7 @@ const FNV_PRIME: u64 = 1_099_511_628_211;
 
 static PARAM: AtomicI32 = AtomicI32::new(0);
 static VALUE: AtomicI32 = AtomicI32::new(0);
-/// Counts down the callbacks with samples to the one that writes; 0 once it has written.
+/// Callbacks with samples left up to and including the one that writes; 0 means no write is due.
 static WRITE_AT: AtomicUsize = AtomicUsize::new(0);
 static SAMPLES_SEEN: AtomicUsize = AtomicUsize::new(0);
 static WAV_HASH: AtomicU64 = AtomicU64::new(FNV_BASIS);
