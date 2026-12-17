@@ -14,7 +14,7 @@ use espeak_ng::voices::{listed_voices, resolve_voice};
 #[derive(Debug, Default)]
 struct Cli {
     voice: String,
-    voice_carry: std::cell::RefCell<Option<String>>,
+    voice_carry: std::cell::RefCell<espeak_ng::translate::ssml_driver::Entering>,
     quiet: bool,
     ipa: bool,
     x_mnem: bool,
@@ -1032,7 +1032,7 @@ fn clause_phoneme_lines(
     let doc = if cli.markup {
         let entering = cli.voice_carry.borrow().clone();
         translator
-            .translate_ssml_continuing(text, settings, &load, None, entering.as_deref())
+            .translate_ssml_continuing(text, settings, &load, None, &entering)
             .map_err(ioerr)?
     } else {
         let reading = espeak_ng::translate::start::Reading {
@@ -1043,7 +1043,7 @@ fn clause_phoneme_lines(
             .translate_message(text, settings, reading, &load, None)
             .map_err(ioerr)?
     };
-    *cli.voice_carry.borrow_mut() = doc.ending_voice().map(str::to_string);
+    *cli.voice_carry.borrow_mut() = doc.ending();
     let mut lines = if cli.ipa {
         doc.ipa_lines(false)
     } else {

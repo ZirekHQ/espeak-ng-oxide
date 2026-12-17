@@ -1124,13 +1124,16 @@ impl EspeakNg {
         let catalog = OnceCell::new();
         let mut voices: std::collections::HashMap<String, VoiceParams> =
             std::collections::HashMap::new();
+        let mut entering = crate::translate::ssml_driver::Entering::default();
         for text in texts {
-            let doc = translator.translate_ssml_with_hooks(
+            let doc = translator.translate_ssml_continuing(
                 text.as_ref(),
                 settings.clone(),
                 &load,
                 uri_hook,
+                &entering,
             )?;
+            entering = doc.ending();
             flags = doc.tone_flags.or(flags);
             // The inputs run as one stream: C's `option_tone_flags` and the translator a `<voice>`
             // replaced carry from one input into the next, so a later input that sets neither
@@ -1767,8 +1770,9 @@ impl EspeakNg {
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
         let clauses = translator.translate_plain_clauses(text)?;
-        let synth =
-            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
+        let synth = Synthesizer::new(self.make_voice_params(&installed))
+            .with_globals(&self.call_globals())
+            .with_carried(self.carried);
         let mut stopped = false;
         let (tail, _) = {
             let mut sink = |chunk: &[i16], last: bool| -> bool {
@@ -1993,16 +1997,16 @@ impl EspeakNg {
         let mut voices: std::collections::HashMap<String, VoiceParams> =
             std::collections::HashMap::new();
         let mut icons: Vec<Vec<i16>> = Vec::new();
-        let mut entering: Option<String> = None;
+        let mut entering = crate::translate::ssml_driver::Entering::default();
         while let Some(text) = next_text() {
             let doc = translator.translate_ssml_continuing(
                 text.as_ref(),
                 settings.clone(),
                 &load,
                 self.uri_hook(),
-                entering.as_deref(),
+                &entering,
             )?;
-            entering = doc.ending_voice().map(str::to_string);
+            entering = doc.ending();
             voices.extend(
                 doc.clauses
                     .iter()
@@ -2095,7 +2099,9 @@ impl EspeakNg {
 
         let clauses = translator.translate_plain_clauses(text)?;
         let voice = self.make_voice_params(&installed);
-        let synth = Synthesizer::new(voice).with_globals(&self.call_globals());
+        let synth = Synthesizer::new(voice)
+            .with_globals(&self.call_globals())
+            .with_carried(self.carried);
         synth.synthesize_clauses_with_events(
             &clauses,
             &phdata,

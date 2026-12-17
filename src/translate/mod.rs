@@ -14802,6 +14802,7 @@ impl Shared {
 struct LoadedData {
     lang: String,
     dict_condition: u32,
+    exact_table: bool,
     dict: Dictionary,
     phdata: PhonemeData,
     stress_opts: StressOpts,
@@ -14901,10 +14902,11 @@ impl Translator {
             .loaded
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(l) = slot
-            .as_ref()
-            .filter(|l| l.lang == *lang && l.dict_condition == self.options.dict_condition)
-        {
+        if let Some(l) = slot.as_ref().filter(|l| {
+            l.lang == *lang
+                && l.dict_condition == self.options.dict_condition
+                && l.exact_table == self.options.exact_table
+        }) {
             return Ok(l.clone());
         }
         let dict_stem = resolve_dict_stem(&self.data_dir, lang)
@@ -14942,6 +14944,7 @@ impl Translator {
             replacements,
             lang: lang.clone(),
             dict_condition: self.options.dict_condition,
+            exact_table: self.options.exact_table,
             dict,
             phdata,
             stress_opts: StressOpts::for_lang_in(lang, &self.data_dir),
@@ -16176,6 +16179,7 @@ impl<'a> CodeBuilder<'a> {
         let base = self.own_table();
         let (mut table, mut pending) = (base.clone(), None::<String>);
         let mut codes = Vec::new();
+        let mut lengthen_earlier = false;
         for word in content.split_whitespace() {
             if let Some(name) = word.strip_prefix("_^_") {
                 let name = name.to_ascii_lowercase();
@@ -16199,6 +16203,8 @@ impl<'a> CodeBuilder<'a> {
                 let ended = codes.last().is_some_and(|c| c.is_boundary);
                 let at = codes.len() - usize::from(ended);
                 codes.insert(at, plain_code(crate::phoneme::PHON_LENGTHEN));
+            } else if leading {
+                lengthen_earlier = true;
             }
             if word_codes.is_empty() {
                 continue;
@@ -16209,8 +16215,53 @@ impl<'a> CodeBuilder<'a> {
         if let Some(name) = pending.filter(|n| *n != table) {
             codes.extend([switch_word_marker(&name), end_word_code()]);
         }
+        if lengthen_earlier {
+            self.lengthen_earlier_sound();
+        }
+        let codes = self.with_word_gaps(codes);
         self.push_phoneme_input_codes(codes);
         true
+    }
+
+    fn with_word_gaps(&self, codes: Vec<PhonemeCode>) -> Vec<PhonemeCode> {
+        let gap = self.word_gap_codes();
+        let mut spaced = Vec::with_capacity(codes.len() + gap.len());
+        for code in codes {
+            if is_end_word(&code) {
+                spaced.extend(gap.iter().cloned());
+            }
+            spaced.push(code);
+        }
+        spaced
+    }
+
+    /// A leading lengthener in a span with no sound of its own lengthens the last sound the
+    /// clause already holds, skipping a sound that directly follows a `-g` gap.
+    fn lengthen_earlier_sound(&mut self) {
+        let after_gap = |ix: usize| {
+            ix.checked_sub(1)
+                .and_then(|p| self.codes.get(p))
+                .is_some_and(|p| matches!(p.marker, Some(CodeMarker::InsertedPause(_))))
+        };
+        let Some(at) = self
+            .codes
+            .iter()
+            .enumerate()
+            .rposition(|(i, c)| c.marker.is_none() && !c.is_boundary && !after_gap(i))
+        else {
+            return;
+        };
+        let at = at + 1;
+        self.codes
+            .insert(at, plain_code(crate::phoneme::PHON_LENGTHEN));
+        if at <= self.owners.len() {
+            if let Some(owner) = self.owners.get(at - 1).copied() {
+                self.owners.insert(at, owner);
+            }
+        }
+        if at <= self.from_dict.len() {
+            self.from_dict.insert(at, false);
+        }
     }
 
     fn has_phoneme_table(&self, name: &str) -> bool {
@@ -17193,19 +17244,26 @@ impl<'a> CodeBuilder<'a> {
             self.codes
                 .push(plain_code(crate::phoneme::PHON_PAUSE_SHORT));
         }
-        // `-g` word gap: a pause phoneme (`_`) after each word.
-        if self.tr.options.word_gap > 0 && !entry.phonemes.is_empty() {
-            let pause = self.phdata.lookup_phoneme("_");
-            if pause != 0 {
-                self.codes.push(PhonemeCode {
-                    marker: Some(CodeMarker::InsertedPause(self.tr.options.word_gap)),
-                    ..Default::default()
-                });
-                self.codes.push(plain_code(pause));
-            }
+        if !entry.phonemes.is_empty() {
+            self.codes.extend(self.word_gap_codes());
         }
         // (The language's own inter-word gap is inserted later, by
         // `insert_word_gaps`, which needs the finished code list.)
+    }
+
+    /// `-g` word gap: a pause phoneme (`_`) after a word.
+    fn word_gap_codes(&self) -> Vec<PhonemeCode> {
+        let pause = self.phdata.lookup_phoneme("_");
+        if self.tr.options.word_gap == 0 || pause == 0 {
+            return Vec::new();
+        }
+        vec![
+            PhonemeCode {
+                marker: Some(CodeMarker::InsertedPause(self.tr.options.word_gap)),
+                ..Default::default()
+            },
+            plain_code(pause),
+        ]
     }
 
     /// C `TranslateWord2`: a silent word's pre-pause takes its embedded flag, so no carrying

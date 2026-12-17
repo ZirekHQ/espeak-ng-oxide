@@ -37,6 +37,7 @@ static VALUE: AtomicI32 = AtomicI32::new(0);
 /// Callbacks with samples left up to and including the one that writes; 0 means no write is due.
 static WRITE_AT: AtomicUsize = AtomicUsize::new(0);
 static SAMPLES_SEEN: AtomicUsize = AtomicUsize::new(0);
+static WRITE_STATUS: AtomicI32 = AtomicI32::new(EE_OK);
 static WAV_HASH: AtomicU64 = AtomicU64::new(FNV_BASIS);
 static EVENT_HASH: AtomicU64 = AtomicU64::new(FNV_BASIS);
 
@@ -104,11 +105,12 @@ unsafe extern "C" fn write_once(wav: *mut i16, count: c_int, events: *mut Espeak
         })
         .is_ok_and(|before| before == 1);
     if due {
-        espeak_SetParameter(
+        let status = espeak_SetParameter(
             PARAM.load(Ordering::SeqCst),
             VALUE.load(Ordering::SeqCst),
             0,
         );
+        WRITE_STATUS.store(status, Ordering::SeqCst);
     }
     0
 }
@@ -162,7 +164,9 @@ fn two_calls_of(text: &str, flags: u32, w: Write) -> [Run; 2] {
     VALUE.store(w.value, Ordering::SeqCst);
     WRITE_AT.store(w.at, Ordering::SeqCst);
     espeak_SetSynthCallback(Some(write_once));
+    WRITE_STATUS.store(EE_OK, Ordering::SeqCst);
     let first = one_call(text, flags);
+    assert_eq!(WRITE_STATUS.load(Ordering::SeqCst), EE_OK);
     WRITE_AT.store(0, Ordering::SeqCst);
     let second = one_call(text, flags);
     espeak_Terminate();

@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
 - **Breaking:** `synthesize::VoiceParams`, `MarkupSynthesis`, `synthesize::cgen::voice::LangSynth` and `translate::LangOptions` gain public fields for intonation state; downstream code that builds them with a struct literal naming every field must add the new ones. A `<voice>` inside markup now drops the intonation group `SetParameter(INTONATION)` set for the previous voice, as C's `DoVoiceChange` does.
+- **Breaking:** `translate::Token::InlinePhonemes` gains a `bool` field, `true` for the text-mark form of an announced name and `false` for typed `[[ ]]` input, so a construction or a one-field match needs the second field (#179).
 - **Breaking:** `translate::Token` gains the variant `NoBreakWord`, so an exhaustive match on it needs the arm (#221).
 - **Breaking:** `translate::Token` gains the variant `Unwritten`, and `readclause::SourceClause` gains the field `mark`, the punctuation character that ended the clause (#104).
 - **Breaking:** `translate::default_data_dir` returns a `PathBuf`, and `dictionary::rules::translate_rules_phdata` and `translate_rules_ext` take `expect_verb`.
@@ -58,6 +59,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `-g` word gaps and a lengthener after a `_^_<lang>` switch in `[[ ]]` input, and the pause of a no-break space after an embedded command, match C (#179).
+- The plain PCM paths of `EspeakNg` (`synth_streaming`, `synth_plain_raw`) skip the clauses set with `set_carried_clauses`, as the markup paths do (#251).
+- With `-m -w --split=N`, an open `<voice>` and the tone flags of a voice carry to the next stdin line, as in C.
+- The translator cache distinguishes `exact_table`, and the flutter pitch arithmetic wraps as C does on overflow.
+- **Breaking:** `Translator::translate_ssml_continuing` takes an `&Entering` (voice and tone flags the text starts in) in place of the open voice name; `SsmlDocument::ending` returns it.
 - In `[[ ]]` phoneme input, a stress mark moves to the next vowel of its word as in C, and a `_^_<lang>` switch selects the phoneme table named exactly like the language (`_^_pt` is the Brazilian table) and applies that language's own passes, such as Italian `m:` lengthening. A switch to a name with no table is ignored. (#179)
 - The carried `End` events of a call that starts past the first clause leave out the skipped clauses.
 - The capi test `a_panic_at_any_fault_point_of_synth_leaves_the_library_usable` no longer fails when a call passes fewer fault points than the counting run did: the sweep skips an armed point that the call never reaches and still fails when a reached point does not become an error code (#243).

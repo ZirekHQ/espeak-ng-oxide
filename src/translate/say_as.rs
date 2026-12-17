@@ -101,14 +101,20 @@ pub(crate) fn tokenize_clause(
 }
 
 /// Each piece is tokenized alone, so a no-break space that starts a later piece looks as if
-/// it opens the clause.
+/// it opens the clause. A no-break space that follows an embedded command, or a run of them
+/// after one, stays, so it gives the pause C's `TranslateClause` gives it.
 fn drop_inner_no_break_words(tokens: &mut Vec<Token>) {
-    let mut opens = true;
+    let (mut opens, mut after_command) = (true, false);
     tokens.retain(|token| match token {
-        Token::NoBreakWord => opens,
-        Token::Space | Token::DotEndsClause | Token::Embedded(_) => true,
+        Token::NoBreakWord => opens || after_command,
+        Token::Space | Token::DotEndsClause => true,
+        Token::Embedded(_) => {
+            after_command = true;
+            true
+        }
         other => {
             opens = matches!(other, Token::ClauseBoundary(_));
+            after_command = false;
             true
         }
     });

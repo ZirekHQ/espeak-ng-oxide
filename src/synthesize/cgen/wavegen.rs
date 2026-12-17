@@ -571,9 +571,9 @@ impl Wavegen {
         let x = usize::try_from(self.flutter_ix >> 6)
             .ok()
             .and_then(|ix| FLUTTER_TAB.get(ix))
-            .map_or(0, |&f| (i32::from(f) - 0x80) * self.flutter_amp);
+            .map_or(0, |&f| (i32::from(f) - 0x80).wrapping_mul(self.flutter_amp));
         self.flutter_ix += 64;
-        self.wdata.pitch += x;
+        self.wdata.pitch = self.wdata.pitch.wrapping_add(x);
         if self.wdata.pitch < 102400 {
             self.wdata.pitch = 102400;
         }

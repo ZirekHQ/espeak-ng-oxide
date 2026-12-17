@@ -309,6 +309,14 @@ fn boundary(mark: char) -> PhonemeCode {
     }
 }
 
+/// What one `espeak_Synth` call leaves for the next: the voice the translator stays on and C's
+/// process-wide `option_tone_flags`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Entering {
+    pub voice: Option<String>,
+    pub tone_flags: Option<i32>,
+}
+
 /// The clauses of a markup text and the voices that translated them; voice 0 is the base.
 pub struct SsmlDocument<'a> {
     base: &'a Translator,
@@ -335,6 +343,14 @@ impl SsmlDocument<'_> {
     /// `espeak_Synth` starts in; `None` when no voice was ever selected.
     pub fn ending_voice(&self) -> Option<&str> {
         self.ending_voice.as_deref()
+    }
+
+    /// The voice and tone flags the next call starts with.
+    pub fn ending(&self) -> Entering {
+        Entering {
+            voice: self.ending_voice.clone(),
+            tone_flags: self.tone_flags,
+        }
     }
 
     /// C's `option_tone_flags` once the reader has read clause `clause`: the last `intonation`
@@ -540,19 +556,26 @@ impl Translator {
         load_sound: &dyn Fn(&str) -> Option<i32>,
         uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
     ) -> Result<SsmlDocument<'_>> {
-        self.translate_ssml_continuing(text, settings, load_sound, uri_callback, None)
+        self.translate_ssml_continuing(
+            text,
+            settings,
+            load_sound,
+            uri_callback,
+            &Entering::default(),
+        )
     }
 
     /// As [`translate_ssml_with_hooks`](Self::translate_ssml_with_hooks) for a call that follows
-    /// one which left the translator on the voice `entering`: C's `InitText2` resets the markup
-    /// stack but not the translator. `entering` is `None` when no call has selected a voice yet.
+    /// one which left the translator on the voice `entering.voice` and `option_tone_flags` at
+    /// `entering.tone_flags`: C's `InitText2` resets the markup stack but not the translator or
+    /// the flags. Pass `Entering::default()` when no call has selected a voice yet.
     pub fn translate_ssml_continuing(
         &self,
         text: &str,
         settings: SsmlSettings,
         load_sound: &dyn Fn(&str) -> Option<i32>,
         uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
-        entering: Option<&str>,
+        entering: &Entering,
     ) -> Result<SsmlDocument<'_>> {
         let reading = Reading {
             ssml: true,
@@ -572,7 +595,14 @@ impl Translator {
         load_sound: &dyn Fn(&str) -> Option<i32>,
         uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
     ) -> Result<SsmlDocument<'_>> {
-        self.translate_message_from(text, settings, reading, load_sound, uri_callback, None)
+        self.translate_message_from(
+            text,
+            settings,
+            reading,
+            load_sound,
+            uri_callback,
+            &Entering::default(),
+        )
     }
 
     fn translate_message_from(
@@ -582,7 +612,7 @@ impl Translator {
         reading: Reading<'_>,
         load_sound: &dyn Fn(&str) -> Option<i32>,
         uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
-        entering: Option<&str>,
+        entering: &Entering,
     ) -> Result<SsmlDocument<'_>> {
         // Only markup selects voices, and listing them reads every voice file.
         let (voices, all_voices) = if reading.ssml {
@@ -841,11 +871,14 @@ impl<'a> SsmlDocument<'a> {
         reader: &mut ClauseReader<SsmlTags<'_>>,
         start: Option<&StartAt>,
         catalogs: (&[VoiceEntry], &[VoiceEntry]),
-        entering: Option<&str>,
+        entering: &Entering,
     ) -> Result<()> {
         let mut carry = ClauseCarry::default();
-        let mut caps = self.base.options.emphasize_allcaps;
-        let mut voice = match entering {
+        self.tone_flags = entering.tone_flags;
+        let mut caps = entering
+            .tone_flags
+            .map_or(self.base.options.emphasize_allcaps, |f| f & 0x100 != 0);
+        let mut voice = match entering.voice.as_deref() {
             Some(id) => self.select_voice(reader, id, catalogs, &mut caps),
             None => 0,
         };
