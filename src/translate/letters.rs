@@ -274,6 +274,19 @@ pub(crate) struct StreamTail {
     before: String,
 }
 
+impl StreamTail {
+    /// The index of the switch in the codes.
+    pub(super) fn at(&self) -> usize {
+        self.at
+    }
+
+    /// The index of this switch, if it is a word of its own that left `table`.
+    pub(super) fn own_word_return_from(&self, codes: &[PhonemeCode], table: &str) -> Option<usize> {
+        let own_word = codes.get(self.at).is_some_and(|c| c.own_word);
+        (own_word && self.before == table).then_some(self.at)
+    }
+}
+
 fn code(b: u8) -> PhonemeCode {
     PhonemeCode {
         code: b,
@@ -312,9 +325,32 @@ fn word_gap(c: &PhonemeCode) -> bool {
     c.is_boundary && c.marker.is_none() && c.clause_char.is_none()
 }
 
+/// A pause or word break that a punctuation mark leaves in the codes. A language switch is
+/// neither.
+fn mark_break(c: &PhonemeCode) -> bool {
+    match c.marker {
+        None => matches!(c.code, PHON_PAUSE | PHON_END_WORD),
+        Some(CodeMarker::LangSwitch(_)) => false,
+        Some(_) => true,
+    }
+}
+
+/// Whether the switch at `at` still ends the codes. One that is a word of its own also ends
+/// them ahead of the breaks of a mark, but of one pause at most (C `MakePhonemeList`).
+fn ends_codes(codes: &[PhonemeCode], at: usize) -> bool {
+    let own_word = codes.get(at).is_some_and(|c| c.own_word);
+    let tail = codes.get(at + 1..).unwrap_or_default();
+    let is_pause = |c: &&PhonemeCode| c.marker.is_none() && c.code == PHON_PAUSE;
+    let breaks = |c: &PhonemeCode| word_gap(c) || own_word && mark_break(c);
+    tail.iter().all(breaks) && (!own_word || tail.iter().filter(is_pause).count() <= 1)
+}
+
 /// A switch back to the voice that closed another word's region just before.
-fn closing_marker(codes: &[PhonemeCode], voice: &str) -> Option<StreamTail> {
-    let at = codes.iter().rposition(|c| !word_gap(c))?;
+pub(super) fn closing_marker(codes: &[PhonemeCode], voice: &str) -> Option<StreamTail> {
+    let at = codes.iter().rposition(|c| !word_gap(c) && !mark_break(c))?;
+    if !ends_codes(codes, at) {
+        return None;
+    }
     let is_voice =
         |c: &PhonemeCode| matches!(&c.marker, Some(CodeMarker::LangSwitch(t)) if t == voice);
     if !codes.get(at).is_some_and(is_voice) {
@@ -342,8 +378,7 @@ pub(super) fn push_stream(
         *tail = closing_marker(codes, voice);
     }
     if let Some(t) = tail.take() {
-        let only_gaps = codes.iter().skip(t.at + 1).all(word_gap);
-        if only_gaps && opens_with_switch(&items) {
+        if ends_codes(codes, t.at) && opens_with_switch(&items) {
             codes.remove(t.at);
             dropped = Some(t.at);
             current = t.before;

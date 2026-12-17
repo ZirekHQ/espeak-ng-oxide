@@ -136,7 +136,7 @@ fn word_group_starts(codes: &[PhonemeCode]) -> Vec<usize> {
     for (i, c) in codes.iter().enumerate() {
         if c.is_boundary {
             open = true;
-        } else if open && c.marker.is_none() {
+        } else if open && (c.marker.is_none() || c.own_word) {
             starts.push(i);
             open = false;
         }
@@ -147,7 +147,7 @@ fn word_group_starts(codes: &[PhonemeCode]) -> Vec<usize> {
 /// C gives a word whose `CalcWordLength` read no `charix` (the alias text of `<sub>` past the
 /// reader's `charix_top`) a `sourceix` of 0: it starts no word in the phoneme list. A group
 /// with a source on any code was read from the clause, so it is never sourceless.
-fn mark_sourceless_words(codes: &mut [PhonemeCode], cut: &[super::c_words::CutWord]) {
+pub(super) fn mark_sourceless_words(codes: &mut [PhonemeCode], cut: &[super::c_words::CutWord]) {
     let starts = word_group_starts(codes);
     if starts.len() != cut.len() {
         return;
@@ -195,12 +195,32 @@ fn variant_gender(gender: char) -> i32 {
     }
 }
 
+/// The index of the first word break, in a clause that opens with a sourceless word.
+fn first_break_after_sourceless_opening(codes: &[PhonemeCode]) -> Option<usize> {
+    let sound =
+        |c: &PhonemeCode| c.marker.is_none() && !c.is_boundary && super::is_sound_code(c.code);
+    let opening = codes.iter().position(sound)?;
+    let sourceless = codes
+        .iter()
+        .take(opening + 1)
+        .any(PhonemeCode::is_sourceless);
+    let after = codes
+        .iter()
+        .skip(opening)
+        .position(|c| c.code == super::PHON_END_WORD)?;
+    sourceless.then_some(opening + after)
+}
+
 /// The codes with the word boundary before each sourceless word removed: C writes no space
-/// where `sourceix` is 0, because that phoneme starts no word.
+/// where `sourceix` is 0, because that phoneme starts no word. A clause that opens with such
+/// words also writes none before the next one, which starts the clause (`MakePhonemeList`).
 fn without_sourceless_gaps(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
     let sourceless = Some(super::SourceIx::default());
     let mut gap = vec![false; codes.len()];
     let is_gap = |k: &PhonemeCode| k.is_boundary && k.code == super::PHON_END_WORD;
+    if let Some(flag) = first_break_after_sourceless_opening(codes).and_then(|i| gap.get_mut(i)) {
+        *flag = true;
+    }
     for at in (0..codes.len()).filter(|&i| codes.get(i).is_some_and(|c| c.source == sourceless)) {
         let run = codes
             .iter()
@@ -598,9 +618,8 @@ impl Translator {
         let cut = self.cut_clause_words(&clause.text, &clause.charix, say_as.mode, say_as.digits());
         carry.dot_after_last_word = clause.terminator.dot_after_last_word();
         let mut tokens = Vec::new();
-        let mut codes =
+        let codes =
             self.translate_clause(&clause.text, no_tonic, carry, &cut, Some(&mut tokens))?;
-        mark_sourceless_words(&mut codes, &cut);
         let abbreviated = clause.terminator.dot_after_last_word()
             && codes
                 .iter()

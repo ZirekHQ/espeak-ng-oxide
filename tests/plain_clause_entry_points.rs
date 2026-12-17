@@ -352,6 +352,27 @@ fn a_word_the_port_generates_has_no_span_in_the_text() {
     );
 }
 
+/// The tonic C `CalcPitches` adds moves no phoneme into the next word's event.
+#[test]
+fn a_promoted_tonic_keeps_each_word_event_on_its_own_word() {
+    let mut engine = engine();
+    engine.set_phoneme_input(true);
+    let (_, _, events) = engine
+        .synth_with_events("[[_^_de a]] [[s]]")
+        .expect("synth");
+    let words: Vec<(u32, u64)> = events
+        .iter()
+        .filter(|event| matches!(event.kind, EventKind::Word(_)))
+        .map(|event| (event.text_position, event.sample))
+        .collect();
+    // C: (3, 0), (9, 154), (15, 2192). The port places the second word at 4.
+    assert_eq!(
+        words.iter().map(|w| w.1).collect::<Vec<_>>(),
+        [0, 154, 2_192]
+    );
+    assert_eq!(words.last(), Some(&(15, 2_192)));
+}
+
 #[test]
 fn a_word_the_port_generates_does_not_claim_a_later_word() {
     assert_eq!(words("en", "8x10 by").1, [(1, 1), (2, 1), (3, 2), (6, 2)]);

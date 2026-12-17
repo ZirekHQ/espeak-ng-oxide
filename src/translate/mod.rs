@@ -1817,14 +1817,16 @@ fn portuguese_number_word(token: &NumberToken) -> Option<String> {
 /// `$textmode` replacement is re-translated without passing through that loop,
 /// so Italian's `€ simbolo dell’euro` keeps its curly apostrophe and reads as
 /// two words (`s'imbolo d'El 'EURo`), not one.
-fn normalize_apostrophes(text: &str) -> std::borrow::Cow<'_, str> {
+fn normalize_apostrophes(text: &str, phoneme_input: bool) -> std::borrow::Cow<'_, str> {
     const SMART: [char; 4] = ['\u{2019}', '\u{00B4}', '\u{2032}', '\u{0092}'];
     let chars: Vec<char> = text.chars().collect();
     let command_ends = embedded_command_ends(&chars);
     let after_command = |i: usize| i.checked_sub(1).is_some_and(|p| command_ends.contains(&p));
+    let phonemes = phoneme_text_mask(&chars, phoneme_input);
     let apostrophe = |i: usize| {
-        chars.get(i).is_some_and(|c| SMART.contains(c))
-            || lost_smart_quote(&chars, i) && !after_command(i)
+        phonemes.get(i) == Some(&false)
+            && (chars.get(i).is_some_and(|c| SMART.contains(c))
+                || lost_smart_quote(&chars, i) && !after_command(i))
     };
     if !(0..chars.len()).any(apostrophe) {
         return std::borrow::Cow::Borrowed(text);
@@ -1836,6 +1838,23 @@ fn normalize_apostrophes(text: &str) -> std::borrow::Cow<'_, str> {
             .map(|(i, &c)| if apostrophe(i) { '\'' } else { c })
             .collect(),
     )
+}
+
+/// Marks the characters that C `TranslateClause` reads in phoneme mode, before the closing
+/// `]]`. A single `[[` opens that mode only with `phoneme_input`.
+fn phoneme_text_mask(chars: &[char], phoneme_input: bool) -> Vec<bool> {
+    let mut inside = false;
+    let mut mask = Vec::with_capacity(chars.len());
+    for (i, &c) in chars.iter().enumerate() {
+        let next = chars.get(i + 1);
+        if inside {
+            inside = !(c == ']' && next == Some(&']'));
+        } else if c == '[' {
+            inside = next == Some(&PHONEME_TEXT_MARK) || next == Some(&'[') && phoneme_input;
+        }
+        mask.push(inside);
+    }
+    mask
 }
 
 /// C reads a `?` or `‘` between two letters as an apostrophe: a smart quote that may have
@@ -8339,6 +8358,14 @@ fn ends_apostrophe_pause(
         unspoken = true;
     }
     true
+}
+
+/// C translates a `[[ ]]` word apart from the next one, so the pause it took stays beside
+/// that next word's own.
+fn follows_phoneme_word(tokens: &[Token], ix: usize) -> bool {
+    let before = tokens.get(..ix).unwrap_or_default();
+    let last = before.iter().rfind(|t| !matches!(t, Token::Space));
+    matches!(last, Some(Token::InlinePhonemes(..)))
 }
 
 /// Whether the word that takes the pause at `ix` was abandoned by the voice's rules
@@ -15325,13 +15352,16 @@ impl Translator {
         let cap_codes = self.capital_codes();
         let clause = self.prepare_clause(&loaded, text, carry);
         let tracking = track.is_some() || cut.is_some();
-        let mut built =
-            CodeBuilder::new(self, &loaded, &clause, cap_codes, allow_switch, tracking).build();
+        let mut built = CodeBuilder::new(self, &loaded, &clause, cap_codes, allow_switch, tracking)
+            .build(no_tonic);
         let marks = if tracking {
             self.collect_sources(&loaded, &clause, &mut built, cut, text)
         } else {
             SourceMarks::default()
         };
+        if let Some(cut) = cut {
+            ssml_driver::mark_sourceless_words(&mut built.codes, cut);
+        }
         let out = self.run_post_passes(
             &loaded,
             &self.shared.alts,
@@ -15449,7 +15479,7 @@ impl Translator {
     ) -> (Vec<Token>, NumberGrammar) {
         let lang = &self.options.lang;
         let dict = &loaded.dict;
-        let text = normalize_apostrophes(text);
+        let text = normalize_apostrophes(text, self.phoneme_input);
         let text = schwa_for_article_apostrophe(&text, lang);
         let number_grammar = NumberGrammar {
             clause_text: true,
@@ -15709,7 +15739,13 @@ impl Translator {
                 let group = |offset: u32| group_source(source_text, cut, found.at, offset);
                 let groups: Vec<(usize, Option<SourceIx>)> =
                     spans.iter().map(|s| (s.words, group(s.offset))).collect();
-                mark_word_starts(codes, owners, ix, src, pre_pause, &groups);
+                let name = matches!(token, Token::InlinePhonemes(c, true) if has_switch_word(c));
+                let step = u16::from(!name);
+                mark_word_starts(codes, owners, ix, src, pre_pause, &groups, step);
+                if name {
+                    let words = cut_between(cut, found.at, next_at(sources.as_deref(), ix));
+                    mark_name_sources(codes, owners, ix, &words);
+                }
             }
             let Some(&before) = first
                 .get(ix)
@@ -15891,6 +15927,13 @@ fn two_words_before(tokens: &[Token], token_ix: usize) -> bool {
         .any(|seen| seen >= 2)
 }
 
+fn switch_target_of(code: &PhonemeCode) -> Option<&str> {
+    match &code.marker {
+        Some(CodeMarker::LangSwitch(target)) => Some(target),
+        _ => None,
+    }
+}
+
 fn switch_marker(lang: &str) -> PhonemeCode {
     PhonemeCode {
         marker: Some(CodeMarker::LangSwitch(lang.to_string())),
@@ -16044,10 +16087,14 @@ impl<'a> CodeBuilder<'a> {
         }
     }
 
-    fn build(mut self) -> BuiltCodes {
+    fn build(mut self, no_tonic: bool) -> BuiltCodes {
         let clause = self.clause;
         for token_ix in 0..clause.tokens.len().min(clause.entries.len()) {
             self.step(token_ix);
+        }
+        let tone_language = crate::dictionary::rules::tone_language(&self.tr.options.lang);
+        if !no_tonic && !tone_language && only_phoneme_text(&clause.tokens) {
+            self.promote_phoneme_input_tonic();
         }
         if let Some(lines) = clause.replaced.last() {
             push_replaced(&mut self.codes, lines);
@@ -16104,15 +16151,11 @@ impl<'a> CodeBuilder<'a> {
     /// `MakePhonemeList`. An unknown language selects nothing.
     /// Returns whether the token is done.
     fn switch_phoneme_input(&mut self, token_ix: usize) -> bool {
-        let Some(Token::InlinePhonemes(content, announced)) = self.clause.tokens.get(token_ix)
-        else {
+        let Some(Token::InlinePhonemes(content, _)) = self.clause.tokens.get(token_ix) else {
             return false;
         };
         if !has_switch_word(content) {
             return false;
-        }
-        if *announced {
-            return self.switch_announced_name(token_ix);
         }
         let base = self.tr.options.lang.clone();
         let (mut table, mut pending) = (base.clone(), None::<String>);
@@ -16154,40 +16197,6 @@ impl<'a> CodeBuilder<'a> {
         true
     }
 
-    /// C `LookupCharName`'s English fallback: `_^_en <name> _^_<own>` whose closing switch
-    /// stays in the name's word.
-    fn switch_announced_name(&mut self, token_ix: usize) -> bool {
-        let Some(Token::InlinePhonemes(content, _)) = self.clause.tokens.get(token_ix) else {
-            return false;
-        };
-        let Some((target, rest)) = content
-            .trim()
-            .strip_prefix("_^_")
-            .and_then(|c| c.split_once(' '))
-        else {
-            return false;
-        };
-        let body = rest.rsplit_once(" _^_").map_or(rest, |(body, _)| body);
-        let target = target.to_ascii_lowercase();
-        self.prepare_switch_target(token_ix, &target);
-        let Some(tr) = self.switch_cache.get(&target) else {
-            return false;
-        };
-        let Ok(loaded) = tr.loaded_data() else {
-            return false;
-        };
-        let mut codes: Vec<PhonemeCode> = parse_inline_phonemes(body, &loaded.phdata)
-            .into_iter()
-            .map(|b| match b {
-                crate::phoneme::PHON_END_WORD => end_word_code(),
-                _ => plain_code(b),
-            })
-            .collect();
-        tr.resolve_programs(&mut codes);
-        self.push_switched(token_ix, &target, codes);
-        true
-    }
-
     fn has_phoneme_table(&self, name: &str) -> bool {
         self.tr
             .loaded_data()
@@ -16208,7 +16217,90 @@ impl<'a> CodeBuilder<'a> {
         Some((codes, leading))
     }
 
-    fn push_phoneme_input_codes(&mut self, codes: Vec<PhonemeCode>) {
+    /// `MakePhonemeList` drops a switch that another switch follows, so a `codes` that opens
+    /// with one drops the switch ahead of it. When `codes` returns to the table that switch
+    /// left, both go, with the word break after the opening one.
+    fn drop_switch_round_trip(&mut self, codes: &mut Vec<PhonemeCode>) {
+        let Some(next) = codes
+            .first()
+            .filter(|c| c.own_word)
+            .and_then(switch_target_of)
+            .map(str::to_string)
+        else {
+            return;
+        };
+        if self.open_switch.take_if(|t| *t == next).is_some() || self.take_back_switch(&next) {
+            codes.drain(..codes.len().min(2));
+        } else {
+            self.open_switch = None;
+            self.drop_closing_switch();
+        }
+    }
+
+    /// Removes the switch back to the voice that ends the codes, if they left `target`.
+    /// Returns whether it did.
+    fn take_back_switch(&mut self, target: &str) -> bool {
+        let Some(at) = letters::closing_marker(&self.codes, &self.tr.options.lang)
+            .and_then(|tail| tail.own_word_return_from(&self.codes, target))
+        else {
+            return false;
+        };
+        self.remove_code(at);
+        true
+    }
+
+    /// `MakePhonemeList` drops a switch that another switch follows: here the one back to the
+    /// voice that ends the codes.
+    fn drop_closing_switch(&mut self) {
+        let lang = &self.tr.options.lang;
+        if let Some(tail) = letters::closing_marker(&self.codes, lang) {
+            self.remove_code(tail.at());
+        }
+    }
+
+    fn remove_code(&mut self, at: usize) {
+        self.codes.remove(at);
+        if at < self.owners.len() {
+            self.owners.remove(at);
+        }
+        if at < self.from_dict.len() {
+            self.from_dict.remove(at);
+        }
+    }
+
+    /// C `CalcPitches` puts the tonic of a clause spoken wholly by phoneme text of another
+    /// table on a vowel of that table.
+    fn promote_phoneme_input_tonic(&mut self) {
+        let lang = &self.tr.options.lang;
+        let Some(table) = sole_phoneme_input_table(&self.codes, lang) else {
+            return;
+        };
+        let loaded = self.tr.loaded_data().ok();
+        let flags = loaded.map(|l| l.stress_opts.stress_flags);
+        let other = self
+            .switch_cache
+            .get(&table)
+            .and_then(|t| t.loaded_data().ok());
+        if let (Some(flags), Some(other)) = (flags, other) {
+            if self.tracking {
+                self.owners.resize(self.codes.len(), self.owner_now);
+            }
+            let replaced = promote_clause_tonics(&mut self.codes, &other.phdata, &table, flags);
+            self.replace_owners(&replaced);
+        }
+    }
+
+    /// Gives the two codes of each promoted tonic the owner of the vowel they precede.
+    fn replace_owners(&mut self, replaced: &[std::ops::Range<usize>]) {
+        for range in replaced.iter().rev() {
+            if let Some(&owner) = self.owners.get(range.end) {
+                self.owners.splice(range.clone(), [owner; 2]);
+            }
+        }
+    }
+
+    fn push_phoneme_input_codes(&mut self, mut codes: Vec<PhonemeCode>) {
+        self.drop_switch_round_trip(&mut codes);
         let word_open = self
             .codes
             .iter()
@@ -16405,6 +16497,13 @@ impl<'a> CodeBuilder<'a> {
 
     /// `joined`: no word break goes in front of the group.
     fn open_switch_group(&mut self, token_ix: usize, target: &str, name: &[u8], joined: bool) {
+        if self.open_switch.is_none() {
+            if self.take_back_switch(target) {
+                self.open_switch = Some(target.to_string());
+            } else if name.is_empty() {
+                self.drop_closing_switch();
+            }
+        }
         let word_open = self
             .codes
             .iter()
@@ -16974,6 +17073,11 @@ impl<'a> CodeBuilder<'a> {
             .take_while(|c| c.marker.is_none() && c.code == crate::phoneme::PHON_PAUSE)
             .count();
         let pending = i32::try_from(pending).unwrap_or(i32::MAX);
+        let pending = if follows_phoneme_word(&self.clause.tokens, token_ix) {
+            0
+        } else {
+            pending
+        };
         let pre_pause = pre_pause.saturating_sub(pending).max(0);
         let at = if pre_pause > 0 {
             at + lift_embedded_before_pause(&mut self.codes, at)
@@ -17349,6 +17453,7 @@ fn mark_word_starts(
     src: SourceIx,
     pre_pause: PrePause,
     groups: &[(usize, Option<SourceIx>)],
+    step: u16,
 ) {
     let sounds = codes.iter().zip(owners).any(|(c, &o)| {
         o == token
@@ -17390,7 +17495,7 @@ fn mark_word_starts(
     if let Some(switch) = switch_before_end_word(codes, owners, token) {
         if let Some(code) = codes.get_mut(switch) {
             code.source = Some(src);
-            (part, word) = (1, 1);
+            (part, word) = (step, 1);
         }
     }
     let mut open = true;
@@ -17411,9 +17516,43 @@ fn mark_word_starts(
                 ..base
             });
             open = false;
-            part = 1;
+            part = step;
             word += 1;
         }
+    }
+}
+
+/// C `TranslateWord2` stamps each word of a switched name with its own `sourceix`: the name
+/// and the switch back need not share the opening switch's, and either can be 0.
+fn mark_name_sources(
+    codes: &mut [PhonemeCode],
+    owners: &[usize],
+    token: usize,
+    words: &[&c_words::CutWord],
+) {
+    let [.., open, name, back] = words else {
+        return;
+    };
+    let mut own: Vec<&mut PhonemeCode> = codes
+        .iter_mut()
+        .zip(owners)
+        .filter_map(|(c, &o)| (o == token && !c.is_boundary).then_some(c))
+        .collect();
+    let is_switch = |c: &PhonemeCode| matches!(c.marker, Some(CodeMarker::LangSwitch(_)));
+    set_source(own.iter_mut(), open, is_switch);
+    set_source(own.iter_mut(), name, |c| {
+        c.marker.is_none() && c.code != crate::phoneme::PHON_END_WORD
+    });
+    set_source(own.iter_mut().rev(), back, is_switch);
+}
+
+fn set_source<'a, 'b: 'a>(
+    mut codes: impl Iterator<Item = &'a mut &'b mut PhonemeCode>,
+    word: &c_words::CutWord,
+    wanted: impl Fn(&PhonemeCode) -> bool,
+) {
+    if let Some(code) = codes.find(|c| wanted(c)) {
+        code.source = Some(word.source());
     }
 }
 
@@ -17499,6 +17638,19 @@ struct TokenSource {
     source: Option<SourceIx>,
     runs: Vec<u32>,
     at: usize,
+}
+
+/// Where the first token after `ix` that was read from further in the clause starts.
+fn next_at(sources: Option<&[TokenSource]>, ix: usize) -> usize {
+    let mut later = sources.unwrap_or_default().iter().skip(ix);
+    let at = later.next().map_or(0, |s| s.at);
+    later.map(|s| s.at).find(|&a| a > at).unwrap_or(usize::MAX)
+}
+
+fn cut_between(cut: &[c_words::CutWord], from: usize, to: usize) -> Vec<&c_words::CutWord> {
+    cut.iter()
+        .filter(|w| (from..to).contains(&w.start))
+        .collect()
 }
 
 /// The position of the word C cut at `offset` characters past byte `at`, `None` when C cut no
@@ -17755,6 +17907,17 @@ fn closes_switch(code: Option<&PhonemeCode>, voice_lang: &str) -> bool {
     matches!(code.and_then(|c| c.marker.as_ref()), Some(CodeMarker::LangSwitch(t)) if t == voice_lang)
 }
 
+/// Whether a code of the word that ends at `at` has no `sourceix`. The word starts behind
+/// the previous `PHON_END_WORD`.
+fn in_sourceless_word(codes: &[PhonemeCode], at: usize) -> bool {
+    let through = codes.get(..=at).unwrap_or_default();
+    through
+        .iter()
+        .rev()
+        .take_while(|c| c.code != crate::phoneme::PHON_END_WORD)
+        .any(PhonemeCode::is_sourceless)
+}
+
 /// Insert the inter-word pause phonemes a language asks for — the
 /// `(plist3+1)->sourceix != 0` block of `MakePhonemeList` (phonemelist.c).
 ///
@@ -17845,8 +18008,16 @@ fn insert_word_gaps(
                         && c.clause_char.is_none()
                 })
                 .count();
-            let hoist = closes_switch(codes.get(at + boundaries), voice_lang);
-            let moved = if hoist { boundaries } else { 0 };
+            let switch = codes.get(at + boundaries);
+            let hoist = closes_switch(switch, voice_lang);
+            // A closing switch that is a word of its own takes a gap on each side.
+            let own_word =
+                hoist && switch.is_some_and(|c| c.own_word) && !in_sourceless_word(codes, last);
+            let mut moved = if hoist { boundaries } else { 0 };
+            if own_word {
+                inserts.push((at, insert, 0));
+                moved = 0;
+            }
             if hoist {
                 at += boundaries + 1;
             }
@@ -17911,6 +18082,7 @@ fn insert_switch_start_gaps(
                 && brk.marker.is_none()
                 && brk.code == crate::phoneme::PHON_END_WORD
                 && matches!(before.marker, Some(CodeMarker::LangSwitch(_)))
+                && !before.is_sourceless()
         })
         .filter_map(|(k, _)| first_sound(k + 2).map(|(first, code)| (k + 1, first, code)))
         .collect();
@@ -18275,10 +18447,9 @@ pub(crate) fn word_starts(codes: &[PhonemeCode], real: &[usize]) -> Vec<bool> {
     let mut out = Vec::with_capacity(real.len());
     let mut prev_end = 0usize;
     for (n, &i) in real.iter().enumerate() {
-        out.push(starts_word(
-            codes.get(prev_end..i).unwrap_or_default(),
-            n == 0,
-        ));
+        let own = codes.get(prev_end..=i).unwrap_or_default();
+        let sourceless = own.iter().any(PhonemeCode::is_sourceless);
+        out.push(!sourceless && starts_word(codes.get(prev_end..i).unwrap_or_default(), n == 0));
         prev_end = i + 1;
     }
     out
@@ -18415,6 +18586,7 @@ fn stress_levels_by(
         .map(|(i, _)| i)
         .chain([codes.len()]);
     let mut start = 0usize;
+    let mut before_first_word = true;
     for end in word_ends {
         let max = level
             .get(start..end)
@@ -18422,10 +18594,20 @@ fn stress_levels_by(
             .iter()
             .filter(|&&l| l != NO_STRESS_LEVEL)
             .copied()
-            .max()
-            .unwrap_or(4);
+            .max();
+        let sourceless = codes
+            .get(start..end)
+            .unwrap_or_default()
+            .iter()
+            .any(PhonemeCode::is_sourceless);
+        // `MakePhonemeList` leaves a `wordstress` of 0 ahead of the first word start.
+        before_first_word &= sourceless || max.is_none();
         if let Some(word) = wordstress.get_mut(start..end) {
-            word.fill(max);
+            word.fill(if before_first_word && sourceless {
+                0
+            } else {
+                max.unwrap_or(4)
+            });
         }
         start = end + 1;
     }
@@ -18623,7 +18805,8 @@ fn promote_clause_tonics(
     phdata: &PhonemeData,
     lang: &str,
     stress_flags: u32,
-) {
+) -> Vec<std::ops::Range<usize>> {
+    let mut replaced = Vec::new();
     let (no_dim, adjacent_dim) = (stress_flags & 0x02 != 0, stress_flags & 0x08 != 0);
     let own = own_language_mask(codes, lang);
     // One pass into a new list: a splice per clause would move the whole tail every time.
@@ -18644,11 +18827,44 @@ fn promote_clause_tonics(
             out.extend_from_slice(codes.get(copied..first).unwrap_or_default());
             out.extend(promoted);
             copied = start + p;
+            replaced.push(first..copied);
         }
         start = end + 1;
     }
     out.extend_from_slice(codes.get(copied..).unwrap_or_default());
     *codes = out;
+    replaced
+}
+
+/// Whether no token of the clause is a word of the text.
+fn only_phoneme_text(tokens: &[Token]) -> bool {
+    tokens.iter().all(|t| {
+        matches!(
+            t,
+            Token::InlinePhonemes(..)
+                | Token::Space
+                | Token::ClauseBoundary(_)
+                | Token::Punctuation(_)
+                | Token::Embedded(_)
+        )
+    })
+}
+
+/// The table of the phoneme text that every sound of `codes` comes from, if there is one.
+fn sole_phoneme_input_table(codes: &[PhonemeCode], lang: &str) -> Option<String> {
+    let mut current = None::<&str>;
+    let mut found = None::<&str>;
+    for c in codes {
+        if let Some(CodeMarker::LangSwitch(target)) = &c.marker {
+            current = (c.own_word && target != lang).then_some(target.as_str());
+        } else if c.marker.is_none() && !c.is_boundary && is_sound_code(c.code) {
+            let table = current?;
+            if found.replace(table).is_some_and(|f| f != table) {
+                return None;
+            }
+        }
+    }
+    found.map(str::to_string)
 }
 
 /// Which codes belong to the clause's own phoneme table, i.e. are outside any
@@ -19483,6 +19699,13 @@ pub struct PhonemeCode {
     /// `ph_list2[].sourceix`).  Set on the first code of each word of a clause
     /// the SSML reader produced; nothing in synthesis reads it yet.
     pub source: Option<SourceIx>,
+}
+
+impl PhonemeCode {
+    /// C's `sourceix` of 0: the phoneme starts no word in the phoneme list.
+    fn is_sourceless(&self) -> bool {
+        self.source == Some(SourceIx::default())
+    }
 }
 
 /// A word's place in its clause source: C's `sourceix` (bits 0-10) and word length
