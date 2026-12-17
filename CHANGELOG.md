@@ -58,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A voice file's `breath`, `flutter` and `voicing` keywords wrap on extreme integers as C does, where a debug build panicked on `-2147483648` or `2147483647`. (#228).
 - With `-m`, a `<voice>` that a stdin line leaves open still applies to the next line, as C's `InitText2` keeps the translator: `-x`, `--ipa` and `--stdout` read the next line in that voice. `Translator::translate_ssml_continuing` takes the voice a call starts in and `SsmlDocument::ending_voice` gives the voice it ends in. (#210).
 - Hungarian 11 to 19 take the combining unit (`két`) before `ezer`, `millió` and `száz`, so `12000` reads "tizenkét ezer" as in C `LookupNum2` (#9).
 - In `[[ ]]` phoneme input, a stress code with no vowel after it in its word is dropped, and a lengthener that opens a word lengthens the last phoneme before it, as in C `TranslateWord2`. `[[,::` is empty and `see[[::` is `s'i::` (#115).
