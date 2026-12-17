@@ -1993,13 +1993,16 @@ impl EspeakNg {
         let mut voices: std::collections::HashMap<String, VoiceParams> =
             std::collections::HashMap::new();
         let mut icons: Vec<Vec<i16>> = Vec::new();
+        let mut entering: Option<String> = None;
         while let Some(text) = next_text() {
-            let doc = translator.translate_ssml_with_hooks(
+            let doc = translator.translate_ssml_continuing(
                 text.as_ref(),
                 settings.clone(),
                 &load,
                 self.uri_hook(),
+                entering.as_deref(),
             )?;
+            entering = doc.ending_voice().map(str::to_string);
             voices.extend(
                 doc.clauses
                     .iter()

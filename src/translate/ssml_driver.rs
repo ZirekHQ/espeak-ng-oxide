@@ -326,9 +326,17 @@ pub struct SsmlDocument<'a> {
     voice_switched: bool,
     /// `voice_switched` once the reader had read each clause.
     clause_voice_switched: Vec<bool>,
+    /// The last voice selected by the entering voice or a `<voice>`; `None` when neither did.
+    ending_voice: Option<String>,
 }
 
 impl SsmlDocument<'_> {
+    /// The voice the translator stays on after the call, which the next call to
+    /// `espeak_Synth` starts in; `None` when no voice was ever selected.
+    pub fn ending_voice(&self) -> Option<&str> {
+        self.ending_voice.as_deref()
+    }
+
     /// C's `option_tone_flags` once the reader has read clause `clause`: the last `intonation`
     /// keyword of the voices selected up to and including it.  A call the synth callback stops
     /// in that clause leaves this, not [`tone_flags`](Self::tone_flags).
@@ -339,12 +347,13 @@ impl SsmlDocument<'_> {
             .unwrap_or(self.tone_flags)
     }
 
-    /// Whether the text selected a `<voice>` at all.
+    /// Whether the text selected a `<voice>`, or the call started in a carried voice.
     pub fn has_voice_switch(&self) -> bool {
         self.voice_switched
     }
 
-    /// Whether the reader had selected a `<voice>` once it had read clause `clause`.
+    /// Whether the reader had selected a `<voice>`, or the call started in a carried voice,
+    /// once it had read clause `clause`.
     pub fn voice_switched_through(&self, clause: usize) -> bool {
         self.clause_voice_switched
             .get(clause)
@@ -531,11 +540,25 @@ impl Translator {
         load_sound: &dyn Fn(&str) -> Option<i32>,
         uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
     ) -> Result<SsmlDocument<'_>> {
+        self.translate_ssml_continuing(text, settings, load_sound, uri_callback, None)
+    }
+
+    /// As [`translate_ssml_with_hooks`](Self::translate_ssml_with_hooks) for a call that follows
+    /// one which left the translator on the voice `entering`: C's `InitText2` resets the markup
+    /// stack but not the translator. `entering` is `None` when no call has selected a voice yet.
+    pub fn translate_ssml_continuing(
+        &self,
+        text: &str,
+        settings: SsmlSettings,
+        load_sound: &dyn Fn(&str) -> Option<i32>,
+        uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
+        entering: Option<&str>,
+    ) -> Result<SsmlDocument<'_>> {
         let reading = Reading {
             ssml: true,
             start: None,
         };
-        self.translate_message(text, settings, reading, load_sound, uri_callback)
+        self.translate_message_from(text, settings, reading, load_sound, uri_callback, entering)
     }
 
     /// As [`translate_ssml_with_hooks`](Self::translate_ssml_with_hooks), for markup or
@@ -548,6 +571,18 @@ impl Translator {
         reading: Reading<'_>,
         load_sound: &dyn Fn(&str) -> Option<i32>,
         uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
+    ) -> Result<SsmlDocument<'_>> {
+        self.translate_message_from(text, settings, reading, load_sound, uri_callback, None)
+    }
+
+    fn translate_message_from(
+        &self,
+        text: &str,
+        settings: SsmlSettings,
+        reading: Reading<'_>,
+        load_sound: &dyn Fn(&str) -> Option<i32>,
+        uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
+        entering: Option<&str>,
     ) -> Result<SsmlDocument<'_>> {
         // Only markup selects voices, and listing them reads every voice file.
         let (voices, all_voices) = if reading.ssml {
@@ -567,7 +602,7 @@ impl Translator {
         let mut reader = ClauseReader::new(text, options, SsmlTags::new(state, env));
         start::arm(reading.start, &mut reader);
         let mut doc = SsmlDocument::empty(self);
-        doc.read(&mut reader, reading.start, (&voices, &all_voices))?;
+        doc.read(&mut reader, reading.start, (&voices, &all_voices), entering)?;
         Ok(doc)
     }
 
@@ -795,6 +830,7 @@ impl<'a> SsmlDocument<'a> {
             clause_tone_flags: Vec::new(),
             voice_switched: false,
             clause_voice_switched: Vec::new(),
+            ending_voice: None,
         }
     }
 
@@ -804,26 +840,19 @@ impl<'a> SsmlDocument<'a> {
         &mut self,
         reader: &mut ClauseReader<SsmlTags<'_>>,
         start: Option<&StartAt>,
-        (voices, all_voices): (&[VoiceEntry], &[VoiceEntry]),
+        catalogs: (&[VoiceEntry], &[VoiceEntry]),
+        entering: Option<&str>,
     ) -> Result<()> {
-        let (mut voice, mut carry) = (0, ClauseCarry::default());
+        let mut carry = ClauseCarry::default();
         let mut caps = self.base.options.emphasize_allcaps;
+        let mut voice = match entering {
+            Some(id) => self.select_voice(reader, id, catalogs, &mut caps),
+            None => 0,
+        };
         while !reader.at_end() {
             let translated = self.next_clause(reader, start, voice, &mut carry)?;
             if let Some(id) = &translated.voice_after {
-                self.voice_switched = true;
-                if let Some(flags) = self.voice_tone_flags(id, all_voices) {
-                    caps = flags & 0x100 != 0;
-                    self.tone_flags = Some(flags);
-                }
-                voice = self.voice_for(id, voices, caps);
-                if let Some(entry) = voice_file_entry(all_voices, id) {
-                    reader
-                        .tags_mut()
-                        .state
-                        .voice
-                        .voice_loaded(language_names(entry), id);
-                }
+                voice = self.select_voice(reader, id, catalogs, &mut caps);
             }
             self.clauses.push(translated);
             self.clause_tone_flags.push(self.tone_flags);
@@ -833,6 +862,31 @@ impl<'a> SsmlDocument<'a> {
         self.names = reader.tags_mut().state.names.clone();
         self.uri_clauses = std::mem::take(&mut reader.tags_mut().state.uri_clauses);
         Ok(())
+    }
+
+    /// C's voice change: the translator, tone flags and reader state move to the voice `id`,
+    /// which the document records as switched to and as its ending voice.
+    fn select_voice(
+        &mut self,
+        reader: &mut ClauseReader<SsmlTags<'_>>,
+        id: &str,
+        (voices, all_voices): (&[VoiceEntry], &[VoiceEntry]),
+        caps: &mut bool,
+    ) -> usize {
+        self.voice_switched = true;
+        self.ending_voice = Some(id.to_string());
+        if let Some(flags) = self.voice_tone_flags(id, all_voices) {
+            *caps = flags & 0x100 != 0;
+            self.tone_flags = Some(flags);
+        }
+        if let Some(entry) = voice_file_entry(all_voices, id) {
+            reader
+                .tags_mut()
+                .state
+                .voice
+                .voice_loaded(language_names(entry), id);
+        }
+        self.voice_for(id, voices, *caps)
     }
 
     fn next_clause(

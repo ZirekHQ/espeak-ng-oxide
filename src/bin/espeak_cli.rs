@@ -14,6 +14,7 @@ use espeak_ng::voices::{listed_voices, resolve_voice};
 #[derive(Debug, Default)]
 struct Cli {
     voice: String,
+    voice_carry: std::cell::RefCell<Option<String>>,
     quiet: bool,
     ipa: bool,
     x_mnem: bool,
@@ -1028,13 +1029,21 @@ fn clause_phoneme_lines(
             .ok()
             .and_then(|ix| i32::try_from(ix).ok())
     };
-    let reading = espeak_ng::translate::start::Reading {
-        ssml: cli.markup,
-        start: None,
+    let doc = if cli.markup {
+        let entering = cli.voice_carry.borrow().clone();
+        translator
+            .translate_ssml_continuing(text, settings, &load, None, entering.as_deref())
+            .map_err(ioerr)?
+    } else {
+        let reading = espeak_ng::translate::start::Reading {
+            ssml: false,
+            start: None,
+        };
+        translator
+            .translate_message(text, settings, reading, &load, None)
+            .map_err(ioerr)?
     };
-    let doc = translator
-        .translate_message(text, settings, reading, &load, None)
-        .map_err(ioerr)?;
+    *cli.voice_carry.borrow_mut() = doc.ending_voice().map(str::to_string);
     let mut lines = if cli.ipa {
         doc.ipa_lines(false)
     } else {
