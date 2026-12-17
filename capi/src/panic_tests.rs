@@ -105,17 +105,24 @@ fn count_fault_points(parent: &CString) -> usize {
 }
 
 /// Panics at fault point `n`, checks the next call, and returns the samples delivered first.
-fn panic_at(parent: &CString, n: usize, accesses: usize, baseline: &[i16]) -> usize {
+///
+/// Returns `None` when the call passed fewer than `n` fault points, so the fault never fired.
+fn panic_at(parent: &CString, n: usize, accesses: usize, baseline: &[i16]) -> Option<usize> {
     restart(parent);
+    fault::reset_visits();
     fault::arm(n);
     let (status, partial) = synth();
     fault::disarm();
+    if status == EE_OK && fault::visits() < n {
+        assert_usable_after_panic_at(n, baseline);
+        return None;
+    }
     assert_eq!(
         status, EE_INTERNAL_ERROR,
         "panic at fault point {n} of {accesses} became an error code"
     );
     assert_usable_after_panic_at(n, baseline);
-    partial.len()
+    Some(partial.len())
 }
 
 fn assert_usable_after_panic_at(n: usize, baseline: &[i16]) {
@@ -159,7 +166,7 @@ fn a_panic_at_any_fault_point_of_synth_leaves_the_library_usable() {
 
     let accesses = count_fault_points(&parent);
     let delivered: Vec<usize> = (1..=accesses)
-        .map(|n| panic_at(&parent, n, accesses, &baseline))
+        .filter_map(|n| panic_at(&parent, n, accesses, &baseline))
         .collect();
     assert_sweep_reached_delivery(accesses, &delivered, baseline.len());
     espeak_Terminate();

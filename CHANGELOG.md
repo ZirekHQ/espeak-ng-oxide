@@ -58,6 +58,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The capi test `a_panic_at_any_fault_point_of_synth_leaves_the_library_usable` no longer fails when a call passes fewer fault points than the counting run did: the sweep skips an armed point that the call never reaches and still fails when a reached point does not become an error code (#243).
 - A voice file's `breath`, `flutter` and `voicing` keywords wrap on extreme integers as C does, where a debug build panicked on `-2147483648` or `2147483647`. (#228).
 - With `-m`, a `<voice>` that a stdin line leaves open still applies to the next line, as C's `InitText2` keeps the translator: `-x`, `--ipa` and `--stdout` read the next line in that voice. `Translator::translate_ssml_continuing` takes the voice a call starts in and `SsmlDocument::ending_voice` gives the voice it ends in. (#210).
 - Hungarian 11 to 19 take the combining unit (`két`) before `ezer`, `millió` and `száz`, so `12000` reads "tizenkét ezer" as in C `LookupNum2` (#9).
