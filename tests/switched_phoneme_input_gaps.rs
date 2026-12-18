@@ -53,6 +53,16 @@ fn a_later_span_is_decoded_under_the_table_a_switch_left_in_force() {
 }
 
 #[test]
+fn a_span_after_text_in_the_voice_table_switches_back_to_the_carried_table() {
+    if !has_data() {
+        return;
+    }
+    let x = |t| run(&["-v", "de", "-q", "-x"], t);
+    assert_eq!(x("[[ _^_fr a ]] Hallo [[ i: ]]"), "(fr) a h'alO i:");
+    assert_eq!(x("[[ _^_fr a ]] x [[ i: ]]"), "(fr) a _!'yks i:");
+}
+
+#[test]
 fn a_no_break_space_after_a_command_keeps_its_pause() {
     assert_eq!(
         run(&["-q", "-x"], "hello\u{1}175S\u{a0} world\u{1}0Y"),

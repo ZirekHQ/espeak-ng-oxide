@@ -16192,8 +16192,14 @@ impl<'a> CodeBuilder<'a> {
             return false;
         }
         let base = self.own_table();
-        let start = self.span_table.clone().unwrap_or_else(|| base.clone());
-        let (mut table, mut pending) = (start, None::<String>);
+        let emitted = self.emitted_table(&base);
+        let mut carried = self.span_table.clone().filter(|t| *t != emitted);
+        let mut table = if carried.is_some() {
+            emitted
+        } else {
+            self.span_table.clone().unwrap_or_else(|| base.clone())
+        };
+        let mut pending = None::<String>;
         let mut codes = Vec::new();
         let mut lengthen_earlier = false;
         for word in content.split_whitespace() {
@@ -16208,7 +16214,9 @@ impl<'a> CodeBuilder<'a> {
                 }
                 continue;
             }
-            if let Some(name) = pending.take().filter(|n| *n != table) {
+            let wanted = pending.take().or_else(|| carried.clone());
+            carried = None;
+            if let Some(name) = wanted.filter(|n| *n != table) {
                 codes.extend([switch_word_marker(&name), end_word_code()]);
                 table = name;
             }
@@ -16232,13 +16240,26 @@ impl<'a> CodeBuilder<'a> {
             codes.extend([switch_word_marker(&name), end_word_code()]);
             table = name;
         }
-        self.span_table = Some(table);
+        self.span_table = Some(carried.unwrap_or(table));
         if lengthen_earlier {
             self.lengthen_earlier_sound();
         }
         let codes = self.with_word_gaps(codes);
         self.push_phoneme_input_codes(codes);
         true
+    }
+
+    /// The table the codes emitted so far leave in force: the last switch they hold, or the
+    /// voice's own table when none was emitted or a pending switch back to it is still open.
+    fn emitted_table(&self, base: &str) -> String {
+        if self.open_switch.is_some() {
+            return base.to_string();
+        }
+        self.codes
+            .iter()
+            .rev()
+            .find_map(switch_target_of)
+            .map_or_else(|| base.to_string(), str::to_string)
     }
 
     fn with_word_gaps(&self, codes: Vec<PhonemeCode>) -> Vec<PhonemeCode> {
@@ -17481,7 +17502,7 @@ fn kept_span(hay: &str, needle: &str, same: fn(char, char) -> bool) -> Option<(u
             rest.find(|&(_, c)| c == wanted || !dropped_before_words(c))
                 .is_some_and(|(at, c)| {
                     length = at + c.len_utf8();
-                    same(straight_apostrophe(c), wanted)
+                    same(straight_apostrophe(c), straight_apostrophe(wanted))
                 })
         });
         found.then_some((start, length))

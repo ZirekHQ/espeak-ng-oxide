@@ -108,7 +108,7 @@ impl Settings {
         };
         let changed = self.params.get(index) != Some(&new_value);
         self.params[index] = new_value;
-        if Self::reaches_running_call(index) && (changed || index == PARAM_INTONATION) {
+        if Self::reaches_running_call(index) && (changed || Self::resets_embedded_value(index)) {
             self.params_seq = self.params_seq.wrapping_add(1);
         }
         if index == PARAM_INTONATION {
@@ -134,6 +134,12 @@ impl Settings {
             index,
             PARAM_RATE..=PARAM_RANGE | PARAM_WORDGAP | PARAM_INTONATION | PARAM_SSML_BREAK
         )
+    }
+
+    /// True for the parameters whose `SetParameter` also stores the value in C's `embedded_value`,
+    /// so a write of the configured value still replaces one an open SSML span set.
+    fn resets_embedded_value(index: usize) -> bool {
+        matches!(index, PARAM_RATE..=PARAM_RANGE | PARAM_INTONATION)
     }
 
     /// Takes the parameters that [`Self::reaches_running_call`] names, and the intonation state,
@@ -331,6 +337,15 @@ mod tests {
         assert!(!s.set_param(PARAM_PUNCTUATION, 1, false));
         assert_eq!(s.params_seq, 0);
         assert!(s.set_param(PARAM_RATE, 200, false));
+        assert_eq!(s.params_seq, 1);
+    }
+
+    #[test]
+    fn a_write_of_an_unchanged_value_advances_the_sequence_only_for_embedded_parameters() {
+        let mut s = Settings::new(PathBuf::from("."));
+        assert!(s.set_param(PARAM_VOLUME, PARAM_DEFAULTS[PARAM_VOLUME], false));
+        assert_eq!(s.params_seq, 1);
+        assert!(s.set_param(PARAM_WORDGAP, 0, false));
         assert_eq!(s.params_seq, 1);
     }
 

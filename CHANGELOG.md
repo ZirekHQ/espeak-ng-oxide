@@ -61,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A `[[ ]]` span after a `_^_<lang>` switch is decoded under the switched table, and a repeated switch to that table is dropped, as in C (#179).
 - A word with a curly apostrophe keeps its own character span, the C API bumps its parameter sequence only when a value changes, and the IPA blank-line check no longer rescans the whole output.
+- A `[[ ]]` span that follows text in the voice's own table switches back to the carried table, a source `’` in `[[ ]]` input keeps its word span, and the C API restarts a running call when a write sets rate, volume, pitch, range or intonation to the value it already has (#179).
 - `-g` word gaps and a lengthener after a `_^_<lang>` switch in `[[ ]]` input, and the pause of a no-break space after an embedded command, match C (#179).
 - The plain PCM paths of `EspeakNg` (`synth_streaming`, `synth_plain_raw`) skip the clauses set with `set_carried_clauses`, as the markup paths do (#251).
 - With `-m -w --split=N`, an open `<voice>` and the tone flags of a voice carry to the next stdin line, as in C.
