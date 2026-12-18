@@ -24,7 +24,9 @@ fn run_stdin(args: &[&str], input: &str) -> Vec<u8> {
         .expect("stdin")
         .write_all(input.as_bytes())
         .expect("write");
-    child.wait_with_output().expect("wait").stdout
+    let output = child.wait_with_output().expect("wait");
+    assert!(output.status.success(), "{:?}", output.status);
+    output.stdout
 }
 
 fn has_data() -> bool {

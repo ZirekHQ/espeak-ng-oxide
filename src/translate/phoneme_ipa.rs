@@ -479,7 +479,11 @@ pub(super) fn codes_to_ipa_with(
 /// that a fullwidth bracket in `before` stands for.
 fn line_is_blank(out: &str, before: &[PhonemeCode]) -> bool {
     let fullwidth = |k: &PhonemeCode| matches!(k.marker, Some(CodeMarker::Punctuation(p)) if super::is_fullwidth_bracket(p));
-    let line = out.rsplit('\n').next().unwrap_or_default();
+    let line = match out.chars().next_back() {
+        None | Some('\n') => "",
+        Some(' ') => out.rsplit('\n').next().unwrap_or_default(),
+        Some(_) => return false,
+    };
     line.is_empty() || line.chars().all(|c| c == ' ') && before.iter().any(fullwidth)
 }
 

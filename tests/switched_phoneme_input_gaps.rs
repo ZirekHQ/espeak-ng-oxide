@@ -42,6 +42,17 @@ fn a_lengthener_after_a_redundant_switch_lengthens_the_earlier_sound() {
 }
 
 #[test]
+fn a_later_span_is_decoded_under_the_table_a_switch_left_in_force() {
+    if !has_data() {
+        return;
+    }
+    let x = |t| run(&["-v", "en", "-q", "-x"], t);
+    assert_eq!(x("[[ _^_fr a ]] [[ i: ]]"), "(fr) a 'i:");
+    assert_eq!(x("[[ _^_fr a ]] [[ _^_en i: ]]"), "(fr) a (en) 'i:");
+    assert_eq!(x("[[ _^_fr a ]] [[ _^_fr i: ]]"), "(fr) a 'i:");
+}
+
+#[test]
 fn a_no_break_space_after_a_command_keeps_its_pause() {
     assert_eq!(
         run(&["-q", "-x"], "hello\u{1}175S\u{a0} world\u{1}0Y"),

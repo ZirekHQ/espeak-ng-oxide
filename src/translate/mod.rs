@@ -8865,6 +8865,14 @@ fn turned_into_blank(c: char) -> bool {
     matches!(c, '-' | '\'' | '_')
 }
 
+fn straight_apostrophe(c: char) -> char {
+    if c == '\u{2019}' {
+        '\''
+    } else {
+        c
+    }
+}
+
 /// Whether C deletes `c` before it splits the clause into words (`chars_ignore` and the
 /// variation selectors).
 fn dropped_before_words(c: char) -> bool {
@@ -14313,8 +14321,13 @@ pub(crate) fn build_translate_entries(
     }
     // Retag words whose translation is a language-switch marker so that
     // stress promotion skips them (they hold language bytes, not phonemes).
+    let mut table_in_force = false;
     for (token, e) in tokens.iter().zip(entries.iter_mut()) {
-        let switch_input = matches!(token, Token::InlinePhonemes(c, false) if has_switch_word(c));
+        let span_switches = matches!(token, Token::InlinePhonemes(c, false) if has_switch_word(c));
+        let plain_span = matches!(token, Token::InlinePhonemes(_, false));
+        let switch_input = span_switches || (plain_span && table_in_force);
+        table_in_force =
+            (table_in_force || span_switches) && !matches!(token, Token::ClauseBoundary(_));
         if e.kind == TranslateEntryKind::Word
             && (switch_input || e.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH))
         {
@@ -16043,6 +16056,7 @@ struct CodeBuilder<'a> {
     switch_cache: std::collections::HashMap<String, Translator>,
     char_name_cache: std::collections::HashMap<(String, char), Option<Vec<u8>>>,
     open_switch: Option<String>,
+    span_table: Option<String>,
     /// Tokens up to this index belong to the switched word before them (the `://` of `http`).
     taken_by_switched_word: usize,
     stream_tail: Option<letters::StreamTail>,
@@ -16097,6 +16111,7 @@ impl<'a> CodeBuilder<'a> {
             switch_cache: std::collections::HashMap::new(),
             char_name_cache: std::collections::HashMap::new(),
             open_switch: None,
+            span_table: None,
             taken_by_switched_word: 0,
             stream_tail: None,
             owners: Vec::new(),
@@ -16173,11 +16188,12 @@ impl<'a> CodeBuilder<'a> {
         let Some(Token::InlinePhonemes(content, _)) = self.clause.tokens.get(token_ix) else {
             return false;
         };
-        if !has_switch_word(content) {
+        if !has_switch_word(content) && self.span_table.is_none() {
             return false;
         }
         let base = self.own_table();
-        let (mut table, mut pending) = (base.clone(), None::<String>);
+        let start = self.span_table.clone().unwrap_or_else(|| base.clone());
+        let (mut table, mut pending) = (start, None::<String>);
         let mut codes = Vec::new();
         let mut lengthen_earlier = false;
         for word in content.split_whitespace() {
@@ -16214,7 +16230,9 @@ impl<'a> CodeBuilder<'a> {
         }
         if let Some(name) = pending.filter(|n| *n != table) {
             codes.extend([switch_word_marker(&name), end_word_code()]);
+            table = name;
         }
+        self.span_table = Some(table);
         if lengthen_earlier {
             self.lengthen_earlier_sound();
         }
@@ -17463,7 +17481,7 @@ fn kept_span(hay: &str, needle: &str, same: fn(char, char) -> bool) -> Option<(u
             rest.find(|&(_, c)| c == wanted || !dropped_before_words(c))
                 .is_some_and(|(at, c)| {
                     length = at + c.len_utf8();
-                    same(c, wanted)
+                    same(straight_apostrophe(c), wanted)
                 })
         });
         found.then_some((start, length))

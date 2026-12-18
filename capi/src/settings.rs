@@ -106,8 +106,9 @@ impl Settings {
             }
             _ => value,
         };
+        let changed = self.params.get(index) != Some(&new_value);
         self.params[index] = new_value;
-        if Self::reaches_running_call(index) {
+        if Self::reaches_running_call(index) && (changed || index == PARAM_INTONATION) {
             self.params_seq = self.params_seq.wrapping_add(1);
         }
         if index == PARAM_INTONATION {

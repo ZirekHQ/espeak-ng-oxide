@@ -400,3 +400,13 @@ fn long_clauses_keep_their_events() {
         0x4a6f_c166_6d44_40fe
     );
 }
+
+#[test]
+fn a_curly_apostrophe_word_keeps_its_own_span() {
+    let translator = Translator::new("en", Some(data())).expect("translator");
+    let words = translator
+        .text_to_ipa_words("don\u{2019}t don't")
+        .expect("words");
+    let spans: Vec<(usize, usize)> = words.iter().map(|w| (w.offset, w.length)).collect();
+    assert_eq!(spans, [(0, 7), (8, 5)]);
+}
