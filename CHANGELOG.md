@@ -59,6 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- When a callback writes a parameter while the C API speaks, the restarted call keeps the values an open `<prosody>` span set for the other parameters and applies a rate write to the clauses after it, as C's `SetParameter` does. A rate write above 250 words per minute inside an open rate span still differs in length from C (#256).
 - A `[[ ]]` span after a `_^_<lang>` switch is decoded under the switched table, and a repeated switch to that table is dropped, as in C (#179).
 - A word with a curly apostrophe keeps its own character span, the C API bumps its parameter sequence only when a value changes, and the IPA blank-line check no longer rescans the whole output.
 - A `[[ ]]` span that follows text in the voice's own table switches back to the carried table, a source `’` in `[[ ]]` input keeps its word span, and the C API restarts a running call when a write sets rate, volume, pitch, range or intonation to the value it already has (#179).

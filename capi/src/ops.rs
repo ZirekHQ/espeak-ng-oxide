@@ -425,7 +425,7 @@ fn render_clauses(
     let size = buffer_samples(job.buflength_ms, engine.sample_rate());
     let after_skip = Resumed {
         clauses: job.carried.clauses.saturating_sub(done.skipped_clauses),
-        samples: job.carried.samples,
+        ..job.carried
     };
     let events: Vec<Ev> = carried_events(after_skip)
         .into_iter()

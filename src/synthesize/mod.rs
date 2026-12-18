@@ -640,9 +640,9 @@ impl Synthesizer {
                 &self.voice,
                 &self.globals,
                 self.icon_budget.clone().unwrap_or_default(),
+                self.carried,
             )
-            .with_unspoken(self.unspoken)
-            .with_carried(self.carried),
+            .with_unspoken(self.unspoken),
         )
     }
 

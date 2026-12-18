@@ -250,11 +250,13 @@ impl Session {
             ops::settle_after_stop(&self.job, known, last, None)?;
             *base = process_globals().snapshot();
         }
+        let written = later.written_since(self.job.settings.params_seq);
         self.job.settings.adopt_params(&later);
         self.job.settings.params_seq = later.params_seq;
         self.job.carried = Resumed {
             clauses: at.clause,
             samples: at.samples,
+            written: Some(written),
         };
         Ok(())
     }

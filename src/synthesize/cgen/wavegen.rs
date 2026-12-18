@@ -346,6 +346,33 @@ impl Wavegen {
         }
     }
 
+    /// [`Self::resume`] for a pass that goes on after a callback's `SetParameter` calls: only the
+    /// embedded values of the parameters in `written` change, so a span the earlier clauses left
+    /// open keeps the others. The amplitude is recomputed only when the volume was written.
+    pub fn resume_written(
+        &mut self,
+        voice: WVoice,
+        configured: [i32; N_EMBEDDED_VALUES],
+        written: super::Written,
+        voice_changed: bool,
+    ) {
+        let mut kept = self.embedded_value;
+        if written.rate {
+            kept[EMBED_S] = configured[EMBED_S];
+            kept[EMBED_S2] = configured[EMBED_S2];
+        }
+        if written.pitch {
+            kept[EMBED_P] = configured[EMBED_P];
+        }
+        if written.volume {
+            kept[EMBED_A] = configured[EMBED_A];
+        }
+        if written.range {
+            kept[EMBED_R] = configured[EMBED_R];
+        }
+        self.resume(voice, kept, voice_changed, written.volume);
+    }
+
     /// `WavegenInit` on a generator that already ran: it resets the counters, the phase, the
     /// amplitudes, the embedded values and the Klatt synthesizer, and leaves the rest
     /// (harmonics, peaks, echo, breath, AGC) as the last call left it.

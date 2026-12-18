@@ -13,6 +13,7 @@ fn engine(clauses: usize) -> EspeakNg {
     e.set_carried_clauses(Resumed {
         clauses,
         samples: 0,
+        ..Resumed::default()
     });
     e
 }
