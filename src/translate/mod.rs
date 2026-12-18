@@ -18116,41 +18116,60 @@ fn insert_word_gaps(
         let next_stressed = following.is_some_and(|k| level.get(k).is_some_and(|&l| l >= 4));
         let insert = word_gap_phoneme(vowel_pause, word_gap, typ(prev), typ(next), next_stressed);
         if insert != 0 && phdata.get(insert).is_some() {
-            // The gap belongs to the *previous* word — upstream prints
-            // `bUondZ'O@-*no_| a`, with the pause before the word separator.
-            let mut at = last + 1;
-            while codes
-                .get(at)
-                .is_some_and(|c| c.code == crate::phoneme::PHON_LENGTHEN && !c.is_boundary)
-            {
-                at += 1;
-            }
-            let boundaries = codes
-                .iter()
-                .skip(at)
-                .take_while(|c| {
-                    (c.is_boundary
-                        || matches!(c.marker, Some(CodeMarker::Punctuation(_)))
-                        || (c.code == PHON_END_WORD && c.marker.is_none()))
-                        && c.clause_char.is_none()
-                })
-                .count();
-            let switch = codes.get(at + boundaries);
-            let hoist = closes_switch(switch, voice_lang);
-            let own_word =
-                hoist && switch.is_some_and(|c| c.own_word) && !in_sourceless_word(codes, last);
-            let mut moved = if hoist { boundaries } else { 0 };
-            if own_word {
-                inserts.push((at, insert, 0));
-                moved = 0;
-            }
-            if hoist {
-                at += boundaries + 1;
-            }
-            inserts.push((at, insert, moved));
+            inserts.extend(gap_placements(codes, last, insert, voice_lang));
         }
     }
+    apply_gap_inserts(codes, inserts);
+    insert_switch_start_gaps(codes, phdata, vowel_pause, word_gap);
+}
 
+/// Where the gap phoneme `insert` after the sound at `last` goes, as `(position, code,
+/// boundaries moved)`: two placements when the switched word owns the gap.
+///
+/// The gap belongs to the *previous* word: upstream prints `bUondZ'O@-*no_| a`, with the pause
+/// before the word separator.
+fn gap_placements(
+    codes: &[PhonemeCode],
+    last: usize,
+    insert: u8,
+    voice_lang: &str,
+) -> Vec<(usize, u8, usize)> {
+    use crate::phoneme::PHON_END_WORD;
+    let mut at = last + 1;
+    while codes
+        .get(at)
+        .is_some_and(|c| c.code == crate::phoneme::PHON_LENGTHEN && !c.is_boundary)
+    {
+        at += 1;
+    }
+    let boundaries = codes
+        .iter()
+        .skip(at)
+        .take_while(|c| {
+            (c.is_boundary
+                || matches!(c.marker, Some(CodeMarker::Punctuation(_)))
+                || (c.code == PHON_END_WORD && c.marker.is_none()))
+                && c.clause_char.is_none()
+        })
+        .count();
+    let switch = codes.get(at + boundaries);
+    let hoist = closes_switch(switch, voice_lang);
+    let own_word = hoist && switch.is_some_and(|c| c.own_word) && !in_sourceless_word(codes, last);
+    let mut moved = if hoist { boundaries } else { 0 };
+    let mut placed = Vec::new();
+    if own_word {
+        placed.push((at, insert, 0));
+        moved = 0;
+    }
+    if hoist {
+        at += boundaries + 1;
+    }
+    placed.push((at, insert, moved));
+    placed
+}
+
+/// Applies `inserts` from the last to the first, so `inserts` must ascend by position.
+fn apply_gap_inserts(codes: &mut Vec<PhonemeCode>, inserts: Vec<(usize, u8, usize)>) {
     for (at, code, moved) in inserts.into_iter().rev() {
         let boundaries: Vec<PhonemeCode> = codes.drain(at - 1 - moved..at - 1).collect();
         let at = at - moved;
@@ -18175,7 +18194,6 @@ fn insert_word_gaps(
         );
         codes.splice(at + 2..at + 2, boundaries);
     }
-    insert_switch_start_gaps(codes, phdata, vowel_pause, word_gap);
 }
 
 /// A switched word whose phonemes open with a word break starts two words in C: one at the

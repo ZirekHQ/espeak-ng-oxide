@@ -248,23 +248,7 @@ pub(super) fn codes_to_ipa_with(
     for (i, pc) in codes.iter().enumerate() {
         if let Some(CodeMarker::Punctuation(c)) = &pc.marker {
             if preserve_punctuation {
-                // An opening bracket or quote binds to the word that follows.
-                let opening = match c {
-                    '(' | '[' | '{' | '\u{201c}' | '\u{2018}' => true,
-                    '"' => !straight_quote_open,
-                    _ => false,
-                };
-                if *c == '"' {
-                    straight_quote_open = !straight_quote_open;
-                }
-                if opening && !out.is_empty() && !out.ends_with([' ', '\n']) {
-                    out.push(' ');
-                }
-                out.push(*c);
-                if opening {
-                    // Swallow the separator the tokenizer emits after it.
-                    continue;
-                }
+                write_punctuation(&mut out, *c, &mut straight_quote_open);
             }
             continue;
         }
@@ -388,33 +372,7 @@ pub(super) fn codes_to_ipa_with(
                     && phdata
                         .get(code)
                         .is_some_and(|p| p.typ == crate::phoneme::PH_PAUSE);
-                let name = match &last_sound {
-                    // C writes the lengthener and the syllabic marker through the
-                    // phoneme's own entry, so a declared IPA name is printed again.
-                    Some((prev, prev_nb))
-                        if (code == PHON_LENGTHEN
-                            || (code == PHON_SYLLABIC
-                                && phdata.get(*prev).is_some_and(|p| p.typ != 2))) =>
-                    {
-                        program_ipa_name(phdata, *prev, prev_nb)
-                            .unwrap_or_else(|| write_ph_mnemonic_ipa(phdata, code, &nb))
-                    }
-                    // A tone is written through its vowel's entry as well: the
-                    // vowel's declared IPA name again, else the tone's mnemonic
-                    // (never the `ipa` of the tone itself).
-                    Some((prev, prev_nb))
-                        if phdata
-                            .get(code)
-                            .is_some_and(|p| p.typ == 1 && p.program != 0)
-                            && segment.get(*prev).is_some_and(|p| p.typ == 2) =>
-                    {
-                        program_ipa_name(segment, *prev, prev_nb).unwrap_or_else(|| {
-                            let mnemonic = phdata.get(code).map_or(0, |p| p.mnemonic);
-                            mnemonic_to_ipa_c(mnemonic, false)
-                        })
-                    }
-                    _ => write_ph_mnemonic_ipa(phdata, code, &nb),
-                };
+                let name = phoneme_ipa_name(last_sound.as_ref(), code, phdata, segment, &nb);
                 if code != PHON_SYLLABIC && code != PHON_LENGTHEN {
                     last_sound = Some((code, nb));
                 }
@@ -443,6 +401,73 @@ pub(super) fn codes_to_ipa_with(
     }
 
     out.push_str(&pending_stress);
+    let empty_clauses = super::trailing_ipa_clause_ends(codes).saturating_sub(1);
+    finish_ipa_lines(
+        out,
+        sep,
+        (empty_word_mark, leading_space_mark),
+        empty_clauses,
+    )
+}
+
+fn write_punctuation(out: &mut String, c: char, straight_quote_open: &mut bool) {
+    // An opening bracket or quote binds to the word that follows.
+    let opening = match c {
+        '(' | '[' | '{' | '\u{201c}' | '\u{2018}' => true,
+        '"' => !*straight_quote_open,
+        _ => false,
+    };
+    if c == '"' {
+        *straight_quote_open = !*straight_quote_open;
+    }
+    if opening && !out.is_empty() && !out.ends_with([' ', '\n']) {
+        out.push(' ');
+    }
+    out.push(c);
+}
+
+/// The IPA name for `code`, given the sound before it.
+fn phoneme_ipa_name(
+    last_sound: Option<&(u8, Neighbours)>,
+    code: u8,
+    phdata: &PhonemeData,
+    segment: &PhonemeData,
+    nb: &Neighbours,
+) -> String {
+    match last_sound {
+        // C writes the lengthener and the syllabic marker through the
+        // previous sound's entry, so its declared IPA name is printed again.
+        Some((prev, prev_nb))
+            if (code == PHON_LENGTHEN
+                || (code == PHON_SYLLABIC && phdata.get(*prev).is_some_and(|p| p.typ != 2))) =>
+        {
+            program_ipa_name(phdata, *prev, prev_nb)
+                .unwrap_or_else(|| write_ph_mnemonic_ipa(phdata, code, nb))
+        }
+        // A tone is written through its vowel's entry as well: the
+        // vowel's declared IPA name again, else the tone's mnemonic
+        // (never the `ipa` of the tone itself).
+        Some((prev, prev_nb))
+            if phdata
+                .get(code)
+                .is_some_and(|p| p.typ == 1 && p.program != 0)
+                && segment.get(*prev).is_some_and(|p| p.typ == 2) =>
+        {
+            program_ipa_name(segment, *prev, prev_nb).unwrap_or_else(|| {
+                let mnemonic = phdata.get(code).map_or(0, |p| p.mnemonic);
+                mnemonic_to_ipa_c(mnemonic, false)
+            })
+        }
+        _ => write_ph_mnemonic_ipa(phdata, code, nb),
+    }
+}
+
+fn finish_ipa_lines(
+    mut out: String,
+    sep: Option<char>,
+    (empty_word_mark, leading_space_mark): (char, char),
+    empty_clauses: usize,
+) -> String {
     // As in `-x`: a suppressed clause boundary leaves doubled separators behind,
     // and word boundaries either side of a clause break leave stray edge spaces.
     // With a space separator the doubling is upstream's own.
@@ -451,7 +476,6 @@ pub(super) fn codes_to_ipa_with(
             out = out.replace("  ", " ");
         }
     }
-    let _ = straight_quote_open;
     out.retain(|c| c != empty_word_mark);
     let kept: Vec<String> = out
         .split('\n')
@@ -467,7 +491,6 @@ pub(super) fn codes_to_ipa_with(
             }
         })
         .collect();
-    let empty_clauses = super::trailing_ipa_clause_ends(codes).saturating_sub(1);
     format!(
         "{}{}",
         kept.join("\n").trim_end(),
