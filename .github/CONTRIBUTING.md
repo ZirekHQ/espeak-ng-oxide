@@ -97,3 +97,7 @@ Signed commits are marked Verified on GitHub. See
 
 Keep the copyright notices in `README.md` and in source headers when you copy or modify code. The port
 follows the C sources closely and is a derivative of eSpeak NG.
+
+## Org rules
+
+Every ZirekHQ repository follows the [org rules](https://github.com/ZirekHQ/.github/blob/main/AGENTS.md): nothing derived from eSpeak NG outside espeak-ng-oxide, pronunciation rules and word lists in eDeng, a named source and licence for every language data file, and one owning repository per feature. The [decision records](https://github.com/ZirekHQ/.github/blob/main/docs/decisions/README.md) explain why.
