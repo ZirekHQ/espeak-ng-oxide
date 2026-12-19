@@ -151,17 +151,23 @@ impl Session {
         Ok((rendered, flow))
     }
 
-    fn settle(&self, rendered: &Rendered, known: &[i32], clause: usize, samples: usize) {
+    fn settle(
+        &self,
+        rendered: &Rendered,
+        known: &[i32],
+        clause: usize,
+        samples: usize,
+    ) -> espeak_ng::Result<()> {
         let total: usize = rendered
             .clauses
             .get(clause)
             .map_or(0, |b| b.iter().map(|x| x.samples.len()).sum());
-        let _ = ops::settle_after_stop(
+        ops::settle_after_stop(
             &self.job,
             known,
             clause,
             (samples < total).then_some(samples),
-        );
+        )
     }
 
     /// One pass from the state `base`; where to restart, or `None` when done.
@@ -199,7 +205,7 @@ impl Session {
             })),
             Flow::Stopped { clause, samples } => {
                 globals.restore(base);
-                self.settle(&rendered, known, clause, samples);
+                self.settle(&rendered, known, clause, samples)?;
                 with_state(|s| {
                     if intonation_before == Some(s.settings.intonation_seq) {
                         ops::keep_tone_flags_through(&mut s.settings, &rendered, clause);
