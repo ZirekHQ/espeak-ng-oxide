@@ -4345,6 +4345,10 @@ pub struct WordResult {
     /// Phonemes of an ending flagged `SUFX_T`, held back from a deferred-stress
     /// result so the caller adds them after the stress is placed.
     pub late_suffix: Vec<u8>,
+    /// For a `phonSWITCH` result: the bytes the named language translates, when
+    /// they differ from the word.  C restores only the first `N_WORD_BYTES` of a
+    /// word whose letters its rules folded, so these bytes can end in part of a letter.
+    pub switched_word: Option<Vec<u8>>,
 }
 
 /// The peeled-prefix run at the front of a deferred [`WordResult`].
@@ -4449,7 +4453,7 @@ fn dutch_suffix_doubles_vowel(stem: &str, dict: &Dictionary) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn confirm_prefix(
     result: crate::dictionary::rules::RulesResult,
-    word: &str,
+    word: &[u8],
     word_buf: &[u8],
     word_start: usize,
     word_flags: u32,
@@ -4493,7 +4497,7 @@ fn confirm_prefix(
         return result;
     };
     let mut stem_buf = vec![b' '];
-    stem_buf.extend_from_slice(stem.as_bytes());
+    stem_buf.extend_from_slice(&stem);
     stem_buf.extend_from_slice(&[b' ', 0]);
     let stem_verb = verb_after(expect_verb, suffix_only.end_type);
     let without_suffix = run(&stem_buf, 1, word_flags, stem_verb);
@@ -4515,8 +4519,8 @@ fn verb_after(expect_verb: bool, end_type: u32) -> bool {
 /// entry's phonemes with the suffix's added, and the entry's flags.
 #[allow(clippy::too_many_arguments)]
 fn prefix_with_stem_listed(
-    word: &str,
-    stem: &str,
+    word: &[u8],
+    stem: &[u8],
     stem_word_flags: u32,
     rules_flags: u32,
     dict: &Dictionary,
@@ -4525,7 +4529,7 @@ fn prefix_with_stem_listed(
     expect: PosExpect,
 ) -> Option<(Vec<u8>, u32)> {
     let mut buf = vec![b' '];
-    buf.extend_from_slice(stem.as_bytes());
+    buf.extend_from_slice(stem);
     buf.extend_from_slice(&[b' ', 0]);
     let (mut vowels, mut stressed) = (0i32, 0i32);
     let rules = translate_rules_phdata(
@@ -4554,7 +4558,8 @@ fn prefix_with_stem_listed(
         dict_condition: lang_opts.dict_condition,
         ..Default::default()
     };
-    let hit = lookup(dict, &whole, &ctx).filter(|h| !h.phonemes.is_empty())?;
+    let whole = std::str::from_utf8(&whole).ok()?;
+    let hit = lookup(dict, whole, &ctx).filter(|h| !h.phonemes.is_empty())?;
     let mut phonemes = Vec::new();
     append_raw_phonemes(&mut phonemes, &hit.phonemes);
     append_raw_phonemes(&mut phonemes, &rules.end_phonemes);
@@ -4562,57 +4567,85 @@ fn prefix_with_stem_listed(
     Some((phonemes, hit.flags1.0))
 }
 
-fn remove_standard_prefix(word: &str, end_type: u32) -> Option<(String, u32)> {
+fn is_utf8_continuation(b: u8) -> bool {
+    b & 0xc0 == 0x80
+}
+
+fn remove_standard_prefix(word: &[u8], end_type: u32) -> Option<(Vec<u8>, u32)> {
     if end_type & SUFX_P == 0 {
         return None;
     }
-    let n_chars = (end_type & 0x3f) as usize;
-    if n_chars == 0 {
+    let letters = (end_type & 0x3f) as usize;
+    if letters == 0 {
         return None;
     }
-    let cut_end = word
-        .char_indices()
-        .nth(n_chars.saturating_sub(1))
-        .map(|(idx, c)| idx + c.len_utf8());
-    let start_after = cut_end?;
-    if start_after > word.len() {
-        return None;
+    let mut start_after = 0;
+    for _ in 0..letters {
+        if start_after >= word.len() {
+            return None;
+        }
+        start_after += 1;
+        while word
+            .get(start_after)
+            .copied()
+            .is_some_and(is_utf8_continuation)
+        {
+            start_after += 1;
+        }
     }
-    Some((word[start_after..].to_string(), FLAG_PREFIX_REMOVED))
+    Some((word.get(start_after..)?.to_vec(), FLAG_PREFIX_REMOVED))
 }
 
+/// Where the last `letters` letters of `word` start, counted as C's `RemoveEnding` counts
+/// them: each lead byte with the continuation bytes after it.
+fn ending_start(word: &[u8], letters: usize) -> Option<usize> {
+    let mut start = word.len();
+    for _ in 0..letters {
+        start = start.checked_sub(1)?;
+        while start > 0 && word.get(start).copied().is_some_and(is_utf8_continuation) {
+            start -= 1;
+        }
+    }
+    Some(start)
+}
+
+/// C's `RemoveEnding`.
 fn remove_standard_suffix(
-    word: &str,
+    word: &[u8],
     end_type: u32,
     dict: &Dictionary,
-) -> Option<(String, u32, u32)> {
-    let suffix_len_chars = (end_type & 0x3f) as usize;
-    if suffix_len_chars == 0 {
+) -> Option<(Vec<u8>, u32, u32)> {
+    let letters = (end_type & 0x3f) as usize;
+    if letters == 0 {
         return None;
     }
+    let word: Vec<u8> = word
+        .iter()
+        .map(|&b| {
+            if b == crate::dictionary::REPLACED_E {
+                b'e'
+            } else {
+                b
+            }
+        })
+        .collect();
+    let (stem, ending) = word.split_at(ending_start(&word, letters)?);
+    let mut stem = stem.to_vec();
 
-    let mut chars: Vec<char> = word.chars().collect();
-    if suffix_len_chars > chars.len() {
-        return None;
-    }
-
-    let suffix_start = chars.len() - suffix_len_chars;
-    let ending: String = chars.split_off(suffix_start).into_iter().collect();
-
-    if let Some(c) = chars
+    if let Some(c) = stem
         .last_mut()
-        .filter(|c| (end_type & SUFX_I) != 0 && **c == 'i')
+        .filter(|c| (end_type & SUFX_I) != 0 && **c == b'i')
     {
-        *c = 'y';
+        *c = b'y';
     }
 
-    let mut stem: String = chars.iter().collect();
     let mut end_flags = (end_type & 0xfff0) | FLAG_SUFX;
 
     if (end_type & SUFX_E) != 0 {
+        let text = String::from_utf8_lossy(&stem).into_owned();
         match dict.lang.as_str() {
-            "en" if english_suffix_needs_e(&stem, dict) => {
-                stem.push('e');
+            "en" if english_suffix_needs_e(&text, dict) => {
+                stem.push(b'e');
                 end_flags |= FLAG_SUFX_E_ADDED;
             }
             // Dutch spells a long vowel doubled in a closed syllable, so taking
@@ -4621,21 +4654,19 @@ fn remove_standard_suffix(
             // and not `Qr'Ad@n`.  C's own test (`RemoveEnding`, the `nl` branch)
             // is: the stem ends ASCII vowel + consonant and the letter before
             // the vowel is not itself a vowel.
-            "nl" if dutch_suffix_doubles_vowel(&stem, dict) => {
-                let mut chars: Vec<char> = stem.chars().collect();
-                if let [.., vowel, _] = *chars.as_slice() {
-                    chars.insert(chars.len() - 1, vowel);
+            "nl" if dutch_suffix_doubles_vowel(&text, dict) => {
+                if let [.., vowel, _] = *stem.as_slice() {
+                    stem.insert(stem.len() - 1, vowel);
                 }
-                stem = chars.into_iter().collect();
             }
             _ => {}
         }
     }
 
-    if ending == "s" || ending == "es" {
+    if ending == b"s" || ending == b"es" {
         end_flags |= FLAG_SUFX_S;
     }
-    if ending.starts_with('\'') {
+    if ending.starts_with(b"'") {
         end_flags &= !FLAG_SUFX;
     }
 
@@ -6276,6 +6307,7 @@ fn try_ordinal_number(
             prefix: None,
             skip_words: 0,
             late_suffix: Vec::new(),
+            switched_word: None,
         });
     }
     let groups = split_scale_groups(digits, grammar);
@@ -6296,6 +6328,7 @@ fn try_ordinal_number(
             prefix: None,
             skip_words: 0,
             late_suffix: Vec::new(),
+            switched_word: None,
         });
     }
     // For a zero value there is no non-zero group; fall back to the *last* group
@@ -6344,6 +6377,7 @@ fn try_ordinal_number(
         prefix: None,
         skip_words: 0,
         late_suffix: Vec::new(),
+        switched_word: None,
     })
 }
 
@@ -6562,6 +6596,7 @@ fn translate_number_token_untoned(
                 prefix: None,
                 skip_words: 0,
                 late_suffix: Vec::new(),
+                switched_word: None,
             })
         }
         NumberToken::Cardinal(digits) | NumberToken::Grouped(digits)
@@ -6578,6 +6613,7 @@ fn translate_number_token_untoned(
                 prefix: None,
                 skip_words: 0,
                 late_suffix: Vec::new(),
+                switched_word: None,
             })
         }
         NumberToken::Decimal {
@@ -6597,6 +6633,7 @@ fn translate_number_token_untoned(
                 prefix: None,
                 skip_words: 0,
                 late_suffix: Vec::new(),
+                switched_word: None,
             })
         }
         NumberToken::Ordinal(ordinal) => {
@@ -6639,6 +6676,7 @@ fn translate_number_token_untoned(
                 prefix: None,
                 skip_words: 0,
                 late_suffix: Vec::new(),
+                switched_word: None,
             })
         }
         NumberToken::Cardinal(digits) if reads_digit_by_digit(digits, grammar) => {
@@ -6651,6 +6689,7 @@ fn translate_number_token_untoned(
                 prefix: None,
                 skip_words: 0,
                 late_suffix: Vec::new(),
+                switched_word: None,
             })
         }
         _ => {
@@ -6675,6 +6714,7 @@ fn translate_number_token_untoned(
                     prefix: None,
                     skip_words: 0,
                     late_suffix: Vec::new(),
+                    switched_word: None,
                 });
             }
             let leading_break = match token {
@@ -6716,6 +6756,7 @@ fn translate_number_token_untoned(
                 prefix: None,
                 skip_words: 0,
                 late_suffix: Vec::new(),
+                switched_word: None,
             })
         }
     }
@@ -6979,6 +7020,7 @@ fn emoji_parts_fallback(
         prefix: None,
         skip_words: 0,
         late_suffix: Vec::new(),
+        switched_word: None,
     }
 }
 
@@ -7065,7 +7107,7 @@ const FLAG_UNSTRESS_END: u32 = 1 << 11;
 /// `s'I2zI2z` instead of `'EsI2zI2z`.
 #[allow(clippy::too_many_arguments)]
 fn peel_stacked_suffixes(
-    word: &str,
+    word: &[u8],
     result: &crate::dictionary::rules::RulesResult,
     dict: &Dictionary,
     letter_bits: &[u8; 256],
@@ -7076,7 +7118,7 @@ fn peel_stacked_suffixes(
     /// Same bound as C's prefix loop; no real word stacks this many suffixes.
     const MAX_SUFFIXES: usize = 50;
 
-    let mut cur_word = word.to_string();
+    let mut cur_word = word.to_vec();
     let mut cur_end_type = result.end_type;
     let mut end_phonemes: Vec<u8> = result.end_phonemes.to_vec();
     let mut stem_phonemes: Option<Vec<u8>> = None;
@@ -7094,7 +7136,7 @@ fn peel_stacked_suffixes(
 
         let mut stem_buf = Vec::with_capacity(stem.len() + 3);
         stem_buf.push(b' ');
-        stem_buf.extend_from_slice(stem.as_bytes());
+        stem_buf.extend_from_slice(&stem);
         stem_buf.push(b' ');
         stem_buf.push(0);
         verb = verb_after(verb, cur_end_type);
@@ -7158,7 +7200,7 @@ struct PeeledSuffixes {
     /// C's `expect_verb` after the endings removed on the way.
     verb: bool,
     /// The innermost stem still to translate.
-    word: String,
+    word: Vec<u8>,
     /// That stem's own ending type.
     end_type: u32,
     /// Every suffix's phonemes, innermost first.
@@ -7370,6 +7412,7 @@ fn word_to_phonemes_inner(
                     prefix: None,
                     skip_words: 0,
                     late_suffix: Vec::new(),
+                    switched_word: None,
                 };
             }
         }
@@ -7522,6 +7565,7 @@ fn word_to_phonemes_inner(
                         prefix: None,
                         skip_words: result.skipwords,
                         late_suffix: Vec::new(),
+                        switched_word: None,
                     };
                 }
             }
@@ -7546,6 +7590,7 @@ fn word_to_phonemes_inner(
                     prefix: None,
                     skip_words: result.skipwords,
                     late_suffix: Vec::new(),
+                    switched_word: None,
                 };
             }
             let mut phonemes = result.phonemes.clone();
@@ -7557,6 +7602,7 @@ fn word_to_phonemes_inner(
                     prefix: None,
                     skip_words: 0,
                     late_suffix: Vec::new(),
+                    switched_word: None,
                 };
             }
             // Apply stress placement
@@ -7584,6 +7630,7 @@ fn word_to_phonemes_inner(
                 prefix: None,
                 skip_words: result.skipwords,
                 late_suffix: Vec::new(),
+                switched_word: None,
             };
         }
     }
@@ -7603,10 +7650,96 @@ fn word_to_phonemes_inner(
         }
     }
 
+    translate_word_rules(
+        word.as_bytes(),
+        letters::Ctx {
+            dict,
+            phdata,
+            stress: stress_opts,
+            options: lang_opts,
+        },
+        RuleFlags {
+            word: rule_word_flags,
+            rules: rules_flags,
+            from_lookup: dict_flags_from_lookup,
+        },
+        expect,
+    )
+}
+
+/// The word flags [`translate_word_rules`] passes to C's `TranslateRules`.
+#[derive(Clone, Copy)]
+struct RuleFlags {
+    /// The caller's word flags.
+    word: u32,
+    /// The flags `TranslateRules` gets as `dict_flags`.
+    rules: u32,
+    /// The flags of the word's own list entry, 0 when it has none.
+    from_lookup: u32,
+}
+
+/// A stem C's `RemoveEnding` left behind.  A stem that is not UTF-8 holds a byte
+/// of a letter C's word buffer cut; no list entry can match it, so it goes
+/// straight to the rules.
+fn translate_stem(stem: &[u8], c: letters::Ctx, word_flags: u32, expect: PosExpect) -> WordResult {
+    match std::str::from_utf8(stem) {
+        Ok(stem) => word_to_phonemes_inner(
+            stem, c.dict, c.phdata, c.stress, c.options, word_flags, expect,
+        ),
+        Err(_) => {
+            let flags = RuleFlags {
+                word: word_flags,
+                rules: expect.word_flags,
+                from_lookup: 0,
+            };
+            translate_word_rules(stem, c, flags, expect)
+        }
+    }
+}
+
+/// The word C's `TranslateRules` left at `start` of its buffer.
+fn left_word_at(buf: &[u8], start: usize) -> Vec<u8> {
+    buf.get(start..)
+        .unwrap_or_default()
+        .iter()
+        .take_while(|&&b| b != b' ' && b != 0)
+        .copied()
+        .collect()
+}
+
+/// The word C's `TranslateWord2` hands to the language a `phonSWITCH` names: its
+/// `word_copy` puts back the first `N_WORD_BYTES` bytes, and the rest stays as
+/// `TranslateRules` left it.  `None` when that is the word itself.
+fn switched_word(word: &[u8], left: &[u8]) -> Option<Vec<u8>> {
+    let kept = word.len().min(crate::dictionary::N_WORD_BYTES);
+    let mut switched = word.get(..kept).unwrap_or_default().to_vec();
+    switched.extend_from_slice(left.get(kept..).unwrap_or_default());
+    (switched != word).then_some(switched)
+}
+
+/// The letter-to-sound half of C's `TranslateWord3`: the rules, then the prefix
+/// or suffix they found removed and the stem translated again.
+fn translate_word_rules(
+    word: &[u8],
+    c: letters::Ctx,
+    flags: RuleFlags,
+    expect: PosExpect,
+) -> WordResult {
+    let letters::Ctx {
+        dict,
+        phdata,
+        stress: stress_opts,
+        options: lang_opts,
+    } = c;
+    let RuleFlags {
+        word: rule_word_flags,
+        rules: rules_flags,
+        from_lookup: dict_flags_from_lookup,
+    } = flags;
     // `-X`: announce the word before its rule matches, as C's `TranslateWord`
     // does.  Only top-level words (a recursive expansion keeps the same header).
     if crate::dictionary::rules::trace_enabled() && rule_word_flags == 0 {
-        crate::dictionary::rules::trace_word(word);
+        crate::dictionary::rules::trace_word(&String::from_utf8_lossy(word));
     }
 
     // Fall back to translation rules (potentially using dict flags from FLAGS-only entry)
@@ -7637,7 +7770,7 @@ fn word_to_phonemes_inner(
     let prev = expect.prev_letters.split(|&b| b == 0).next().unwrap_or(&[]);
     word_buf.extend_from_slice(prev);
     let word_start = word_buf.len();
-    word_buf.extend_from_slice(word.as_bytes());
+    word_buf.extend_from_slice(word);
     word_buf.push(b' ');
     let next = expect.next_word.split(|&b| b == 0).next().unwrap_or(&[]);
     if !next.is_empty() {
@@ -7650,7 +7783,7 @@ fn word_to_phonemes_inner(
     // (`dict_flags[0]`), which is what lets a `$w_alt<n>` rule condition see a
     // flags-only entry: `en_list`'s `banana $alt3` is what selects the `a#`
     // rule, giving upstream's `ba#n'A:n@`.
-    let result = translate_rules_phdata(
+    let mut result = translate_rules_phdata(
         dict,
         &word_buf,
         word_start, // past the leading space and any in-word pre-context
@@ -7663,6 +7796,12 @@ fn word_to_phonemes_inner(
         Some(phdata),
         expect.verb,
     );
+    // The rest of `TranslateWord3` reads the buffer as `TranslateRules` left it.
+    let original = word;
+    let left = result.buffer.take();
+    let left_word = left.as_deref().map(|buf| left_word_at(buf, word_start));
+    let word = left_word.as_deref().unwrap_or(original);
+    let word_buf = left.unwrap_or(word_buf);
     let result = confirm_prefix(
         result,
         word,
@@ -7675,7 +7814,9 @@ fn word_to_phonemes_inner(
         phdata,
         expect.verb,
     );
-    if result.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH) && result.phonemes.len() > 2 {
+    let switches = result.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH);
+    let switched = switches.then(|| switched_word(original, word)).flatten();
+    if switches && result.phonemes.len() > 2 {
         return WordResult {
             phonemes: result.phonemes.clone(),
             dict_flags: 0,
@@ -7683,6 +7824,7 @@ fn word_to_phonemes_inner(
             prefix: None,
             skip_words: 0,
             late_suffix: Vec::new(),
+            switched_word: switched,
         };
     }
 
@@ -7729,13 +7871,14 @@ fn word_to_phonemes_inner(
 
     // A lone letter the rules don't cover is spoken as its name, built from the
     // accent tables when it has none (C's `LookupLetter` fallback).
-    if result.spellword
-        && rule_word_flags == 0
-        && word.chars().count() == 1
-        && result.phonemes.iter().all(|&b| b == 0)
-    {
-        if let Some(c) = word.chars().next() {
-            let mut phonemes = accented_letter_phonemes(c, dict, phdata, stress_opts, lang_opts);
+    let lone_letter = std::str::from_utf8(word)
+        .ok()
+        .filter(|w| w.chars().count() == 1)
+        .and_then(|w| w.chars().next());
+    if result.spellword && rule_word_flags == 0 && result.phonemes.iter().all(|&b| b == 0) {
+        if let Some(letter) = lone_letter {
+            let mut phonemes =
+                accented_letter_phonemes(letter, dict, phdata, stress_opts, lang_opts);
             if !phonemes.is_empty() {
                 phonemes.push(0);
                 set_word_stress(
@@ -7753,6 +7896,7 @@ fn word_to_phonemes_inner(
                     prefix: None,
                     skip_words: 0,
                     late_suffix: Vec::new(),
+                    switched_word: None,
                 };
             }
         }
@@ -7787,12 +7931,9 @@ fn word_to_phonemes_inner(
             if let Some((stem, stem_word_flags)) = remove_standard_prefix(word, result.end_type) {
                 let mut prefix_ph = Vec::new();
                 append_raw_phonemes(&mut prefix_ph, &result.end_phonemes);
-                let stem_wr = word_to_phonemes_inner(
+                let stem_wr = translate_stem(
                     &stem,
-                    dict,
-                    phdata,
-                    stress_opts,
-                    lang_opts,
+                    c,
                     stem_word_flags,
                     PosExpect {
                         verb: verb_after(expect.verb, result.end_type),
@@ -7870,7 +8011,7 @@ fn word_to_phonemes_inner(
                 phdata,
                 expect.verb,
             );
-            let word = peeled.word.as_str();
+            let word = peeled.word.as_slice();
             let result_end_type = peeled.end_type;
             let expect = PosExpect {
                 verb: verb_after(peeled.verb, result_end_type),
@@ -7881,20 +8022,22 @@ fn word_to_phonemes_inner(
             if let Some((stem, end_flags, stem_word_flags)) =
                 remove_standard_suffix(word, result_end_type, dict)
             {
-                let stem_lookup = lookup(
-                    dict,
-                    &stem,
-                    &LookupCtx {
-                        // $atend entries apply only at clause end; lookup_symbol: true would bypass that gate for a stem.
-                        lookup_symbol: false,
-                        end_flags,
-                        expect_verb: expect.verb,
-                        expect_noun: expect.noun,
-                        expect_past: expect.past,
-                        dict_condition: lang_opts.dict_condition,
-                        ..Default::default()
-                    },
-                );
+                let stem_lookup = std::str::from_utf8(&stem).ok().and_then(|stem| {
+                    lookup(
+                        dict,
+                        stem,
+                        &LookupCtx {
+                            // $atend entries apply only at clause end; lookup_symbol: true would bypass that gate for a stem.
+                            lookup_symbol: false,
+                            end_flags,
+                            expect_verb: expect.verb,
+                            expect_noun: expect.noun,
+                            expect_past: expect.past,
+                            dict_condition: lang_opts.dict_condition,
+                            ..Default::default()
+                        },
+                    )
+                });
 
                 let mut combined = Vec::new();
                 let mut used_stem = false;
@@ -7936,7 +8079,7 @@ fn word_to_phonemes_inner(
                 if !used_stem && !no_retranslate {
                     let mut stem_buf = Vec::with_capacity(stem.len() + 3);
                     stem_buf.push(b' ');
-                    stem_buf.extend_from_slice(stem.as_bytes());
+                    stem_buf.extend_from_slice(&stem);
                     stem_buf.push(b' ');
                     stem_buf.push(0);
 
@@ -7959,16 +8102,7 @@ fn word_to_phonemes_inner(
                     // `be-`, `ge-`); the rules stop at it, so hand that case to
                     // the full word translator instead of keeping the fragment.
                     let stem_phonemes = if stem_rules.end_type & SUFX_P != 0 {
-                        word_to_phonemes_inner(
-                            &stem,
-                            dict,
-                            phdata,
-                            stress_opts,
-                            lang_opts,
-                            stem_word_flags,
-                            expect,
-                        )
-                        .phonemes
+                        translate_stem(&stem, c, stem_word_flags, expect).phonemes
                     } else {
                         combine_rules_result(&stem_rules)
                     };
@@ -8038,6 +8172,7 @@ fn word_to_phonemes_inner(
                 prefix: peeled,
                 skip_words: 0,
                 late_suffix,
+                switched_word: switched,
             };
         }
         if !stress_done {
@@ -8084,6 +8219,7 @@ fn word_to_phonemes_inner(
             prefix: None,
             skip_words: 0,
             late_suffix: Vec::new(),
+            switched_word: switched,
         };
     }
 
@@ -8095,6 +8231,7 @@ fn word_to_phonemes_inner(
         prefix: None,
         skip_words: 0,
         late_suffix: Vec::new(),
+        switched_word: None,
     }
 }
 
@@ -8171,6 +8308,8 @@ pub(crate) struct TranslateEntry {
     pub(crate) word_group: Option<usize>,
     /// C's `spell_word` route (`SpeakIndividualLetters`) returned before the emphasis stress change.
     pub(crate) spelled: bool,
+    /// [`WordResult::switched_word`]: the bytes the language a `phonSWITCH` names reads.
+    pub(crate) switched_word: Option<Vec<u8>>,
 }
 
 impl TranslateEntry {
@@ -10972,6 +11111,7 @@ fn letter_word_phonemes(
         prefix: None,
         skip_words: 0,
         late_suffix: Vec::new(),
+        switched_word: None,
     }
 }
 
@@ -13264,6 +13404,7 @@ fn symbol_run_word(
                 prefix: None,
                 skip_words: 0,
                 late_suffix: Vec::new(),
+                switched_word: None,
             };
         }
     };
@@ -13278,6 +13419,7 @@ fn symbol_run_word(
         prefix: None,
         skip_words: 0,
         late_suffix: Vec::new(),
+        switched_word: None,
     }
 }
 
@@ -13544,6 +13686,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: None,
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                 });
             }
             _ if run_word.is_some() => {
@@ -13562,6 +13705,7 @@ pub(crate) fn build_translate_entries(
                         word_lower: Some(run),
                         word_group: None,
                         spelled: false,
+                        switched_word: None,
                     });
                 }
             }
@@ -13573,6 +13717,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: None,
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list: false,
                 });
             }
@@ -13588,6 +13733,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: None,
                     word_group: spelled.get(token_ix).copied().flatten(),
                     spelled: false,
+                    switched_word: None,
                 });
             }
             Token::Word(word) => {
@@ -13758,6 +13904,7 @@ pub(crate) fn build_translate_entries(
                             word_group: spelled.get(token_ix).copied().flatten(),
                             spelled: true,
                             found_in_list: false,
+                            switched_word: None,
                         });
                         continue;
                     }
@@ -13793,6 +13940,7 @@ pub(crate) fn build_translate_entries(
                         word_lower: Some(word.clone()),
                         word_group: None,
                         spelled: false,
+                        switched_word: None,
                         found_in_list: false,
                     });
                     prev_word = None;
@@ -13848,6 +13996,7 @@ pub(crate) fn build_translate_entries(
                             word_lower: Some(word.clone()),
                             word_group: None,
                             spelled: false,
+                            switched_word: None,
                             found_in_list: false,
                         });
                         prev_word = None;
@@ -14066,6 +14215,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: Some(lower),
                     word_group: spelled.get(token_ix).copied().flatten(),
                     spelled: spelled_by_letters,
+                    switched_word: wr.switched_word,
                 });
             }
             Token::Number(token) => {
@@ -14107,6 +14257,7 @@ pub(crate) fn build_translate_entries(
                             word_lower: Some(word),
                             word_group: None,
                             spelled: false,
+                            switched_word: None,
                             found_in_list: false,
                         });
                         continue;
@@ -14124,6 +14275,7 @@ pub(crate) fn build_translate_entries(
                         word_lower: Some(token.surface().to_string().to_lowercase()),
                         word_group: None,
                         spelled: false,
+                        switched_word: None,
                     });
                     continue;
                 }
@@ -14152,6 +14304,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: Some(token.surface().to_string().to_lowercase()),
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                 });
             }
             Token::DigitColon { before, after } => {
@@ -14171,6 +14324,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: Some(":".to_string()),
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list: wr.found_in_list,
                 });
             }
@@ -14196,6 +14350,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: Some(text.to_lowercase()),
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list: false,
                 });
             }
@@ -14217,6 +14372,7 @@ pub(crate) fn build_translate_entries(
                         prefix: None,
                         skip_words: 0,
                         late_suffix: Vec::new(),
+                        switched_word: None,
                     }
                 } else {
                     translate_number_token(&number, dict, phdata, stress_opts, &grammar, &speak)
@@ -14231,6 +14387,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: Some(digits.clone()),
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list: wr.found_in_list,
                 });
             }
@@ -14247,6 +14404,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: None,
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list: true,
                 });
             }
@@ -14275,6 +14433,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: None,
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list: false,
                 });
             }
@@ -14290,6 +14449,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: None,
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list: false,
                 });
             }
@@ -14319,6 +14479,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: Some(c.to_string()),
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list,
                 });
             }
@@ -14332,6 +14493,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: None,
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list: false,
                 });
             }
@@ -14406,6 +14568,7 @@ pub(crate) fn build_translate_entries(
                         word_lower: None,
                         word_group: None,
                         spelled: false,
+                        switched_word: None,
                         found_in_list: false,
                     });
                 } else {
@@ -14430,6 +14593,7 @@ pub(crate) fn build_translate_entries(
                         }),
                         word_group: None,
                         spelled: false,
+                        switched_word: None,
                         // Phonemes from the dictionary are a *translation
                         // given*, so the stress-conditioned changes don't apply
                         // (`pl @` is `m'awpa` where the typed word "małpa",
@@ -14452,6 +14616,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: None,
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list: false,
                 });
             }
@@ -14465,6 +14630,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: Some(c.to_string()),
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list: false,
                 });
             }
@@ -14485,6 +14651,7 @@ pub(crate) fn build_translate_entries(
                     word_lower: None,
                     word_group: None,
                     spelled: false,
+                    switched_word: None,
                     found_in_list: false,
                 });
             }
@@ -15397,6 +15564,30 @@ impl Translator {
             &loaded.stress_opts,
             &self.options,
         );
+        wr.phonemes.iter().any(|&b| b != 0).then_some(wr.phonemes)
+    }
+
+    /// A switched word as C's `TranslateWord2` hands it over, which need not be UTF-8.
+    pub(crate) fn switched_raw_word(&self, word: &[u8]) -> Option<Vec<u8>> {
+        let loaded = self.loaded_data().ok()?;
+        let wr = match std::str::from_utf8(word) {
+            Ok(word) => word_to_phonemes(
+                word,
+                &loaded.dict,
+                &loaded.phdata,
+                &loaded.stress_opts,
+                &self.options,
+            ),
+            Err(_) => {
+                let c = letters::Ctx {
+                    dict: &loaded.dict,
+                    phdata: &loaded.phdata,
+                    stress: &loaded.stress_opts,
+                    options: &self.options,
+                };
+                translate_stem(word, c, 0, PosExpect::default())
+            }
+        };
         wr.phonemes.iter().any(|&b| b != 0).then_some(wr.phonemes)
     }
 
@@ -16838,12 +17029,13 @@ impl<'a> CodeBuilder<'a> {
         if word.is_empty() {
             return false;
         }
+        let raw = entry.switched_word.as_deref();
         self.prepare_switch_target(token_ix, &target);
         let Switched {
             codes,
             said_nothing,
             symbols,
-        } = self.switched_codes(token_ix, &target, word);
+        } = self.switched_codes(token_ix, &target, word, raw);
         if said_nothing && codes.is_none() {
             return true;
         }
@@ -16897,7 +17089,13 @@ impl<'a> CodeBuilder<'a> {
         }
     }
 
-    fn switched_codes(&mut self, token_ix: usize, target: &str, word: &str) -> Switched {
+    fn switched_codes(
+        &mut self,
+        token_ix: usize,
+        target: &str,
+        word: &str,
+        raw: Option<&[u8]>,
+    ) -> Switched {
         let tokens = &self.clause.tokens;
         // A `_<char>` key is a character name to look up, not text to translate.
         // A one-letter Latin word (C's default-Latin switch) or a lone digit
@@ -16916,6 +17114,7 @@ impl<'a> CodeBuilder<'a> {
         // so the symbols that a multi-word list entry takes with it go along.
         let symbols = symbols_after_word(tokens, token_ix).filter(|(_, run)| {
             char_name.is_none()
+                && raw.is_none()
                 && !kept_apostrophe
                 && self
                     .switch_cache
@@ -16926,12 +17125,16 @@ impl<'a> CodeBuilder<'a> {
             || cased_word.to_string(),
             |(_, run)| format!("{cased_word}{run}"),
         );
-        let sw = match char_name {
-            None if kept_apostrophe => self.switch_cache.get(target).and_then(|tr| {
+        let sw = match (char_name, raw) {
+            (None, Some(raw)) => self
+                .switch_cache
+                .get(target)
+                .and_then(|tr| tr.switched_raw_word(raw).map(|ph| named_codes(tr, &ph))),
+            (None, None) if kept_apostrophe => self.switch_cache.get(target).and_then(|tr| {
                 tr.kept_apostrophe_word(cased_word)
                     .map(|ph| named_codes(tr, &ph))
             }),
-            Some(c) => self.switch_cache.get(target).and_then(|tr| {
+            (Some(c), _) => self.switch_cache.get(target).and_then(|tr| {
                 let mut ph = self
                     .char_name_cache
                     .entry((target.to_string(), c))
@@ -16943,7 +17146,7 @@ impl<'a> CodeBuilder<'a> {
                 Some(named_codes(tr, &ph))
             }),
             // Switching is off here: a switched word may not switch again.
-            None => self
+            (None, None) => self
                 .switch_cache
                 .get(target)
                 .and_then(|tr| tr.translate_switched_word(&switched_text).ok()),

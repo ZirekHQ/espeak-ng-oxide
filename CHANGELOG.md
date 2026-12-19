@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `translate::ssml_driver::SsmlSettings` gains the public fields `volume`, `pitch` and `range` (#199), `MarkupSynthesis` gains `replace_lines` (#82), and `synthesize::cgen::phlist::Ph` gains `held_stress` (#201), so struct literals of these types no longer compile without them.
 - **Breaking:** `translate::NumberGrammar` gains the public field `ideographs`, so a struct literal of it needs the field (`..NumberGrammar::default()` keeps the rest). `tokenize` and the default grammar no longer split ideographs into words; pass `NumberGrammar { ideographs: true, ..NumberGrammar::default() }` to `tokenize_opts` for that (#3).
 - **Breaking:** `translate::NumberGrammar` gains the public fields `dotless_i` and `caps_plural`, so a struct literal of it needs them (`..NumberGrammar::default()` keeps the rest) (#259).
+- **Breaking:** `translate::WordResult` gains the public field `switched_word` and `dictionary::rules::RulesResult` gains `buffer`, so struct literals of them need the field (#8).
 - **Breaking:** the public `STRESSPOSN_*` and `S_*` constants in `dictionary` are removed; nothing read them and their values did not match C (#152).
 - Workflows install the Rust toolchain with `rustup` instead of the `dtolnay/rust-toolchain` action, whose moving `v1` tag failed the `Zizmor` pin check.
 - `async_synth`, `dictionary::transpose`, `engine`, `phoneme::{feature,table}`, `synthesize::setlengths` and `translate::{compat,ipa_table}` deny `clippy::indexing_slicing` and `clippy::unwrap_used` again, and `dictionary::transpose` and `phoneme::table` deny `clippy::cast_possible_truncation`. A new `clippy.toml` allows both lints in tests. Output does not change (#37).
@@ -60,6 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A word of more than 160 bytes whose accented letters a language folds (tr, th, he) is cut as C's `TranslateRules` cuts it: only its first 159 bytes are restored after the fold, and a word that switches language carries those bytes to the other language. A non-Latin voice such as ru switches a Latin letter it has no rule for to English before folding its accent, as in C (#8).
 - When a callback writes a parameter while the C API speaks, the restarted call keeps the values an open `<prosody>` span set for the other parameters and applies a rate write to the clauses after it, as C's `SetParameter` does. A rate write above 250 words per minute inside an open rate span still differs in length from C (#256).
 - A `[[ ]]` span after a `_^_<lang>` switch is decoded under the switched table, and a repeated switch to that table is dropped, as in C (#179).
 - A word with a curly apostrophe keeps its own character span, the C API bumps its parameter sequence only when a value changes, and the IPA blank-line check no longer rescans the whole output.

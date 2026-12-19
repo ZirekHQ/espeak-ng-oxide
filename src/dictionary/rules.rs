@@ -161,17 +161,21 @@ pub fn is_alpha_c(c: u32) -> bool {
     char::from_u32(c).is_some_and(crate::translate::ucd_alpha::is_alpha)
 }
 
-/// The language a letter with no rule hands its word to: English for a Latin
-/// letter in a non-Latin voice, else the language the letter's alphabet nominates
-/// (`alt_alphabet`, or `AL_WORDS`).
+/// C's switch to English for a Latin letter with no rule in a non-Latin voice, tried
+/// before the accent fold.
+fn latin_switch(dict: &Dictionary, wc: u32) -> Option<&'static str> {
+    let spelling = SPELLING_CHARACTERS.with(std::cell::Cell::get);
+    let latin_letter = wc <= 0x241 && char::from_u32(wc)?.is_alphabetic();
+    (!spelling && dict.voice_letter_bits_offset > 0 && latin_letter).then_some("en")
+}
+
+/// C's switch for a letter with no rule to the language its alphabet nominates
+/// (`alt_alphabet`, or `AL_WORDS`), tried after the accent fold.
 fn script_switch(dict: &Dictionary, wc: u32) -> Option<&'static str> {
     if SPELLING_CHARACTERS.with(std::cell::Cell::get) {
         return None;
     }
     let offset = dict.voice_letter_bits_offset;
-    if offset > 0 && wc <= 0x241 && char::from_u32(wc)?.is_alphabetic() {
-        return Some("en");
-    }
     let alphabet = crate::translate::letters::alphabet_from_char(wc)?;
     if alphabet.offset == offset {
         return None;
@@ -1214,6 +1218,33 @@ pub struct RulesResult {
     /// An unrecognised letter abandoned the word (C's `FLAG_SPELLWORD`): the
     /// caller reads its letters one by one.  `phonemes` is empty.
     pub aborted: bool,
+    /// The buffer as C's `TranslateRules` leaves it, when that differs from the input.  An
+    /// accented letter without a rule is folded in place; C restores at most
+    /// `N_WORD_BYTES - 1` bytes of the input on its ending and final returns, and nothing
+    /// on its early returns.
+    pub buffer: Option<Vec<u8>>,
+}
+
+/// The buffer C leaves behind: `restored` puts back the bytes C's `word_copy` kept.
+fn left_buffer(
+    input: &[u8],
+    mut buf: Vec<u8>,
+    word_start: usize,
+    restored: bool,
+) -> Option<Vec<u8>> {
+    if restored {
+        let tail = input.get(word_start..).unwrap_or_default();
+        let kept = tail
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(tail.len())
+            .min(crate::dictionary::N_WORD_BYTES - 1);
+        let target = buf.get_mut(word_start..word_start + kept);
+        if let (Some(target), Some(copy)) = (target, tail.get(..kept)) {
+            target.copy_from_slice(copy);
+        }
+    }
+    (buf != input).then_some(buf)
 }
 
 thread_local! {
@@ -1634,7 +1665,7 @@ pub fn translate_rules_ext(
                 // No rule for an accented letter inside a word: replace it by its
                 // unaccented base and translate the word again from the start
                 // (LOPT_DIERESES languages carry on from the letter instead).
-                if match1.points == 0 && wc >= 0xc0 && c & 0xc0 != 0x80 {
+                if match1.points == 0 && wc >= 0xc0 && latin_switch(dict, wc).is_none() {
                     let base = fold_accent(char::from_u32(wc).unwrap_or(' '));
                     let total = wc_bytes + 1;
                     let before = pos.checked_sub(1).and_then(|i| word_buf.get(i));
@@ -1668,13 +1699,15 @@ pub fn translate_rules_ext(
                 }
 
                 if match1.points == 0 {
-                    if let Some(language) = script_switch(dict, wc) {
+                    let switch = latin_switch(dict, wc).or_else(|| script_switch(dict, wc));
+                    if let Some(language) = switch {
                         let mut phonemes = vec![crate::phoneme::PHON_SWITCH];
                         phonemes.extend_from_slice(language.as_bytes());
                         return RulesResult {
                             phonemes,
                             spellword,
                             aborted,
+                            buffer: left_buffer(word_buf_in, buf, word_start, false),
                             ..RulesResult::default()
                         };
                     }
@@ -1716,6 +1749,7 @@ pub fn translate_rules_ext(
             if word_flags & FLAG_UNPRON_TEST != 0 {
                 return RulesResult {
                     end_type: match1.end_type | 1,
+                    buffer: left_buffer(word_buf_in, buf, word_start, false),
                     ..RulesResult::default()
                 };
             }
@@ -1749,6 +1783,7 @@ pub fn translate_rules_ext(
                         suffix_start: out_suffix_start,
                         spellword,
                         aborted,
+                        buffer: left_buffer(word_buf_in, buf, word_start, false),
                     };
                 }
                 // Update vowel/stress counts from appended phonemes
@@ -1835,6 +1870,9 @@ pub fn translate_rules_ext(
     }
     out_phonemes.push(0);
     out_end_phonemes.push(0);
+    if let Some(slot) = buf.get_mut(pending_del_fwd) {
+        *slot = REPLACED_E;
+    }
     RulesResult {
         phonemes: out_phonemes,
         end_phonemes: out_end_phonemes,
@@ -1842,6 +1880,7 @@ pub fn translate_rules_ext(
         suffix_start: out_suffix_start,
         spellword,
         aborted,
+        buffer: left_buffer(word_buf_in, buf, word_start, true),
     }
 }
 
