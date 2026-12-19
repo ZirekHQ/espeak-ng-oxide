@@ -17,7 +17,7 @@ mod repo_data;
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 
-use mask_rows::{assert_rows, Row, ALL, IPA, WAV, X};
+use mask_rows::{assert_rows, Row, ALL, IPA, X};
 
 const ROWS: &[Row] = &[
     (
@@ -178,7 +178,7 @@ const ROWS: &[Row] = &[
         120426,
         0x1ba45609ac9ad6b0,
         0xd7b50e4c37a7d1e9,
-        X | IPA,
+        ALL,
     ),
     (
         "uk",
@@ -298,7 +298,7 @@ const ROWS: &[Row] = &[
         85160,
         0x80b3f446a2a57cae,
         0x9b8ac53df288f63b,
-        X | IPA,
+        ALL,
     ),
     (
         "el",
@@ -378,7 +378,7 @@ const ROWS: &[Row] = &[
         53182,
         0x03e1f9212395b1f3,
         0x3386b83a2bd88596,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "ja",
@@ -388,7 +388,7 @@ const ROWS: &[Row] = &[
         84122,
         0xa42a8f59ba1dea04,
         0x9195af6b248c8028,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "ja",
@@ -398,7 +398,7 @@ const ROWS: &[Row] = &[
         84122,
         0xa42a8f59ba1dea04,
         0x80429b4621a5e3fe,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "ja",
@@ -408,7 +408,7 @@ const ROWS: &[Row] = &[
         94812,
         0xa56e2b05ba4c8014,
         0x2191d66d99f06625,
-        X | IPA,
+        ALL,
     ),
     (
         "ja",
@@ -428,7 +428,7 @@ const ROWS: &[Row] = &[
         84122,
         0xa42a8f59ba1dea04,
         0x5b018a9647ebec18,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "ja",
@@ -438,7 +438,7 @@ const ROWS: &[Row] = &[
         68554,
         0xe30d490228c6a396,
         0x9cb532ff204d09ab,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "ar",
@@ -508,7 +508,7 @@ const ROWS: &[Row] = &[
         87512,
         0x9f85d6f46792f427,
         0x195aba8bc25d0798,
-        X | IPA,
+        ALL,
     ),
     (
         "ar",
@@ -608,7 +608,7 @@ const ROWS: &[Row] = &[
         87532,
         0x5b2851940c4377f9,
         0x13454cc4b7af371c,
-        X | IPA,
+        ALL,
     ),
     (
         "ko",
@@ -708,7 +708,7 @@ const ROWS: &[Row] = &[
         81174,
         0x3ca7eaf05ffe67dd,
         0x73908d31239c3760,
-        X | IPA,
+        ALL,
     ),
     (
         "hi",
@@ -808,7 +808,7 @@ const ROWS: &[Row] = &[
         87512,
         0x862730dc5f0727c9,
         0x195aba8bc25d0798,
-        X | IPA,
+        ALL,
     ),
     (
         "ru",
@@ -888,7 +888,7 @@ const ROWS: &[Row] = &[
         87512,
         0x9f85d6f46792f427,
         0x195aba8bc25d0798,
-        X | IPA,
+        ALL,
     ),
     (
         "he",

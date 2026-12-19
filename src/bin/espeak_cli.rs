@@ -8,12 +8,13 @@ use std::path::{Path, PathBuf};
 use espeak_ng::engine::{EspeakNg, Parameter};
 use espeak_ng::getopt::{self, HasArg, LongOpt};
 use espeak_ng::phoneme::PhonemeData;
-use espeak_ng::translate::{default_data_dir, PhonemeCode, Translator};
+use espeak_ng::translate::{default_data_dir, Translator};
 use espeak_ng::voices::{listed_voices, resolve_voice};
 
 #[derive(Debug, Default)]
 struct Cli {
     voice: String,
+    voice_carry: std::cell::RefCell<espeak_ng::translate::ssml_driver::Entering>,
     quiet: bool,
     ipa: bool,
     x_mnem: bool,
@@ -998,43 +999,11 @@ fn phoneme_lines(cli: &Cli, text: &str) -> std::io::Result<Vec<String>> {
     translator.options.ipa_separator = cli.sep;
     translator.set_phoneme_input(true);
 
-    if cli.markup {
-        return markup_phoneme_lines(cli, &translator, text);
-    }
-    let line = if cli.ipa {
-        translator
-            .text_to_ipa_clauses(text)
-            .map_err(|e| std::io::Error::other(format!("{e}")))?
-    } else {
-        let codes = translator
-            .translate_to_clause_codes(text)
-            .map_err(|e| std::io::Error::other(format!("{e}")))?;
-        let mut phdata =
-            PhonemeData::load(&data_dir).map_err(|e| std::io::Error::other(format!("{e}")))?;
-        // Same resolution as the library path (voice `phonemes` directive, then
-        // the primary subtag) so a regional locale without its own table — pt-br,
-        // fr-ca, en-gb — doesn't fail here after working in `--ipa`.
-        espeak_ng::translate::select_phoneme_table(
-            &mut phdata,
-            &data_dir,
-            translator.options.lang.as_str(),
-        )
-        .map_err(|e| std::io::Error::other(format!("{e}")))?;
-        format_x(
-            &codes,
-            &phdata,
-            cli.sep,
-            cli.tie,
-            &data_dir,
-            translator.options.lang.as_str(),
-        )
-    };
-
-    Ok(line.split('\n').map(str::to_string).collect())
+    clause_phoneme_lines(cli, &translator, text)
 }
 
 /// C `SpeakNextClause` prints `"%s\n"` for every clause the reader returns.
-fn markup_phoneme_lines(
+fn clause_phoneme_lines(
     cli: &Cli,
     translator: &Translator,
     text: &str,
@@ -1060,27 +1029,31 @@ fn markup_phoneme_lines(
             .ok()
             .and_then(|ix| i32::try_from(ix).ok())
     };
-    let doc = translator
-        .translate_ssml_with_sounds(text, settings, &load)
-        .map_err(ioerr)?;
-    let lines = if cli.ipa {
+    let doc = if cli.markup {
+        let entering = cli.voice_carry.borrow().clone();
+        translator
+            .translate_ssml_continuing(text, settings, &load, None, &entering)
+            .map_err(ioerr)?
+    } else {
+        let reading = espeak_ng::translate::start::Reading {
+            ssml: false,
+            start: None,
+        };
+        translator
+            .translate_message(text, settings, reading, &load, None)
+            .map_err(ioerr)?
+    };
+    *cli.voice_carry.borrow_mut() = doc.ending();
+    let mut lines = if cli.ipa {
         doc.ipa_lines(false)
     } else {
         doc.mnemonic_lines(cli.sep, cli.tie)
     }
     .map_err(ioerr)?;
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
     Ok(lines)
-}
-
-fn format_x(
-    codes: &[PhonemeCode],
-    phdata: &PhonemeData,
-    sep: Option<char>,
-    tie: Option<char>,
-    data_dir: &Path,
-    lang: &str,
-) -> String {
-    espeak_ng::phoneme_text::format_mnemonics(codes, phdata, sep, tie, data_dir, lang)
 }
 
 /// Map the `-b` value to an encoding and decode mode.  Unset = auto (UTF-8,

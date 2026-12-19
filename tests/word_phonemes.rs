@@ -133,3 +133,11 @@ fn the_engine_exposes_it_too() {
         e.text_to_phonemes("hello world").unwrap()
     );
 }
+
+#[test]
+fn a_curly_apostrophe_in_phoneme_input_keeps_its_span() {
+    let Some(t) = tr("en") else { return };
+    let text = "[[ h\u{2019} ]]";
+    let words = t.text_to_ipa_words(text).unwrap();
+    assert!(words.iter().all(|w| w.length > 0), "{words:?}");
+}

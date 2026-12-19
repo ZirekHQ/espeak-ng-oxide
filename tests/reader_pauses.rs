@@ -65,10 +65,9 @@ fn a_markup_clause_of_only_underscores_keeps_its_pause() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// C ends a clause at the blank line, which the plain path does not do: the dash pause stands
-/// in for it.
+/// A blank line next to a dash ends the clause, as in C.
 #[test]
-fn a_dash_next_to_a_blank_line_keeps_a_pause_on_the_plain_path() {
+fn a_dash_next_to_a_blank_line_ends_the_clause() {
     for text in [
         "cat -\n\ndog",
         "cat\n\n- dog",
@@ -78,7 +77,7 @@ fn a_dash_next_to_a_blank_line_keeps_a_pause_on_the_plain_path() {
     ] {
         assert_eq!(
             cli(&["-v", "en", "-q", "-x", "--", text]),
-            "k'at_:_: d'0g\n",
+            "k'at\nd'0g\n",
             "{text:?}"
         );
     }

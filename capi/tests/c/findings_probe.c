@@ -133,6 +133,35 @@ static void synth(char **argv) {
 	printf("samples=%ld\n", total);
 }
 
+static int write_after, write_param, write_value, buffers;
+static uint64_t write_hash = 1469598103934665603ULL;
+
+static int on_write(short *wav, int n, espeak_EVENT *e) {
+	if (!wav)
+		return 0;
+	total += n;
+	for (int i = 0; i < n; i++) {
+		write_hash ^= (unsigned short)wav[i];
+		write_hash *= 1099511628211ULL;
+	}
+	if (++buffers == write_after)
+		espeak_SetParameter((espeak_PARAMETER)write_param, write_value, 0);
+	return 0;
+}
+
+/* cbwrite <voice> <param> <value> <after> <text>: SSML text, and the callback sets the parameter
+ * after its <after>th buffer of audio. */
+static void cbwrite(char **argv) {
+	espeak_SetVoiceByName(argv[0]);
+	write_param = atoi(argv[1]);
+	write_value = atoi(argv[2]);
+	write_after = atoi(argv[3]);
+	espeak_SetSynthCallback(on_write);
+	espeak_Synth(argv[4], strlen(argv[4]) + 1, 0, POS_CHARACTER, 0, espeakCHARS_UTF8 | espeakSSML, NULL, NULL);
+	espeak_Synchronize();
+	printf("buffers=%d samples=%ld hash=%016llx\n", buffers, total, (unsigned long long)write_hash);
+}
+
 /* mark <voice> <flags> <mark> <text> */
 static void mark(char **argv) {
 	espeak_SetVoiceByName(argv[0]);
@@ -197,6 +226,8 @@ int main(int argc, char **argv) {
 		switched(argc - 2, argv + 2);
 	else if (!strcmp(argv[1], "synth") && argc == 7)
 		synth(argv + 2);
+	else if (!strcmp(argv[1], "cbwrite") && argc == 7)
+		cbwrite(argv + 2);
 	else if (!strcmp(argv[1], "mark") && argc == 6)
 		mark(argv + 2);
 	else if (!strcmp(argv[1], "info"))

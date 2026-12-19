@@ -655,8 +655,7 @@ pub(crate) fn is_titlecase(c: char) -> bool {
     matches!(c, '\u{1c5}' | '\u{1c8}' | '\u{1cb}' | '\u{1f2}')
 }
 
-/// C's `ucd_islower` without the titlecase letters, the lower-case test the clause logic of
-/// the port has always applied to them.
+/// C's `ucd_islower` without the titlecase letters.
 pub(crate) fn is_plain_lower(c: char) -> bool {
     is_lower(c) && !is_titlecase(c)
 }

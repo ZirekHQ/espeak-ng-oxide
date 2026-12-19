@@ -314,3 +314,31 @@ fn fixture_cases_with_c_audio_match_c_words_and_sentences() {
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
+
+/// The position of every word event, with `.,` announced.
+fn punct_word_positions(voice: &str, text: &str) -> Option<Vec<u32>> {
+    let mut e = engine(voice)?;
+    e.set_punctuation_list(Some(vec!['.', ',']));
+    let (_, _, events) = e.synth_with_events(text).expect("synth");
+    Some(
+        events
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::Word(_)))
+            .map(|e| e.text_position)
+            .collect(),
+    )
+}
+
+// Two pauses go in front of the word; the other code ahead of it is the previous word's own.
+#[test]
+fn a_pause_the_previous_word_ends_with_does_not_shift_the_next_word() {
+    for (voice, text, last) in [
+        ("da", "I<say-as interpret-ascharacters\">b", 34),
+        ("lv", "</>\\\u{1}3F@", 4),
+    ] {
+        let Some(got) = punct_word_positions(voice, text) else {
+            return;
+        };
+        assert_eq!(got.last(), Some(&last), "{voice} {text:?}: {got:?}");
+    }
+}

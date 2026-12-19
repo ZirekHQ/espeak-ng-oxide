@@ -404,6 +404,8 @@ pub struct EspeakNg {
     punct: Option<Vec<char>>,
     /// Suppress the end-of-utterance trailing silence (`-z`).
     no_final_pause: bool,
+    /// Leading clauses of the call that an earlier render with other settings spoke.
+    carried: crate::synthesize::cgen::Resumed,
     /// What C keeps in statics across `espeak_Synth` calls (`phoneme_list` slots, wave generator).
     globals: crate::synthesize::cgen::SynthGlobals,
     /// Seed for the unvoiced-noise generator (`espeak_ng_SetRandSeed`, `-D`).
@@ -510,6 +512,7 @@ impl EspeakNg {
             capitals: 0,
             punct: None,
             no_final_pause: false,
+            carried: crate::synthesize::cgen::Resumed::default(),
             globals: crate::synthesize::cgen::SynthGlobals::default(),
             rand_seed: 0,
             data_dir: data_dir.to_path_buf(),
@@ -818,6 +821,17 @@ impl EspeakNg {
         self.no_final_pause = value;
     }
 
+    /// Continue a call that a render with other settings began: the first `carried.clauses`
+    /// clauses are run again for the voice, table and embedded speed they leave but add no audio
+    /// or events, and the globals must hold the state that render left after them.
+    ///
+    /// A parameter that a callback writes reaches the clauses after the one it was in this way,
+    /// as C's `SpeakNextClause` reads each clause with the values then set. Applies to the
+    /// clause-by-clause renders, not to sound icons or the tempo/pitch post-pass.
+    pub fn set_carried_clauses(&mut self, carried: crate::synthesize::cgen::Resumed) {
+        self.carried = carried;
+    }
+
     /// The state this engine carries from call to call. Hand the same handle to
     /// [`set_globals`](Self::set_globals) of a rebuilt engine to keep it, as C does with its
     /// process-wide statics.
@@ -909,7 +923,6 @@ impl EspeakNg {
             options.preserve_punctuation,
             options.flatten_clauses,
             options.markup,
-            true,
         )
     }
 
@@ -1111,13 +1124,16 @@ impl EspeakNg {
         let catalog = OnceCell::new();
         let mut voices: std::collections::HashMap<String, VoiceParams> =
             std::collections::HashMap::new();
+        let mut entering = crate::translate::ssml_driver::Entering::default();
         for text in texts {
-            let doc = translator.translate_ssml_with_hooks(
+            let doc = translator.translate_ssml_continuing(
                 text.as_ref(),
                 settings.clone(),
                 &load,
                 uri_hook,
+                &entering,
             )?;
+            entering = doc.ending();
             flags = doc.tone_flags.or(flags);
             // The inputs run as one stream: C's `option_tone_flags` and the translator a `<voice>`
             // replaced carry from one input into the next, so a later input that sets neither
@@ -1396,6 +1412,7 @@ impl EspeakNg {
         let clauses = translator.translate_plain_clauses(text)?;
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
+            .with_carried(self.carried)
             .with_stop(clause, samples);
         synth.synthesize_clauses_streaming_with_events(&clauses, &phdata, &mut |_, _| false)?;
         Ok(())
@@ -1410,7 +1427,8 @@ impl EspeakNg {
     ) -> Synthesizer {
         let synth = Synthesizer::new(self.make_voice_params(installed))
             .with_globals(&self.call_globals())
-            .with_unspoken(unspoken);
+            .with_unspoken(unspoken)
+            .with_carried(self.carried);
         match stop {
             Some((clause, samples)) => synth.with_stop(clause, samples),
             None => synth,
@@ -1533,43 +1551,17 @@ impl EspeakNg {
 
     /// Synthesize a plain (icon-free) text run through the normal pipeline.
     fn synth_text(&self, text: &str) -> Result<PcmBuffer> {
-        let installed = self.installed_voices();
-        let translator = self.make_translator(&installed)?;
-        let mut phdata = self.load_phdata()?;
-        // A regional locale may have no phoneme table of its own
-        // (`en-gb-scotland`, `pt-br`); `select_phoneme_table` honours the
-        // voice's `phonemes` directive and then falls back to the base
-        // subtag, where `select_table_by_name` simply fails.
-        crate::translate::select_phoneme_table(
-            &mut phdata,
-            &self.data_dir,
-            self.voice_spec.effective_lang(),
-        )
-        .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
-
-        let codes = translator.translate_to_codes(text)?;
-        // Inline embedded commands (`\x01…P/S/A`) adjust the utterance levels.
-        let voice = self.make_voice_params(&installed);
-        let synth = Synthesizer::new(voice).with_globals(&self.call_globals());
-        synth.synthesize_codes(&codes, &phdata)
+        Ok(self.synth_plain_raw(text)?.0)
     }
 
     /// Synthesize text and also return the associated [`SynthEvent`] stream —
     /// the equivalent of `espeak_ng_Synthesize()` with an `espeak_SetSynthCallback`
     /// registered, providing word/sentence timing alongside the PCM.
     ///
-    /// For the plain-text path this yields a `Sentence` event, one
-    /// [`EventKind::Word`] per spoken word (with its start time in the audio and a
-    /// best-effort source `text_position`), and `End`/`MsgTerminated`.  With
-    /// SSML markup the events come from the clause generator, as C's do.  When
-    /// sound icons are present the runs are spliced, so only message-level
-    /// events (and, with markup, the `Mark` events at their sample in the spliced audio) are
-    /// produced.
-    ///
-    /// # Note on `text_position`
-    /// The audio timing is exact; the source char offset is derived by scanning
-    /// the input for word starts and pairing by index, so it can drift where a
-    /// source token expands to several spoken words (numbers, abbreviations).
+    /// Plain text and SSML markup are read a clause at a time and their events come
+    /// from the clause generator, as C's do. When sound icons are present the runs
+    /// are spliced, so only message-level events (and, with markup, the `Mark`
+    /// events at their sample in the spliced audio) are produced.
     pub fn synth_with_events(&self, text: &str) -> Result<(PcmBuffer, u32, Vec<SynthEvent>)> {
         let _scope = RenderScope::enter();
         let rate = self.sample_rate();
@@ -1705,8 +1697,9 @@ impl EspeakNg {
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
         let clauses = translator.translate_plain_clauses(text)?;
         let head = self.pending_rate_event(rate);
-        let synth =
-            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
+        let synth = Synthesizer::new(self.make_voice_params(&installed))
+            .with_globals(&self.call_globals())
+            .with_carried(self.carried);
 
         let mut stopped = false;
         let (tail, raw) = {
@@ -1776,10 +1769,22 @@ impl EspeakNg {
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
-        let codes = translator.translate_to_codes(text)?;
-        let synth =
-            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
-        synth.synthesize_codes_streaming(&codes, &phdata, &mut callback)?;
+        let clauses = translator.translate_plain_clauses(text)?;
+        let synth = Synthesizer::new(self.make_voice_params(&installed))
+            .with_globals(&self.call_globals())
+            .with_carried(self.carried);
+        let mut stopped = false;
+        let (tail, _) = {
+            let mut sink = |chunk: &[i16], last: bool| -> bool {
+                let stop = callback(chunk, last);
+                stopped |= stop;
+                stop
+            };
+            synth.synthesize_clauses_streaming_with_events(&clauses, &phdata, &mut sink)?
+        };
+        if !stopped {
+            callback(&tail, true);
+        }
         Ok(rate)
     }
 
@@ -1992,13 +1997,16 @@ impl EspeakNg {
         let mut voices: std::collections::HashMap<String, VoiceParams> =
             std::collections::HashMap::new();
         let mut icons: Vec<Vec<i16>> = Vec::new();
+        let mut entering = crate::translate::ssml_driver::Entering::default();
         while let Some(text) = next_text() {
-            let doc = translator.translate_ssml_with_hooks(
+            let doc = translator.translate_ssml_continuing(
                 text.as_ref(),
                 settings.clone(),
                 &load,
                 self.uri_hook(),
+                &entering,
             )?;
+            entering = doc.ending();
             voices.extend(
                 doc.clauses
                     .iter()
@@ -2091,7 +2099,9 @@ impl EspeakNg {
 
         let clauses = translator.translate_plain_clauses(text)?;
         let voice = self.make_voice_params(&installed);
-        let synth = Synthesizer::new(voice).with_globals(&self.call_globals());
+        let synth = Synthesizer::new(voice)
+            .with_globals(&self.call_globals())
+            .with_carried(self.carried);
         synth.synthesize_clauses_with_events(
             &clauses,
             &phdata,

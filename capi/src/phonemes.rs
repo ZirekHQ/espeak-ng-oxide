@@ -1,13 +1,11 @@
 //! Phoneme strings: the one clause per call of `espeak_TextToPhonemes`, and the
 //! per-clause lines of the synthesis trace.
 
-use std::path::Path;
-
-use espeak_ng::phoneme::PhonemeData;
-use espeak_ng::phoneme_text::format_mnemonics;
 use espeak_ng::translate::clause_step::ClauseStep;
 use espeak_ng::translate::readclause::ReaderCarry;
-use espeak_ng::translate::{select_phoneme_table, Translator};
+use espeak_ng::translate::ssml_driver::SsmlSettings;
+use espeak_ng::translate::start::Reading;
+use espeak_ng::translate::Translator;
 use espeak_ng::voices::VoiceEntry;
 
 use crate::ptr::Window;
@@ -43,22 +41,20 @@ fn translator_for(settings: &Settings, mode: i32) -> espeak_ng::Result<Translato
 /// The phoneme line of each clause of `text`.
 pub fn lines(settings: &Settings, text: &str, mode: i32) -> espeak_ng::Result<Vec<String>> {
     let t = translator_for(settings, mode)?;
-    let rendered = if mode & PHONEMES_IPA != 0 {
-        t.text_to_ipa_clauses(text)?
-    } else {
-        mnemonics(&t, &settings.data_dir, text)?
+    let reading = Reading {
+        ssml: false,
+        start: None,
     };
-    Ok(rendered.split('\n').map(str::to_string).collect())
-}
-
-/// The clauses of `text` as phoneme mnemonics, one per line.
-fn mnemonics(t: &Translator, data: &Path, text: &str) -> espeak_ng::Result<String> {
-    let codes = t.translate_to_clause_codes(text)?;
-    let mut phdata = PhonemeData::load(data)?;
-    let lang = t.options.lang.as_str();
-    select_phoneme_table(&mut phdata, data, lang)?;
-    let (sep, tie) = (t.options.ipa_separator, t.options.ipa_tie);
-    Ok(format_mnemonics(&codes, &phdata, sep, tie, data, lang))
+    let doc = t.translate_message(text, SsmlSettings::default(), reading, &|_| None, None)?;
+    let mut lines = if mode & PHONEMES_IPA != 0 {
+        doc.ipa_lines(false)?
+    } else {
+        doc.mnemonic_lines(t.options.ipa_separator, t.options.ipa_tie)?
+    };
+    if lines.is_empty() {
+        lines.push(String::new());
+    }
+    Ok(lines)
 }
 
 /// The settings a [`Translator`] is built from.

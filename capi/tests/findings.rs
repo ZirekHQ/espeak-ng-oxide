@@ -619,3 +619,30 @@ fn compiling_reads_txt_sources_under_the_given_name() {
         "zz_rules.txt was not read"
     );
 }
+
+const FOUR_SENTENCES: &str = "One two three. Four five six. Seven eight nine. Ten eleven twelve.";
+
+fn in_span(attribute: &str) -> String {
+    format!("<speak><prosody {attribute}>{FOUR_SENTENCES}</prosody></speak>")
+}
+
+#[test]
+fn callback_word_gap_write_keeps_the_open_volume_span() {
+    assert_probe(
+        &["cbwrite", "en", "7", "20", "1", &in_span("volume=\"soft\"")],
+        "buffers=120 samples=155268 hash=f346ec5949db91db\n",
+    );
+}
+
+#[test]
+fn callback_rate_write_replaces_the_open_rate_span() {
+    for (rate, want) in [
+        ("175", "buffers=89 samples=114656 hash=46824128a0697368\n"),
+        ("120", "buffers=126 samples=161790 hash=d147d90b7f521d85\n"),
+    ] {
+        assert_probe(
+            &["cbwrite", "en", "1", rate, "1", &in_span("rate=\"slow\"")],
+            want,
+        );
+    }
+}

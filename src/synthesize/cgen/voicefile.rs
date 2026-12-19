@@ -122,7 +122,7 @@ fn apply_breath(v: &mut WVoice, rest: &str) {
         .take(8)
         .skip(1)
         .step_by(2)
-        .for_each(|b| *b = -*b);
+        .for_each(|b| *b = b.wrapping_neg());
 }
 
 /// The voice-quality keywords of `LoadVoice`'s `keyword_tab`.
@@ -137,11 +137,11 @@ fn apply_quality(v: &mut WVoice, key: &str, rest: &str) {
         }
         ("formant", _) => apply_formant(v, &n),
         ("echo", _) => apply_echo(v, &n),
-        ("flutter", Some(x)) => v.flutter = x * 32,
+        ("flutter", Some(x)) => v.flutter = x.wrapping_mul(32),
         ("roughness", Some(x)) => v.roughness = x,
         ("clarity", Some(x)) => apply_clarity(v, x),
         ("tone", _) => v.tone_adjust = set_tone_adjust(&tone_points(&n)),
-        ("voicing", Some(x)) => v.voicing = x * 64 / 100,
+        ("voicing", Some(x)) => v.voicing = x.wrapping_mul(64) / 100,
         ("breath", _) => apply_breath(v, rest),
         ("breathw", _) => read8_after_count(&mut v.breathw, rest),
         ("speed", Some(x)) => v.speed_percent = x,
@@ -307,5 +307,26 @@ mod tests {
         let mut v = WVoice::default();
         apply_breath(&mut v, "10 20 30");
         assert_eq!(&v.breath[..5], &[3, -10, 20, -30, 0]);
+    }
+
+    #[test]
+    fn breath_of_int_min_wraps_like_c() {
+        let mut v = WVoice::default();
+        apply_breath(&mut v, "-2147483648 -2147483648");
+        assert_eq!(&v.breath[..4], &[2, i32::MIN, -2147483648, 0]);
+    }
+
+    #[test]
+    fn flutter_and_voicing_wrap_like_c_on_extreme_values() {
+        let value = |key: &str, n: &str| {
+            let mut v = WVoice::default();
+            apply_quality(&mut v, key, n);
+            (v.flutter, v.voicing)
+        };
+        assert_eq!(value("flutter", "2147483647").0, -32);
+        assert_eq!(value("flutter", "-2147483648").0, 0);
+        assert_eq!(value("voicing", "2147483647").1, 0);
+        assert_eq!(value("voicing", "-2147483648").1, 0);
+        assert_eq!(value("voicing", "100000000").1, 21_050_327);
     }
 }

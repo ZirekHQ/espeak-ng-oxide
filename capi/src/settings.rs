@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
-use espeak_ng::synthesize::cgen::SynthGlobals;
+use espeak_ng::synthesize::cgen::{SynthGlobals, Written};
 use espeak_ng::voices::VoiceEntry;
 use espeak_ng::{EspeakNg, Parameter};
 
@@ -43,6 +43,13 @@ pub struct Settings {
     /// Bumped on every write that can change `intonation`, so a call can tell whether a
     /// callback set the flags while it delivered audio (the later write, which wins).
     pub intonation_seq: u64,
+    /// Bumped on each `set_param` of a parameter that `reaches_running_call` names, when the value
+    /// changed or `resets_embedded_value` names the parameter, so a call can tell that a callback
+    /// wrote one while it delivered a clause.
+    pub params_seq: u64,
+    /// The `params_seq` each parameter's last bump gave, so a call can tell which ones a callback
+    /// wrote.
+    pub written_at: [u64; N_SPEECH_PARAM],
     /// C's `option_phoneme_input`: the last synthesis call's `espeakPHONEMES` flag.
     pub phoneme_input: bool,
 }
@@ -73,6 +80,8 @@ impl Settings {
             phoneme_events: 0,
             intonation: None,
             intonation_seq: 0,
+            params_seq: 0,
+            written_at: [0; N_SPEECH_PARAM],
             phoneme_input: false,
         }
     }
@@ -102,7 +111,12 @@ impl Settings {
             }
             _ => value,
         };
+        let changed = self.params.get(index) != Some(&new_value);
         self.params[index] = new_value;
+        if Self::reaches_running_call(index) && (changed || Self::resets_embedded_value(index)) {
+            self.params_seq = self.params_seq.wrapping_add(1);
+            self.written_at[index] = self.params_seq;
+        }
         if index == PARAM_INTONATION {
             self.intonation_seq = self.intonation_seq.wrapping_add(1);
             let group = match new_value & 0xff {
@@ -114,10 +128,46 @@ impl Settings {
                 tone_flags: new_value,
             });
         }
+        Self::reaches_running_call(index)
+    }
+
+    /// True for the parameters that C's `SetParameter` applies to a running call: rate, word gap
+    /// and intonation for the clauses it has not read yet, pitch, range and volume as it speaks.
+    /// The others, such as the capitals and punctuation modes, reach C's translator only with
+    /// the next call.
+    fn reaches_running_call(index: usize) -> bool {
         matches!(
             index,
             PARAM_RATE..=PARAM_RANGE | PARAM_WORDGAP | PARAM_INTONATION | PARAM_SSML_BREAK
         )
+    }
+
+    /// True for the parameters whose `SetParameter` also stores the value in C's `embedded_value`,
+    /// so a write of the configured value still replaces one an open SSML span set.
+    fn resets_embedded_value(index: usize) -> bool {
+        matches!(index, PARAM_RATE..=PARAM_RANGE | PARAM_INTONATION)
+    }
+
+    /// The embedded-value parameters written after `params_seq` was `seq`.
+    pub fn written_since(&self, seq: u64) -> Written {
+        let after = |index: usize| self.written_at[index] > seq;
+        Written {
+            rate: after(PARAM_RATE),
+            volume: after(PARAM_VOLUME),
+            pitch: after(PARAM_PITCH),
+            range: after(PARAM_RANGE),
+        }
+    }
+
+    /// Takes the parameters that [`Self::reaches_running_call`] names, and the intonation state,
+    /// from `later`.
+    pub fn adopt_params(&mut self, later: &Settings) {
+        for (index, (slot, new)) in self.params.iter_mut().zip(later.params).enumerate() {
+            if Self::reaches_running_call(index) {
+                *slot = new;
+            }
+        }
+        self.intonation = later.intonation;
     }
 
     /// A voice (`voice` and `voice_file` already name it) was selected: C's new translator drops
@@ -296,6 +346,49 @@ mod tests {
         let mut s = Settings::new(PathBuf::from("."));
         assert!(!s.set_param(PARAM_PUNCTUATION, 1, false));
         assert_eq!(s.params[PARAM_PUNCTUATION], 1);
+    }
+
+    #[test]
+    fn only_a_parameter_the_running_call_reads_advances_the_write_sequence() {
+        let mut s = Settings::new(PathBuf::from("."));
+        assert!(!s.set_param(PARAM_PUNCTUATION, 1, false));
+        assert_eq!(s.params_seq, 0);
+        assert!(s.set_param(PARAM_RATE, 200, false));
+        assert_eq!(s.params_seq, 1);
+    }
+
+    #[test]
+    fn a_write_of_an_unchanged_value_advances_the_sequence_only_for_embedded_parameters() {
+        let mut s = Settings::new(PathBuf::from("."));
+        assert!(s.set_param(PARAM_VOLUME, PARAM_DEFAULTS[PARAM_VOLUME], false));
+        assert_eq!(s.params_seq, 1);
+        assert!(s.set_param(PARAM_WORDGAP, 0, false));
+        assert_eq!(s.params_seq, 1);
+    }
+
+    #[test]
+    fn written_since_names_each_embedded_parameter_written_after_the_sequence() {
+        let mut s = Settings::new(PathBuf::from("."));
+        assert!(s.set_param(PARAM_RATE, 200, false));
+        let seq = s.params_seq;
+        assert_eq!(s.written_since(seq), Written::default());
+        assert!(s.set_param(PARAM_PITCH, 60, false));
+        assert!(s.set_param(PARAM_WORDGAP, 5, false));
+        let pitch_only = Written {
+            pitch: true,
+            ..Written::default()
+        };
+        assert_eq!(s.written_since(seq), pitch_only);
+        assert!(s.set_param(PARAM_VOLUME, 120, false));
+        assert!(s.set_param(PARAM_RANGE, 30, false));
+        assert!(s.set_param(PARAM_RATE, 210, false));
+        let all = Written {
+            rate: true,
+            volume: true,
+            pitch: true,
+            range: true,
+        };
+        assert_eq!(s.written_since(seq), all);
     }
 
     #[test]

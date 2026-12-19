@@ -169,6 +169,28 @@ pub(crate) fn has_speech(codes: &[PhonemeCode]) -> bool {
     })
 }
 
+/// Whether the codes are punctuation marks only, at least one of them a full-width bracket.
+fn only_marks(codes: &[PhonemeCode]) -> bool {
+    let fullwidth = |c: &PhonemeCode| {
+        matches!(c.marker, Some(CodeMarker::Punctuation(p))
+            if crate::translate::is_fullwidth_bracket(p))
+    };
+    codes.iter().any(fullwidth)
+        && codes
+            .iter()
+            .all(|c| matches!(c.marker, Some(CodeMarker::Punctuation(_))))
+}
+
+/// Whether the codes are not empty and hold only punctuation marks and word ends.
+fn silent_tail(codes: &[PhonemeCode]) -> bool {
+    !codes.is_empty()
+        && codes.iter().all(|c| match c.marker {
+            Some(CodeMarker::Punctuation(_)) => true,
+            None => c.code == 0 || c.code == PHON_END_WORD,
+            Some(_) => false,
+        })
+}
+
 /// Split the code stream into clauses.
 pub fn split_clauses(codes: &[PhonemeCode]) -> Vec<ClauseCodes> {
     let mut out = Vec::new();
@@ -187,8 +209,10 @@ pub fn split_clauses(codes: &[PhonemeCode]) -> Vec<ClauseCodes> {
             cur.push(c.clone());
         }
     }
-    if has_speech(&cur) {
-        out.push(ClauseCodes::plain(cur, None));
+    match out.last_mut() {
+        Some(last) if only_marks(&last.codes) && silent_tail(&cur) => last.codes.extend(cur),
+        _ if has_speech(&cur) => out.push(ClauseCodes::plain(cur, None)),
+        _ => {}
     }
     if out.is_empty() {
         out.push(ClauseCodes::plain(Vec::new(), None));
@@ -454,23 +478,24 @@ impl<'a> ListBuilder<'a> {
         let leading_pause = matches!(c.code, PHON_PAUSE | PHON_PAUSE_NOLINK)
             && self.newword & PHLIST_START_OF_CLAUSE != 0
             && self.word_source.is_none();
-        // C starts a word only where its `sourceix` is not 0; the sentence and clause starts
-        // wait for the next word that has one.
-        let sourceless =
-            !leading_pause && self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0);
+        // Neither the list's leading pause nor a `MakePhonemeList` gap pause opens a word.
+        let off_word = leading_pause || self.inserted.is_some();
+        // C starts a word only where `sourceix` is not 0; a word with `ix` and `len` both 0 has
+        // none, so the sentence and clause starts wait for the next word that has one.
+        let sourceless = !off_word && self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0);
         if sourceless {
             self.carried |= self.newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);
         }
         let mut p = Ph::new(
             t.clone(),
             s,
-            if leading_pause || sourceless {
+            if off_word || sourceless {
                 0
             } else {
                 self.newword
             },
         );
-        if !leading_pause {
+        if !off_word {
             p.source = self.word_source.take().filter(|_| !sourceless);
             p.split_word = std::mem::take(&mut self.split_word);
             self.newword = 0;

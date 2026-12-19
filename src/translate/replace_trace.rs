@@ -35,19 +35,7 @@ impl super::Translator {
     /// The `Replace:` lines C prints for each clause of `text` while it translates the clause,
     /// when the phoneme trace has bit 3 set.
     pub fn replace_trace_lines(&self, text: &str) -> crate::error::Result<Vec<Vec<String>>> {
-        let codes = tracing(|| self.translate_to_clause_codes(text))?;
-        let mut clauses = vec![Vec::new()];
-        for code in &codes {
-            if let Some(super::CodeMarker::Replaced(line)) = &code.marker {
-                clauses
-                    .last_mut()
-                    .into_iter()
-                    .for_each(|lines| lines.push(line.clone()));
-            } else if code.is_boundary && code.code == 0 && code.clause_char.is_some() {
-                clauses.push(Vec::new());
-            }
-        }
-        Ok(clauses)
+        Ok(tracing(|| self.plain_document(text))?.replace_lines())
     }
 }
 

@@ -405,6 +405,7 @@ pub struct Synthesizer {
     globals: cgen::SynthGlobals,
     stop: Option<(usize, Option<usize>)>,
     unspoken: usize,
+    carried: cgen::Resumed,
     icon_budget: Option<IconBudget>,
 }
 
@@ -416,6 +417,7 @@ impl Synthesizer {
             globals: cgen::SynthGlobals::default(),
             stop: None,
             unspoken: 0,
+            carried: cgen::Resumed::default(),
             icon_budget: None,
         }
     }
@@ -436,6 +438,17 @@ impl Synthesizer {
         self
     }
 
+    /// Skip the leading clauses that an earlier render with other settings spoke; see
+    /// [`cgen::Resumed`].  The globals must hold the state that render left.  Only the
+    /// clause-list and session renders of a voice with a data directory honour it;
+    /// `synthesize_codes`, its streaming counterpart, and a voice without one render every
+    /// clause.
+    #[must_use]
+    pub fn with_carried(mut self, carried: cgen::Resumed) -> Self {
+        self.carried = carried;
+        self
+    }
+
     fn extras<'a>(
         &'a self,
         voices: &'a std::collections::HashMap<String, VoiceParams>,
@@ -448,6 +461,7 @@ impl Synthesizer {
             globals: &self.globals,
             stop: self.stop,
             unspoken: self.unspoken,
+            carried: self.carried,
         }
     }
 
@@ -626,6 +640,7 @@ impl Synthesizer {
                 &self.voice,
                 &self.globals,
                 self.icon_budget.clone().unwrap_or_default(),
+                self.carried,
             )
             .with_unspoken(self.unspoken),
         )

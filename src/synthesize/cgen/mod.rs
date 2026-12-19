@@ -301,8 +301,16 @@ pub struct Renderer<'a> {
     emitted: usize,
     globals: SynthGlobals,
     embedded: [i32; N_EMBEDDED_VALUES],
+    restart: Option<Restart>,
     stop_in: Option<usize>,
     pub events: Vec<RawEvent>,
+}
+
+/// What a restart after a callback's `SetParameter` keeps of the speed the carried clauses left,
+/// once they have been replayed.
+struct Restart {
+    written: Written,
+    speed: Option<(Speed, i32, i32)>,
 }
 
 /// The `amp` and pitches of one slot of C's static `phoneme_list`.
@@ -331,6 +339,9 @@ struct Carried {
     group_dropped: bool,
     /// `Generate`'s `static int sourceix`, held per engine rather than per process.
     sourceix: u32,
+    /// The embedded speed (`speed`, `wpm_s`, `wpm_s2`) the last render ended with; `None` until
+    /// a render stores one.
+    speed: Option<(Speed, i32, i32)>,
 }
 
 impl Default for Carried {
@@ -343,6 +354,7 @@ impl Default for Carried {
             tone_flags: None,
             group_dropped: false,
             sourceix: 0,
+            speed: None,
         }
     }
 }
@@ -486,28 +498,60 @@ impl<'a> Renderer<'a> {
             emitted: 0,
             globals: SynthGlobals::default(),
             embedded: ev,
+            restart: None,
             stop_in: None,
             events: Vec::new(),
         }
     }
 
     /// Continues from the state the previous call left in `globals`.
-    pub fn with_globals(mut self, globals: &SynthGlobals) -> Self {
+    pub fn with_globals(self, globals: &SynthGlobals) -> Self {
+        self.with_restart(globals, None)
+    }
+
+    /// [`Self::with_globals`] for a pass that goes on after a callback wrote `written`: only
+    /// those parameters replace the embedded values the globals hold, and once the carried
+    /// clauses are replayed the speed they left comes back, as C's `SetParameter` leaves
+    /// everything else alone.
+    pub fn with_restart(mut self, globals: &SynthGlobals, written: Option<Written>) -> Self {
         self.globals = globals.clone();
-        let (stored, voice_changed, volume_set) = {
+        let (stored, voice_changed, volume_set, speed) = {
             let mut carried = self.globals.lock();
             let flags = (
                 std::mem::take(&mut carried.voice_changed),
                 std::mem::take(&mut carried.volume_set),
             );
             self.sourceix = carried.sourceix;
-            (carried.wavegen.take(), flags.0, flags.1)
+            (carried.wavegen.take(), flags.0, flags.1, carried.speed)
         };
         if let Some(mut wavegen) = stored {
-            wavegen.resume(self.voice.clone(), self.embedded, voice_changed, volume_set);
+            match written {
+                Some(w) => {
+                    wavegen.resume_written(self.voice.clone(), self.embedded, w, voice_changed)
+                }
+                None => {
+                    wavegen.resume(self.voice.clone(), self.embedded, voice_changed, volume_set)
+                }
+            }
             self.wavegen = wavegen;
         }
+        self.restart = written.map(|written| Restart { written, speed });
         self
+    }
+
+    /// A written rate takes precedence over the restored speed.
+    fn end_replay(&mut self) {
+        let Some(Restart { written, speed }) = self.restart.take() else {
+            return;
+        };
+        if let Some((speed, wpm_s, wpm_s2)) = speed {
+            (self.speed, self.wpm_s, self.wpm_s2) = (speed, wpm_s, wpm_s2);
+        }
+        if written.rate {
+            let rate = self.embedded[EMBED_S];
+            (self.wpm_s, self.wpm_s2) = (rate, rate);
+            self.speed.set(3, rate, &self.voice);
+        }
     }
 
     /// The caller's callback stops after `samples` of the next clause: the generator freezes
@@ -521,6 +565,7 @@ impl<'a> Renderer<'a> {
         let mut carried = self.globals.lock();
         carried.wavegen = Some(self.wavegen);
         carried.sourceix = self.sourceix;
+        carried.speed = Some((self.speed, self.wpm_s, self.wpm_s2));
         drop(carried);
         self.events
     }
@@ -707,6 +752,32 @@ impl<'a> Renderer<'a> {
         Self::remember_slots(&mut self.globals.lock().slots, &list);
     }
 
+    /// A clause the caller already has the audio of: the translator's state (voice, table and
+    /// embedded speed) moves on as if it ran, while the generator, the slots, `wave_flag`,
+    /// `sourceix` and `emitted` stay as the caller restored them and `events` is truncated to
+    /// the restored length.
+    fn replay_clause(
+        &mut self,
+        clause: &ClauseCodes,
+        start_sentence: bool,
+        unspoken: bool,
+        next: Option<&VoiceParams>,
+    ) {
+        let wavegen = self.wavegen.clone();
+        let slots = self.globals.lock().slots.clone();
+        let (wave_flag, sourceix, emitted, events) = (
+            self.wave_flag,
+            self.sourceix,
+            self.emitted,
+            self.events.len(),
+        );
+        self.next_clause(clause, start_sentence, unspoken, next);
+        self.wavegen = wavegen;
+        self.globals.lock().slots = slots;
+        (self.wave_flag, self.sourceix, self.emitted) = (wave_flag, sourceix, emitted);
+        self.events.truncate(events);
+    }
+
     fn next_clause(
         &mut self,
         clause: &ClauseCodes,
@@ -728,7 +799,8 @@ impl<'a> Renderer<'a> {
         let empty = clause.codes.iter().all(|c| {
             c.marker.is_none() && (c.code == 0 || c.code == crate::phoneme::PHON_END_WORD)
         });
-        let wordless = empty || !phlist::has_speech(&clause.codes);
+        // Wordless: no speech, or only a word end that C leaves before the clause's own.
+        let wordless = !phlist::has_speech(&clause.codes) || (empty && clause.codes.len() < 2);
         let post_pause = self.clause_pause(
             clause.terminator.pause_ms() as i32,
             empty,
@@ -849,6 +921,36 @@ pub struct ClauseExtras<'a> {
     /// How many leading clauses come before the start position; see
     /// [`Renderer::unspoken_clause`].
     pub unspoken: usize,
+    /// Leading clauses that an earlier render with other settings already spoke.
+    pub carried: Resumed,
+}
+
+/// The leading clauses of a call that an earlier render already spoke, for a call that goes on
+/// with new settings from the generator state that render left in the globals.  The clauses are
+/// run for the voice, the table and the embedded speed they leave, and nothing else changes that
+/// state; `samples` is how much audio they made, so event positions go on from there.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Resumed {
+    pub clauses: usize,
+    pub samples: usize,
+    /// The parameters a callback wrote since the clauses were spoken; `None` when the carried
+    /// clauses were spoken with the settings that go on. Read only when `clauses > 0`.
+    pub written: Option<Written>,
+}
+
+/// The parameters whose `SetParameter` rewrites C's `embedded_value`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Written {
+    pub rate: bool,
+    pub volume: bool,
+    pub pitch: bool,
+    pub range: bool,
+}
+
+impl Resumed {
+    fn restart(self) -> Option<Written> {
+        self.written.filter(|_| self.clauses > 0)
+    }
 }
 
 /// Synthesize clauses as the SSML reader ended them (C `SpeakNextClause`): each keeps its
@@ -870,8 +972,10 @@ pub fn render_clauses(
         globals,
         stop,
         unspoken,
+        carried,
     } = extras;
-    let mut r = Renderer::new(phdata, data_dir, params).with_globals(globals);
+    let mut r = Renderer::new(phdata, data_dir, params).with_restart(globals, carried.restart());
+    r.emitted = carried.samples;
     r.set_icons(icons);
     r.icon_budget = icon_budget;
     let all: Vec<PhonemeCode> = clauses
@@ -883,6 +987,7 @@ pub fn render_clauses(
         r,
         start_sentence: true,
         unspoken: 0,
+        carried: carried.clauses,
     };
     for (ix, c) in clauses.iter().enumerate() {
         let stopping = stop.filter(|(at, _)| *at == ix);
@@ -905,6 +1010,7 @@ pub struct ClauseSession<'a> {
     r: Renderer<'a>,
     start_sentence: bool,
     unspoken: usize,
+    carried: usize,
 }
 
 impl<'a> ClauseSession<'a> {
@@ -914,13 +1020,18 @@ impl<'a> ClauseSession<'a> {
         params: &VoiceParams,
         globals: &SynthGlobals,
         icon_budget: IconBudget,
+        carried: Resumed,
     ) -> Self {
-        let mut r = Renderer::new(phdata, data_dir, params).with_globals(globals);
+        // `carried`: see [`Resumed`].
+        let mut r =
+            Renderer::new(phdata, data_dir, params).with_restart(globals, carried.restart());
         r.icon_budget = icon_budget;
+        r.emitted = carried.samples;
         ClauseSession {
             r,
             start_sentence: true,
             unspoken: 0,
+            carried: carried.clauses,
         }
     }
 
@@ -972,7 +1083,16 @@ impl<'a> ClauseSession<'a> {
         self.load_switched(&c.codes);
         let opens_sentence = c.counters.map_or(self.start_sentence, |k| k.new_sentence);
         let next = c.voice_after.as_ref().and_then(|id| voices.get(id));
-        let pcm = self.r.next_clause(c, opens_sentence, unspoken, next);
+        let pcm = if self.carried > 0 {
+            self.carried -= 1;
+            self.r.replay_clause(c, opens_sentence, unspoken, next);
+            if self.carried == 0 {
+                self.r.end_replay();
+            }
+            Vec::new()
+        } else {
+            self.r.next_clause(c, opens_sentence, unspoken, next)
+        };
         self.start_sentence = c.terminator.is_sentence();
         pcm
     }

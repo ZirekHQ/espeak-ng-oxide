@@ -2,10 +2,9 @@
 //! front of a letter from another script and the letter itself taken from the
 //! language `alphabets[]` nominates.
 use crate::cast::wrap_u8;
-use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::{
     apply_list_editing_instructions, double_lengthened_consonants,
@@ -200,22 +199,23 @@ impl LangCtx {
 /// The other languages C reaches through `translator3`, loaded on first use.
 pub(crate) struct AltLangs {
     data_dir: PathBuf,
-    cache: RefCell<HashMap<String, Option<Rc<LangCtx>>>>,
+    cache: Mutex<HashMap<String, Option<Arc<LangCtx>>>>,
 }
 
 impl AltLangs {
     pub(crate) fn new(data_dir: &Path) -> Self {
         Self {
             data_dir: data_dir.to_path_buf(),
-            cache: RefCell::new(HashMap::new()),
+            cache: Mutex::new(HashMap::new()),
         }
     }
 
-    pub(super) fn get(&self, lang: &str) -> Option<Rc<LangCtx>> {
+    pub(super) fn get(&self, lang: &str) -> Option<Arc<LangCtx>> {
         self.cache
-            .borrow_mut()
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
             .entry(lang.to_string())
-            .or_insert_with(|| LangCtx::load(lang, &self.data_dir).map(Rc::new))
+            .or_insert_with(|| LangCtx::load(lang, &self.data_dir).map(Arc::new))
             .clone()
     }
 }
@@ -274,6 +274,19 @@ pub(crate) struct StreamTail {
     before: String,
 }
 
+impl StreamTail {
+    /// The index of the switch in the codes.
+    pub(super) fn at(&self) -> usize {
+        self.at
+    }
+
+    /// The index of this switch, if it is a word of its own that left `table`.
+    pub(super) fn own_word_return_from(&self, codes: &[PhonemeCode], table: &str) -> Option<usize> {
+        let own_word = codes.get(self.at).is_some_and(|c| c.own_word);
+        (own_word && self.before == table).then_some(self.at)
+    }
+}
+
 fn code(b: u8) -> PhonemeCode {
     PhonemeCode {
         code: b,
@@ -281,6 +294,7 @@ fn code(b: u8) -> PhonemeCode {
         clause_char: None,
         marker: None,
         voice_table: false,
+        own_word: false,
         source: None,
     }
 }
@@ -311,9 +325,32 @@ fn word_gap(c: &PhonemeCode) -> bool {
     c.is_boundary && c.marker.is_none() && c.clause_char.is_none()
 }
 
+/// A pause or word break that a punctuation mark leaves in the codes. A language switch is
+/// neither.
+fn mark_break(c: &PhonemeCode) -> bool {
+    match c.marker {
+        None => matches!(c.code, PHON_PAUSE | PHON_END_WORD),
+        Some(CodeMarker::LangSwitch(_)) => false,
+        Some(_) => true,
+    }
+}
+
+/// Whether the switch at `at` still ends the codes. One that is a word of its own also ends
+/// them ahead of the breaks of a mark, but of one pause at most (C `MakePhonemeList`).
+fn ends_codes(codes: &[PhonemeCode], at: usize) -> bool {
+    let own_word = codes.get(at).is_some_and(|c| c.own_word);
+    let tail = codes.get(at + 1..).unwrap_or_default();
+    let is_pause = |c: &&PhonemeCode| c.marker.is_none() && c.code == PHON_PAUSE;
+    let breaks = |c: &PhonemeCode| word_gap(c) || own_word && mark_break(c);
+    tail.iter().all(breaks) && (!own_word || tail.iter().filter(is_pause).count() <= 1)
+}
+
 /// A switch back to the voice that closed another word's region just before.
-fn closing_marker(codes: &[PhonemeCode], voice: &str) -> Option<StreamTail> {
-    let at = codes.iter().rposition(|c| !word_gap(c))?;
+pub(super) fn closing_marker(codes: &[PhonemeCode], voice: &str) -> Option<StreamTail> {
+    let at = codes.iter().rposition(|c| !word_gap(c) && !mark_break(c))?;
+    if !ends_codes(codes, at) {
+        return None;
+    }
     let is_voice =
         |c: &PhonemeCode| matches!(&c.marker, Some(CodeMarker::LangSwitch(t)) if t == voice);
     if !codes.get(at).is_some_and(is_voice) {
@@ -341,8 +378,7 @@ pub(super) fn push_stream(
         *tail = closing_marker(codes, voice);
     }
     if let Some(t) = tail.take() {
-        let only_gaps = codes.iter().skip(t.at + 1).all(word_gap);
-        if only_gaps && opens_with_switch(&items) {
+        if ends_codes(codes, t.at) && opens_with_switch(&items) {
             codes.remove(t.at);
             dropped = Some(t.at);
             current = t.before;
@@ -456,7 +492,7 @@ fn run_programs(items: Vec<Item>, first: Ctx, alts: &AltLangs) -> Vec<Item> {
     let mut out = Vec::with_capacity(items.len());
     let mut run: Vec<PhonemeCode> = Vec::new();
     let mut ctx = Some(first);
-    let mut held: Option<Rc<LangCtx>>;
+    let mut held: Option<Arc<LangCtx>>;
     for item in items {
         match item {
             Item::Ph(b) => run.push(code(b)),
@@ -667,7 +703,7 @@ pub(super) fn spell_in_target(
     target: &str,
     letter: char,
     announce: bool,
-) -> Option<(Rc<LangCtx>, Vec<Item>)> {
+) -> Option<(Arc<LangCtx>, Vec<Item>)> {
     let mut target = target.to_string();
     for attempt in 0..2 {
         let tr = alts.get(&target)?;

@@ -175,245 +175,360 @@ pub fn codes_to_ipa_opts(
     tie: Option<char>,
     sep: Option<char>,
 ) -> String {
-    let (empty_word_mark, leading_space_mark) = layout_marks(sep, tie);
-    // Indices of the codes that are actual sounds, for neighbour lookups.
-    let is_sound = |c: &PhonemeCode| {
-        !c.is_boundary
-            && super::is_sound_code(c.code)
-            && c.code != PHON_END_WORD
-            && c.code != PHON_SYLLABIC
+    let marks = IpaMarks {
+        preserve_punctuation,
+        tie,
+        sep,
     };
-    let real: Vec<usize> = codes
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| is_sound(c))
-        .map(|(i, _)| i)
-        .collect();
-    // Position within `real` for each code index, so the loop below can find a
-    // phoneme's neighbours without rescanning.
-    let mut rank = vec![usize::MAX; codes.len()];
-    for (n, &i) in real.iter().enumerate() {
-        if let Some(slot) = rank.get_mut(i) {
-            *slot = n;
-        }
-    }
-    let starts = super::word_starts(codes, &real);
+    let tables = &mut Default::default();
+    codes_to_ipa_with(codes, phdata, data_dir, lang, marks, tables)
+}
 
-    let mut out = String::new();
+#[derive(Clone, Copy)]
+pub(super) struct IpaMarks {
+    pub preserve_punctuation: bool,
+    pub tie: Option<char>,
+    pub sep: Option<char>,
+}
+
+/// [`codes_to_ipa_opts`] over several clauses, sharing the tables their switches load.
+pub(super) fn codes_to_ipa_with(
+    codes: &[PhonemeCode],
+    phdata: &PhonemeData,
+    data_dir: &Path,
+    lang: &str,
+    marks: IpaMarks,
+    tables: &mut super::SwitchTables,
+) -> String {
+    let mut writer = IpaWriter::new(codes, phdata, marks);
     // The table the codes that follow belong to; `None` = the clause's own.
     let mut switched: Option<String> = None;
-    let mut tables = super::SwitchTables::default();
-    let mut straight_quote_open = false;
+    for (i, pc) in codes.iter().enumerate() {
+        match &pc.marker {
+            Some(CodeMarker::Punctuation(c)) => writer.punctuation(*c),
+            Some(CodeMarker::LangSwitch(target)) => {
+                writer.lang_switch(pc, target, lang);
+                switched = (target != lang).then(|| target.to_string());
+            }
+            _ => {
+                let segment: &PhonemeData = switched
+                    .as_deref()
+                    .and_then(|t| tables.get(data_dir, t))
+                    .unwrap_or(phdata);
+                writer.code(i, pc, segment);
+            }
+        }
+    }
+    writer.finish()
+}
+
+struct IpaWriter<'a> {
+    codes: &'a [PhonemeCode],
+    phdata: &'a PhonemeData,
+    marks: IpaMarks,
+    empty_word_mark: char,
+    leading_space_mark: char,
+    real: Vec<usize>,
+    rank: Vec<usize>,
+    starts: Vec<bool>,
+    out: String,
+    straight_quote_open: bool,
     // `--sep` bookkeeping: whether a phoneme has been written in this clause,
     // whether a word break has just happened (no separator straight after one,
     // unless the separator is itself a space), and the stress mark waiting for
     // the phoneme it belongs to.
-    let mut wrote_phoneme = false;
-    let mut after_word_break = true;
-    let mut pending_stress = String::new();
-    let mut last_sound: Option<(u8, Neighbours)> = None;
-    let mut pause_only_word = false;
-    let mut leading_pause = false;
+    wrote_phoneme: bool,
+    after_word_break: bool,
+    pending_stress: String,
+    last_sound: Option<(u8, Neighbours)>,
+    pause_only_word: bool,
+    leading_pause: bool,
+}
 
-    let voice_phdata = phdata;
-    for (i, pc) in codes.iter().enumerate() {
-        if let Some(CodeMarker::Punctuation(c)) = &pc.marker {
-            if preserve_punctuation {
-                // An opening bracket or quote binds to the word that follows.
-                let opening = match c {
-                    '(' | '[' | '{' | '\u{201c}' | '\u{2018}' => true,
-                    '"' => !straight_quote_open,
-                    _ => false,
-                };
-                if *c == '"' {
-                    straight_quote_open = !straight_quote_open;
-                }
-                if opening && !out.is_empty() && !out.ends_with([' ', '\n']) {
-                    out.push(' ');
-                }
-                out.push(*c);
-                if opening {
-                    // Swallow the separator the tokenizer emits after it.
-                    continue;
-                }
+impl<'a> IpaWriter<'a> {
+    fn new(codes: &'a [PhonemeCode], phdata: &'a PhonemeData, marks: IpaMarks) -> Self {
+        let (empty_word_mark, leading_space_mark) = layout_marks(marks.sep, marks.tie);
+        // Indices of the codes that are actual sounds, for neighbour lookups.
+        let is_sound = |c: &PhonemeCode| {
+            !c.is_boundary
+                && super::is_sound_code(c.code)
+                && c.code != PHON_END_WORD
+                && c.code != PHON_SYLLABIC
+        };
+        let real: Vec<usize> = codes
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| is_sound(c))
+            .map(|(i, _)| i)
+            .collect();
+        // Position within `real` for each code index, so a phoneme's neighbours
+        // are found without rescanning.
+        let mut rank = vec![usize::MAX; codes.len()];
+        for (n, &i) in real.iter().enumerate() {
+            if let Some(slot) = rank.get_mut(i) {
+                *slot = n;
             }
-            continue;
         }
-        if let Some(CodeMarker::LangSwitch(target)) = &pc.marker {
-            // A *closing* marker binds to the word it follows, so the word-space
-            // moves after it — as in `-x`.
+        let starts = super::word_starts(codes, &real);
+        Self {
+            codes,
+            phdata,
+            marks,
+            empty_word_mark,
+            leading_space_mark,
+            real,
+            rank,
+            starts,
+            out: String::new(),
+            straight_quote_open: false,
+            wrote_phoneme: false,
+            after_word_break: true,
+            pending_stress: String::new(),
+            last_sound: None,
+            pause_only_word: false,
+            leading_pause: false,
+        }
+    }
+
+    fn punctuation(&mut self, c: char) {
+        if self.marks.preserve_punctuation {
+            write_punctuation(&mut self.out, c, &mut self.straight_quote_open);
+        }
+    }
+
+    fn lang_switch(&mut self, pc: &PhonemeCode, target: &String, lang: &str) {
+        // A *closing* marker binds to the word it follows, so the word-space
+        // moves after it — as in `-x`.
+        let mut popped_spaces = 0usize;
+        while target == lang && !pc.own_word && self.out.ends_with(' ') {
+            self.out.pop();
+            popped_spaces += 1;
+        }
+        let trailing_space = popped_spaces > 0;
+        // C writes the marker through `WritePhMnemonic` like a phoneme name,
+        // so `--sep` separates it and `--tie` goes inside it: `(en).ð.ə.(de)`
+        // and `(-e-n)`.
+        let marker = format!("({})", super::switch_marker_name(self.phdata, target, lang));
+        if let Some(sep) = self.marks.sep {
+            // A closing marker took the word space back, so the phoneme
+            // before it is still the one to separate from.
+            if self.wrote_phoneme && (!self.after_word_break || trailing_space) {
+                self.out.push(sep);
+            }
+        }
+        self.out.push_str(&match self.marks.tie {
+            Some(t) => tie_phoneme_name(&marker, t),
+            None => marker,
+        });
+        self.wrote_phoneme = true;
+        if trailing_space {
+            // Still at a word break: the next word starts a run of its own.
             // Put back exactly as many spaces as were taken, so a space
             // separator keeps the doubling the word break already wrote.
-            let mut popped_spaces = 0usize;
-            while target == lang && out.ends_with(' ') {
-                out.pop();
-                popped_spaces += 1;
+            for _ in 0..popped_spaces {
+                self.out.push(' ');
             }
-            let trailing_space = popped_spaces > 0;
-            // C writes the marker through `WritePhMnemonic` like a phoneme name,
-            // so `--sep` separates it and `--tie` goes inside it: `(en).ð.ə.(de)`
-            // and `(-e-n)`.
-            let marker = format!("({})", super::switch_marker_name(phdata, target, lang));
-            if let Some(sep) = sep {
-                // A closing marker took the word space back, so the phoneme
-                // before it is still the one to separate from.
-                if wrote_phoneme && (!after_word_break || trailing_space) {
-                    out.push(sep);
-                }
-            }
-            out.push_str(&match tie {
-                Some(t) => tie_phoneme_name(&marker, t),
-                None => marker,
-            });
-            wrote_phoneme = true;
-            if trailing_space {
-                // Still at a word break: the next word starts a run of its own.
-                for _ in 0..popped_spaces {
-                    out.push(' ');
-                }
-            } else {
-                after_word_break = false;
-            }
-            switched = (target != lang).then(|| target.to_string());
-            continue;
+        } else {
+            self.after_word_break = false;
         }
-        let phdata: &PhonemeData = switched
-            .as_deref()
-            .and_then(|t| tables.get(data_dir, t))
-            .unwrap_or(phdata);
-        let segment = phdata;
-        let phdata = super::table_for_code(phdata, voice_phdata, pc);
+    }
 
+    fn code(&mut self, i: usize, pc: &PhonemeCode, segment: &PhonemeData) {
         if pc.is_boundary || pc.code == PHON_END_WORD {
-            out.push_str(&std::mem::take(&mut pending_stress));
-            after_word_break = true;
-            if pc.is_boundary && pc.code == 0 && pc.clause_char.is_some() {
-                if preserve_punctuation {
-                    if let Some(c) = pc.clause_char.filter(|c| ".,!?;:".contains(*c)) {
-                        while out.ends_with(' ') {
-                            out.pop();
-                        }
-                        out.push(c);
-                    }
-                }
-                out.push('\n');
-                wrote_phoneme = false; // a new clause starts the run again
-                leading_pause = false;
-            } else {
-                // A word that is only pauses still takes its space in C, so
-                // mark it to survive the collapsing of doubled spaces below.
-                if pause_only_word && out.ends_with(' ') {
-                    out.push(empty_word_mark);
-                }
-                pause_only_word = false;
-                let line_empty = out.is_empty() || out.ends_with('\n');
-                if line_empty && leading_pause && sep.is_none() {
-                    out.push(leading_space_mark);
-                } else {
-                    out.push(' ');
-                }
-                leading_pause = false;
-                // A *space* separator is emitted at a word start too, which is
-                // why `--sep` doubles the space between words — but only once,
-                // even where two boundaries meet (a switched word brings its
-                // own).
-                if sep == Some(' ') && !out.ends_with("  ") {
-                    out.push(' ');
-                }
-            }
-            continue;
+            self.word_break(i, pc);
+            return;
         }
-
         match pc.code {
-            PHON_STRESS_P | PHON_STRESS_P2 | PHON_STRESS_TONIC => pending_stress.push('\u{2c8}'),
-            PHON_STRESS_2 | PHON_STRESS_3 => pending_stress.push('\u{2cc}'),
+            PHON_STRESS_P | PHON_STRESS_P2 | PHON_STRESS_TONIC => {
+                self.pending_stress.push('\u{2c8}')
+            }
+            PHON_STRESS_2 | PHON_STRESS_3 => self.pending_stress.push('\u{2cc}'),
             PHON_STRESS_U | PHON_STRESS_PREV | PHON_STRESS_D => {}
             0 => {}
             code => {
-                // A stress *marker* phoneme (type 1 with no program) encodes its
-                // level in `std_length`, exactly as the `-x` writer reads it.
-                if let Some(ph) = phdata.get(code) {
-                    if ph.typ == 1 && ph.program == 0 {
-                        match ph.std_length {
-                            4 => pending_stress.push('\u{2c8}'),
-                            2 | 3 => pending_stress.push('\u{2cc}'),
-                            _ => {}
-                        }
-                        continue;
-                    }
-                }
-                let n = rank.get(i).copied().unwrap_or(usize::MAX);
-                let nb = neighbours_at(codes, &real, &starts, n, phdata);
-                // C marks the first phoneme of each word as a word start and
-                // writes a space before every one but the clause's first.  A
-                // silent pause at the clause start is that first phoneme, so a
-                // word break after it (a Dutch number word) still gets its space.
-                if (out.is_empty() || out.ends_with('\n'))
-                    && phdata
-                        .get(code)
-                        .is_some_and(|p| p.typ == crate::phoneme::PH_PAUSE)
-                {
-                    leading_pause = true;
-                }
-                pause_only_word |= out.ends_with(' ')
-                    && phdata
-                        .get(code)
-                        .is_some_and(|p| p.typ == crate::phoneme::PH_PAUSE);
-                let name = match &last_sound {
-                    // C writes the lengthener and the syllabic marker through the
-                    // phoneme's own entry, so a declared IPA name is printed again.
-                    Some((prev, prev_nb))
-                        if (code == PHON_LENGTHEN
-                            || (code == PHON_SYLLABIC
-                                && phdata.get(*prev).is_some_and(|p| p.typ != 2))) =>
-                    {
-                        program_ipa_name(phdata, *prev, prev_nb)
-                            .unwrap_or_else(|| write_ph_mnemonic_ipa(phdata, code, &nb))
-                    }
-                    // A tone is written through its vowel's entry as well: the
-                    // vowel's declared IPA name again, else the tone's mnemonic
-                    // (never the `ipa` of the tone itself).
-                    Some((prev, prev_nb))
-                        if phdata
-                            .get(code)
-                            .is_some_and(|p| p.typ == 1 && p.program != 0)
-                            && segment.get(*prev).is_some_and(|p| p.typ == 2) =>
-                    {
-                        program_ipa_name(segment, *prev, prev_nb).unwrap_or_else(|| {
-                            let mnemonic = phdata.get(code).map_or(0, |p| p.mnemonic);
-                            mnemonic_to_ipa_c(mnemonic, false)
-                        })
-                    }
-                    _ => write_ph_mnemonic_ipa(phdata, code, &nb),
-                };
-                if code != PHON_SYLLABIC && code != PHON_LENGTHEN {
-                    last_sound = Some((code, nb));
-                }
-                if let Some(sep) = sep {
-                    // Not before the clause's first phoneme, not straight after
-                    // a word break, and not before a modifier letter.
-                    let starts_modifier = name
-                        .chars()
-                        .next()
-                        .is_some_and(|c| matches!(c as u32, 0x2b0..=0x36f));
-                    if wrote_phoneme && !after_word_break && !starts_modifier {
-                        out.push(sep);
-                    }
-                }
-                out.push_str(&std::mem::take(&mut pending_stress));
-                match tie {
-                    Some(t) => out.push_str(&tie_phoneme_name(&name, t)),
-                    None => out.push_str(&name),
-                }
-                if !name.is_empty() {
-                    wrote_phoneme = true;
-                    after_word_break = false;
-                }
+                let phdata = super::table_for_code(segment, self.phdata, pc);
+                self.phoneme(i, code, phdata, segment);
             }
         }
     }
 
-    out.push_str(&pending_stress);
+    fn word_break(&mut self, i: usize, pc: &PhonemeCode) {
+        self.out.push_str(&std::mem::take(&mut self.pending_stress));
+        self.after_word_break = true;
+        if pc.is_boundary && pc.code == 0 && pc.clause_char.is_some() {
+            self.clause_end(pc);
+        } else {
+            self.word_gap(i);
+        }
+    }
+
+    fn clause_end(&mut self, pc: &PhonemeCode) {
+        if self.marks.preserve_punctuation {
+            if let Some(c) = pc.clause_char.filter(|c| ".,!?;:".contains(*c)) {
+                while self.out.ends_with(' ') {
+                    self.out.pop();
+                }
+                self.out.push(c);
+            }
+        }
+        self.out.push('\n');
+        self.wrote_phoneme = false; // a new clause starts the run again
+        self.leading_pause = false;
+    }
+
+    fn word_gap(&mut self, i: usize) {
+        let line_blank = line_is_blank(&self.out, self.codes.get(..i).unwrap_or_default());
+        // A word that is only pauses still takes its space in C, so
+        // mark it to survive the collapsing of doubled spaces below.
+        if self.pause_only_word && self.out.ends_with(' ') {
+            self.out.push(self.empty_word_mark);
+        }
+        self.pause_only_word = false;
+        if self.leading_pause && line_blank && self.marks.sep.is_none() {
+            self.out.push(self.leading_space_mark);
+        } else {
+            self.out.push(' ');
+        }
+        self.leading_pause = false;
+        // A *space* separator is emitted at a word start too, which is
+        // why `--sep` doubles the space between words — but only once,
+        // even where two boundaries meet (a switched word brings its
+        // own).
+        if self.marks.sep == Some(' ') && !self.out.ends_with("  ") {
+            self.out.push(' ');
+        }
+    }
+
+    fn phoneme(&mut self, i: usize, code: u8, phdata: &PhonemeData, segment: &PhonemeData) {
+        // A stress *marker* phoneme (type 1 with no program) encodes its
+        // level in `std_length`, exactly as the `-x` writer reads it.
+        if let Some(ph) = phdata.get(code) {
+            if ph.typ == 1 && ph.program == 0 {
+                match ph.std_length {
+                    4 => self.pending_stress.push('\u{2c8}'),
+                    2 | 3 => self.pending_stress.push('\u{2cc}'),
+                    _ => {}
+                }
+                return;
+            }
+        }
+        let n = self.rank.get(i).copied().unwrap_or(usize::MAX);
+        let nb = neighbours_at(self.codes, &self.real, &self.starts, n, phdata);
+        self.track_pause(i, code, phdata);
+        let name = phoneme_ipa_name(self.last_sound.as_ref(), code, phdata, segment, &nb);
+        if code != PHON_SYLLABIC && code != PHON_LENGTHEN {
+            self.last_sound = Some((code, nb));
+        }
+        self.write_name(&name);
+    }
+
+    fn track_pause(&mut self, i: usize, code: u8, phdata: &PhonemeData) {
+        let is_pause = phdata
+            .get(code)
+            .is_some_and(|p| p.typ == crate::phoneme::PH_PAUSE);
+        // C marks the first phoneme of each word as a word start and
+        // writes a space before every one but the clause's first.  A
+        // silent pause at the clause start is that first phoneme, so a
+        // word break after it (a Dutch number word) still gets its space.
+        if is_pause && line_is_blank(&self.out, self.codes.get(..i).unwrap_or_default()) {
+            self.leading_pause = true;
+        }
+        self.pause_only_word |= self.out.ends_with(' ') && is_pause;
+    }
+
+    fn write_name(&mut self, name: &str) {
+        if let Some(sep) = self.marks.sep {
+            // Not before the clause's first phoneme, not straight after
+            // a word break, and not before a modifier letter.
+            let starts_modifier = name
+                .chars()
+                .next()
+                .is_some_and(|c| matches!(c as u32, 0x2b0..=0x36f));
+            if self.wrote_phoneme && !self.after_word_break && !starts_modifier {
+                self.out.push(sep);
+            }
+        }
+        self.out.push_str(&std::mem::take(&mut self.pending_stress));
+        match self.marks.tie {
+            Some(t) => self.out.push_str(&tie_phoneme_name(name, t)),
+            None => self.out.push_str(name),
+        }
+        if !name.is_empty() {
+            self.wrote_phoneme = true;
+            self.after_word_break = false;
+        }
+    }
+
+    fn finish(mut self) -> String {
+        self.out.push_str(&self.pending_stress);
+        let empty_clauses = super::trailing_ipa_clause_ends(self.codes).saturating_sub(1);
+        finish_ipa_lines(
+            self.out,
+            self.marks.sep,
+            (self.empty_word_mark, self.leading_space_mark),
+            empty_clauses,
+        )
+    }
+}
+
+fn write_punctuation(out: &mut String, c: char, straight_quote_open: &mut bool) {
+    // An opening bracket or quote binds to the word that follows.
+    let opening = match c {
+        '(' | '[' | '{' | '\u{201c}' | '\u{2018}' => true,
+        '"' => !*straight_quote_open,
+        _ => false,
+    };
+    if c == '"' {
+        *straight_quote_open = !*straight_quote_open;
+    }
+    if opening && !out.is_empty() && !out.ends_with([' ', '\n']) {
+        out.push(' ');
+    }
+    out.push(c);
+}
+
+/// The IPA name for `code`, given the sound before it.
+fn phoneme_ipa_name(
+    last_sound: Option<&(u8, Neighbours)>,
+    code: u8,
+    phdata: &PhonemeData,
+    segment: &PhonemeData,
+    nb: &Neighbours,
+) -> String {
+    match last_sound {
+        // C writes the lengthener and the syllabic marker through the
+        // previous sound's entry, so its declared IPA name is printed again.
+        Some((prev, prev_nb))
+            if (code == PHON_LENGTHEN
+                || (code == PHON_SYLLABIC && phdata.get(*prev).is_some_and(|p| p.typ != 2))) =>
+        {
+            program_ipa_name(phdata, *prev, prev_nb)
+                .unwrap_or_else(|| write_ph_mnemonic_ipa(phdata, code, nb))
+        }
+        // A tone is written through its vowel's entry as well: the
+        // vowel's declared IPA name again, else the tone's mnemonic
+        // (never the `ipa` of the tone itself).
+        Some((prev, prev_nb))
+            if phdata
+                .get(code)
+                .is_some_and(|p| p.typ == 1 && p.program != 0)
+                && segment.get(*prev).is_some_and(|p| p.typ == 2) =>
+        {
+            program_ipa_name(segment, *prev, prev_nb).unwrap_or_else(|| {
+                let mnemonic = phdata.get(code).map_or(0, |p| p.mnemonic);
+                mnemonic_to_ipa_c(mnemonic, false)
+            })
+        }
+        _ => write_ph_mnemonic_ipa(phdata, code, nb),
+    }
+}
+
+fn finish_ipa_lines(
+    mut out: String,
+    sep: Option<char>,
+    (empty_word_mark, leading_space_mark): (char, char),
+    empty_clauses: usize,
+) -> String {
     // As in `-x`: a suppressed clause boundary leaves doubled separators behind,
     // and word boundaries either side of a clause break leave stray edge spaces.
     // With a space separator the doubling is upstream's own.
@@ -422,24 +537,38 @@ pub fn codes_to_ipa_opts(
             out = out.replace("  ", " ");
         }
     }
-    let _ = straight_quote_open;
     out.retain(|c| c != empty_word_mark);
     let kept: Vec<String> = out
         .split('\n')
         .map(|line| {
+            // C writes a word's space before its first phoneme, so a lone pause leaves none.
             let line = line.trim();
+            if line.chars().eq([leading_space_mark]) {
+                return String::new();
+            }
             match line.strip_prefix(leading_space_mark) {
                 Some(rest) => format!(" {}", rest.trim_start()),
                 None => line.to_string(),
             }
         })
         .collect();
-    let empty_clauses = super::trailing_ipa_clause_ends(codes).saturating_sub(1);
     format!(
         "{}{}",
         kept.join("\n").trim_end(),
         "\n".repeat(empty_clauses)
     )
+}
+
+/// Whether the last line of `out` holds nothing, or only the word spaces of the silent word
+/// that a fullwidth bracket in `before` stands for.
+fn line_is_blank(out: &str, before: &[PhonemeCode]) -> bool {
+    let fullwidth = |k: &PhonemeCode| matches!(k.marker, Some(CodeMarker::Punctuation(p)) if super::is_fullwidth_bracket(p));
+    let line = match out.chars().next_back() {
+        None | Some('\n') => "",
+        Some(' ') => out.rsplit('\n').next().unwrap_or_default(),
+        Some(_) => return false,
+    };
+    line.is_empty() || line.chars().all(|c| c == ' ') && before.iter().any(fullwidth)
 }
 
 /// The neighbour context for the phoneme that is `real[n]`, built the same way
