@@ -326,6 +326,8 @@ fn ssml_trace_scenarios() -> Vec<Scenario> {
 const LONG_ONCE: &str = "Hello world. How are you?";
 const LONG_THRICE: &str =
     "Hello world. How are you? Hello world. How are you? Hello world. How are you?";
+const SSML_FR: &str = r#"<speak><voice name="fr">Bonjour.</voice></speak>"#;
+const SSML_DE: &str = r#"<speak><voice name="de">Guten Tag.</voice></speak>"#;
 
 fn scenarios() -> Vec<Scenario> {
     let mut list = vec![
@@ -380,6 +382,14 @@ fn scenarios() -> Vec<Scenario> {
         Scenario {
             fixture: "expected/multi_cancel.txt",
             args: args(&["multi", "en", "0", "!1", LONG_ONCE, "#", LONG_ONCE]),
+        },
+        Scenario {
+            fixture: "expected/multi_stop_ssml_fr.txt",
+            args: args(&["multi", "en", "0x10", "!1", SSML_FR, "Das ist ein Test."]),
+        },
+        Scenario {
+            fixture: "expected/multi_stop_ssml_de.txt",
+            args: args(&["multi", "en", "0x10", "!1", SSML_DE, "Das ist ein Test."]),
         },
     ];
     for (i, (lang, text)) in WAV_CASES.iter().enumerate() {
@@ -469,6 +479,16 @@ fn a_stopped_call_leaves_the_state_of_its_stop_point() {
 #[test]
 fn a_cancelled_call_leaves_the_state_of_its_stop_point() {
     assert_scenario("expected/multi_cancel.txt");
+}
+
+#[test]
+fn a_call_after_a_stop_in_an_ssml_voice_renders_like_c() {
+    for fixture in [
+        "expected/multi_stop_ssml_fr.txt",
+        "expected/multi_stop_ssml_de.txt",
+    ] {
+        assert_scenario(fixture);
+    }
 }
 
 macro_rules! event_kind_tests {
