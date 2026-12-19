@@ -8,6 +8,7 @@
 
 use crate::cast::{sat, wrap_i8, wrap_u8};
 use crate::phoneme::load::PhonemeData;
+use crate::phoneme::PHON_SCHWA;
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Constants — mirror synthesize.h / phoneme.h
@@ -793,6 +794,13 @@ pub fn set_word_stress(
             usize::MAX
         } else {
             N_WORD_PHONEMES
+        })
+        .map(|b| {
+            if phdata.get(b).is_some() {
+                b
+            } else {
+                PHON_SCHWA
+            }
         })
         .collect();
     phonetic.push(0);

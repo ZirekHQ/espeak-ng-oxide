@@ -13122,12 +13122,27 @@ fn symbol_ends_clause(tokens: &[Token], token_ix: usize) -> bool {
         })
 }
 
+/// The phoneme table each token of a clause is translated with.
+pub(crate) struct TokenTables<'a> {
+    own: &'a PhonemeData,
+    carried: Vec<Option<std::sync::Arc<LoadedData>>>,
+}
+
+impl TokenTables<'_> {
+    fn at(&self, token_ix: usize) -> &PhonemeData {
+        self.carried
+            .get(token_ix)
+            .and_then(Option::as_deref)
+            .map_or(self.own, |loaded| &loaded.phdata)
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // each argument is an independent voice or text setting
 pub(crate) fn build_translate_entries(
     dot_after_last_word: bool,
     tokens: &[Token],
     dict: &Dictionary,
-    phdata: &PhonemeData,
+    tables: &TokenTables,
     stress_opts: &StressOpts,
     options: &LangOptions,
     english_word: &dyn Fn(char, bool) -> Option<String>,
@@ -13135,6 +13150,7 @@ pub(crate) fn build_translate_entries(
     spelled: &[Option<usize>],
     emphasized: &[bool],
 ) -> (Vec<TranslateEntry>, Vec<bool>, Vec<Vec<String>>, Vec<bool>) {
+    let phdata = tables.own;
     crate::dictionary::rules::clear_uncovered_brackets();
     let mut entries: Vec<TranslateEntry> = Vec::with_capacity(tokens.len());
     // Words read as a Roman number or spelled as unpronounceable, which C does not emphasize
@@ -13284,6 +13300,7 @@ pub(crate) fn build_translate_entries(
     replace_trace::take();
     let mut replaced: Vec<Vec<String>> = Vec::with_capacity(tokens.len());
     for (token_ix, token) in tokens.iter().enumerate() {
+        let phdata = tables.at(token_ix);
         if token_ix > 0 {
             replaced.push(replace_trace::take());
             if matches!(
@@ -14798,7 +14815,13 @@ struct Shared {
     alts: letters::AltLangs,
     /// One translator per switch language, copied for each clause that switches to it.
     switches: std::sync::Mutex<std::collections::HashMap<String, Translator>>,
+    /// The data of a voice with a phoneme-input switch's table selected, keyed by voice and
+    /// table; `None` when that table does not load.
+    tables: std::sync::Mutex<TableSwitchCache>,
 }
+
+type TableSwitchCache =
+    std::collections::HashMap<(String, String), Option<std::sync::Arc<LoadedData>>>;
 
 impl Shared {
     fn new(data_dir: &Path) -> std::sync::Arc<Self> {
@@ -14806,6 +14829,7 @@ impl Shared {
             english: std::sync::OnceLock::new(),
             alts: letters::AltLangs::new(data_dir),
             switches: Default::default(),
+            tables: Default::default(),
         })
     }
 }
@@ -14922,6 +14946,15 @@ impl Translator {
         }) {
             return Ok(l.clone());
         }
+        let loaded = std::sync::Arc::new(self.load_data(None)?);
+        *slot = Some(loaded.clone());
+        Ok(loaded)
+    }
+
+    /// Loads this translator's dictionary and phoneme data, with `table` selected in place of
+    /// the language's own table when given.
+    fn load_data(&self, table: Option<&str>) -> Result<LoadedData> {
+        let lang = &self.options.lang;
         let dict_stem = resolve_dict_stem(&self.data_dir, lang)
             .ok_or_else(|| Error::VoiceNotFound(lang.to_string()))?;
         let dict_path = dict_path(&self.data_dir, &dict_stem)
@@ -14936,9 +14969,11 @@ impl Translator {
             ));
         }
         let mut phdata = PhonemeData::load(&self.data_dir)?;
-        // The table is usually named after the language; a few voices redirect
-        // it (`phonemes <name>`, e.g. Norwegian Bokmål `nb` → `no`).
-        if !(self.options.exact_table && phdata.select_table_by_name(lang).is_ok()) {
+        // Without `table`, the table is usually named after the language; a few voices
+        // redirect it (`phonemes <name>`, e.g. Norwegian Bokmål `nb` → `no`).
+        if let Some(name) = table {
+            phdata.select_table_by_name(name)?;
+        } else if !(self.options.exact_table && phdata.select_table_by_name(lang).is_ok()) {
             select_phoneme_table(&mut phdata, &self.data_dir, lang)?;
         }
         let replacements = crate::voices::voice_replacements(&self.data_dir, lang)
@@ -14953,7 +14988,7 @@ impl Translator {
                 (o != 0).then_some((f, o, n))
             })
             .collect();
-        let loaded = std::sync::Arc::new(LoadedData {
+        Ok(LoadedData {
             replacements,
             lang: lang.clone(),
             dict_condition: self.options.dict_condition,
@@ -14961,9 +14996,86 @@ impl Translator {
             dict,
             phdata,
             stress_opts: StressOpts::for_lang_in(lang, &self.data_dir),
-        });
-        *slot = Some(loaded.clone());
-        Ok(loaded)
+        })
+    }
+
+    /// This voice's data with `table` selected, loaded once per voice and table; `None` when
+    /// `table` does not load.
+    fn table_switch_data(&self, table: &str) -> Option<std::sync::Arc<LoadedData>> {
+        let mut cache = self
+            .shared
+            .tables
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        cache
+            .entry((self.options.lang.clone(), table.to_string()))
+            .or_insert_with(|| self.load_data(Some(table)).ok().map(std::sync::Arc::new))
+            .clone()
+    }
+
+    /// This translator with phonemes read from `table`, or `None` when `table` does not load.
+    /// C's `SwitchLanguage` for phoneme input selects the table and keeps the translator.
+    fn with_phoneme_table(&self, table: &str) -> Option<Translator> {
+        let loaded = self.table_switch_data(table)?;
+        Some(Translator {
+            options: self.options.clone(),
+            data_dir: self.data_dir.clone(),
+            loaded: std::sync::Mutex::new(Some(loaded)),
+            phoneme_input: false,
+            switched_emphasized: false,
+            shared: self.shared.clone(),
+        })
+    }
+
+    /// The table the phoneme input before each token left selected, or `None` for `own`.
+    /// C's `SwitchLanguage` leaves `phoneme_tab` set for the words after it, which
+    /// `TranslateWord2` then reads, until the next clause.
+    fn phoneme_input_tables(
+        &self,
+        tokens: &[Token],
+        own: &PhonemeData,
+    ) -> Vec<Option<std::sync::Arc<LoadedData>>> {
+        let switches = |t: &Token| matches!(t, Token::InlinePhonemes(c, _) if has_switch_word(c));
+        if !self.phoneme_input || !tokens.iter().any(switches) {
+            return Vec::new();
+        }
+        let mut current = None;
+        tokens
+            .iter()
+            .map(|t| {
+                let here = current.clone();
+                match t {
+                    Token::ClauseBoundary(_) => current = None,
+                    Token::InlinePhonemes(content, _) => {
+                        for name in content
+                            .split_whitespace()
+                            .filter_map(|w| w.strip_prefix("_^_"))
+                        {
+                            if let Some(table) =
+                                self.selected_table(&name.to_ascii_lowercase(), own)
+                            {
+                                current = table;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                here
+            })
+            .collect()
+    }
+
+    /// The table a switch to `name` selects: `Some(None)` for `own`, `None` when no table has
+    /// that name.
+    fn selected_table(
+        &self,
+        name: &str,
+        own: &PhonemeData,
+    ) -> Option<Option<std::sync::Arc<LoadedData>>> {
+        if own.active_table_name() == Some(name) {
+            return Some(None);
+        }
+        self.table_switch_data(name).map(Some)
     }
 
     /// Create with default data directory.
@@ -15403,8 +15515,8 @@ impl Translator {
         let out = self.run_post_passes(
             &loaded,
             &self.shared.alts,
-            built.codes,
-            built.from_dict,
+            (built.codes, built.from_dict),
+            &built.switched,
             no_tonic,
         );
         marks.apply(&out, track);
@@ -15459,11 +15571,15 @@ impl Translator {
             emphasized.fill(true);
         }
         let dot_after_last_word = carry.as_ref().is_some_and(|c| c.dot_after_last_word);
+        let tables = TokenTables {
+            own: phdata,
+            carried: self.phoneme_input_tables(&tokens, phdata),
+        };
         let (mut entries, swallowed, replaced, caps_blocked) = build_translate_entries(
             dot_after_last_word,
             &tokens,
             dict,
-            phdata,
+            &tables,
             &loaded.stress_opts,
             &self.translation_options(),
             &english_word,
@@ -15602,8 +15718,8 @@ impl Translator {
         &self,
         loaded: &LoadedData,
         alts: &letters::AltLangs,
-        codes: Vec<PhonemeCode>,
-        from_dict: Vec<bool>,
+        (codes, from_dict): (Vec<PhonemeCode>, Vec<bool>),
+        switched: &ClauseTables,
         no_tonic: bool,
     ) -> Vec<PhonemeCode> {
         let toned_voice = crate::dictionary::rules::default_tone_language(&self.options.lang);
@@ -15612,39 +15728,69 @@ impl Translator {
         } else {
             (codes, from_dict)
         };
-        let out = self.finish_voice_runs(loaded, codes, &from_dict);
-        self.finish_clause(loaded, alts, out, no_tonic)
+        let out = self.finish_voice_runs(loaded, codes, &from_dict, switched);
+        self.finish_clause(loaded, alts, out, switched, no_tonic)
     }
 
     /// The post-passes resolve codes against *this* clause's phoneme table, so
     /// they skip anything inside a `phonSWITCH` region: those codes belong to the
-    /// switched language's table.
+    /// switched language's table. A region that phoneme input switched gets that table's
+    /// passes in `finish_switched_run`.
     fn finish_voice_runs(
         &self,
         loaded: &LoadedData,
         codes: Vec<PhonemeCode>,
         from_dict: &[bool],
+        switched: &ClauseTables,
     ) -> Vec<PhonemeCode> {
         let mut out: Vec<PhonemeCode> = Vec::with_capacity(codes.len());
         let mut own: Vec<PhonemeCode> = Vec::new();
         let mut own_flags: Vec<bool> = Vec::new();
+        let mut region: Vec<PhonemeCode> = Vec::new();
+        let mut region_flags: Vec<bool> = Vec::new();
+        let mut region_table: Option<&LoadedData> = None;
         let mut in_switch = false;
         for (ix, c) in codes.into_iter().enumerate() {
             if let Some(CodeMarker::LangSwitch(target)) = &c.marker {
                 self.finish_own_run(loaded, &mut own, &mut own_flags, &mut out);
+                self.finish_switched_run(region_table, (&mut region, &mut region_flags), &mut out);
                 in_switch = *target != self.options.lang;
+                let by_phonemes = in_switch && c.own_word;
+                region_table = switched
+                    .get(target)
+                    .filter(|_| by_phonemes)
+                    .map(|t| t.as_ref());
                 out.push(c);
                 continue;
             }
+            let flag = from_dict.get(ix).copied().unwrap_or(false);
             if in_switch {
-                out.push(c);
+                region_flags.push(flag);
+                region.push(c);
             } else {
-                own_flags.push(from_dict.get(ix).copied().unwrap_or(false));
+                own_flags.push(flag);
                 own.push(c);
             }
         }
         self.finish_own_run(loaded, &mut own, &mut own_flags, &mut out);
+        self.finish_switched_run(region_table, (&mut region, &mut region_flags), &mut out);
         out
+    }
+
+    /// Moves a switched region to `out`. A region that phoneme input switched to `table` takes
+    /// that table's passes over all its words, text words included, as C's `MakePhonemeList`
+    /// reads the whole list with the table selected; another region is already finished.
+    fn finish_switched_run(
+        &self,
+        table: Option<&LoadedData>,
+        (region, flags): (&mut Vec<PhonemeCode>, &mut Vec<bool>),
+        out: &mut Vec<PhonemeCode>,
+    ) {
+        if let Some(loaded) = table {
+            self.run_own_passes(loaded, region, flags);
+        }
+        out.append(region);
+        flags.clear();
     }
 
     /// The voice's own `replace` substitutions match the phonemes the rules
@@ -15689,7 +15835,7 @@ impl Translator {
         drop_default_tone_of_lost_vowel(own, own_flags, phdata);
         apply_list_editing_instructions(own, phdata, stress_opts.vowel_pause, stress_opts.word_gap);
         drop_syllabic_after_vowel(own, phdata);
-        if primary_bcp47_subtag(&self.options.lang) == "fr" {
+        if primary_bcp47_subtag(&loaded.lang) == "fr" {
             drop_unsurfaced_liaison(own, phdata);
         }
     }
@@ -15699,6 +15845,7 @@ impl Translator {
         loaded: &LoadedData,
         alts: &letters::AltLangs,
         mut out: Vec<PhonemeCode>,
+        switched: &ClauseTables,
         no_tonic: bool,
     ) -> Vec<PhonemeCode> {
         let (phdata, stress_opts) = (&loaded.phdata, &loaded.stress_opts);
@@ -15733,7 +15880,7 @@ impl Translator {
         );
         let tone_language = crate::dictionary::rules::tone_language(tonic_lang);
         if !outer_continues && !tone_language && !no_tonic {
-            promote_clause_tonics(&mut out, phdata, &self.options.lang, tonic_flags);
+            promote_clause_tonics(&mut out, phdata, switched, &self.options.lang, tonic_flags);
         }
         out
     }
@@ -15829,6 +15976,7 @@ struct BuiltCodes {
     owners: Vec<usize>,
     /// The pauses the word-level `pre_pause` put in front of each token's own phonemes.
     pre_pauses: std::collections::HashMap<usize, PrePause>,
+    switched: ClauseTables,
 }
 
 /// The pauses in front of a word: they carry no word start (`plist2` points past them).
@@ -16149,6 +16297,7 @@ impl<'a> CodeBuilder<'a> {
             self.owners.resize(self.codes.len(), self.owner_now);
         }
         BuiltCodes {
+            switched: self.switch_tables(),
             codes: self.codes,
             from_dict: self.from_dict,
             owners: self.owners,
@@ -16212,6 +16361,7 @@ impl<'a> CodeBuilder<'a> {
             if let Some(name) = word.strip_prefix("_^_") {
                 let name = name.to_ascii_lowercase();
                 self.prepare_switch_target(token_ix, &name);
+                self.cache_table_only_switch(&name);
                 if name == base || self.switch_cache.contains_key(&name) {
                     pending = Some(name);
                 }
@@ -16239,17 +16389,33 @@ impl<'a> CodeBuilder<'a> {
             codes.extend(word_codes);
             codes.push(end_word_code());
         }
-        if let Some(name) = pending.filter(|n| *n != table) {
-            codes.extend([switch_word_marker(&name), end_word_code()]);
-            table = name;
+        if let Some(name) = pending {
+            carried = None;
+            if name != table {
+                codes.extend([switch_word_marker(&name), end_word_code()]);
+                table = name;
+            }
         }
         self.span_table = Some(carried.unwrap_or(table));
         if lengthen_earlier {
             self.lengthen_earlier_sound();
         }
+        self.drop_switch_round_trip(&mut codes);
         let codes = self.with_word_gaps(codes);
         self.push_phoneme_input_codes(codes);
         true
+    }
+
+    /// Caches this voice's translator with `table` selected, for a switch to a table with no
+    /// language of its own. Does nothing when `table` is already cached or does not load.
+    fn cache_table_only_switch(&mut self, table: &str) {
+        if self.switch_cache.contains_key(table) {
+            return;
+        }
+        if let Some(mut tr) = self.tr.with_phoneme_table(table) {
+            tr.options.switched = true;
+            self.switch_cache.insert(table.to_string(), tr);
+        }
     }
 
     /// Repeats the previous plain word for each `_^_name` switch that names no phoneme table,
@@ -16355,10 +16521,6 @@ impl<'a> CodeBuilder<'a> {
             settle_phoneme_word(&parse_inline_phonemes(word, &loaded.phdata), &loaded.phdata);
         let mut codes: Vec<PhonemeCode> = kept.into_iter().map(plain_code).collect();
         tr.resolve_programs_marked(&mut codes, true);
-        if !own {
-            let mut flags = vec![false; codes.len()];
-            tr.run_own_passes(&loaded, &mut codes, &mut flags);
-        }
         Some((codes, leading))
     }
 
@@ -16390,7 +16552,7 @@ impl<'a> CodeBuilder<'a> {
         else {
             return false;
         };
-        self.remove_code(at);
+        self.remove_switch(at);
         true
     }
 
@@ -16399,8 +16561,20 @@ impl<'a> CodeBuilder<'a> {
     fn drop_closing_switch(&mut self) {
         let lang = &self.tr.options.lang;
         if let Some(tail) = letters::closing_marker(&self.codes, lang) {
-            self.remove_code(tail.at());
+            self.remove_switch(tail.at());
         }
+    }
+
+    /// Removes the switch at `at` and the `-g` gap of its word.
+    fn remove_switch(&mut self, at: usize) {
+        let gap_len = (at + 1..self.codes.len())
+            .take(2)
+            .take_while(|&i| letters::in_inserted_gap(&self.codes, i))
+            .count();
+        for _ in 0..gap_len {
+            self.remove_code(at + 1);
+        }
+        self.remove_code(at);
     }
 
     fn remove_code(&mut self, at: usize) {
@@ -16426,9 +16600,18 @@ impl<'a> CodeBuilder<'a> {
                 self.owners.resize(self.codes.len(), self.owner_now);
             }
             self.from_dict.resize(self.codes.len(), false);
-            let replaced = promote_clause_tonics(&mut self.codes, &other.phdata, &table, flags);
+            let switched = self.switch_tables();
+            let replaced =
+                promote_clause_tonics(&mut self.codes, &other.phdata, &switched, &table, flags);
             self.replace_owners(&replaced);
         }
+    }
+
+    fn switch_tables(&self) -> ClauseTables {
+        self.switch_cache
+            .iter()
+            .filter_map(|(name, tr)| Some((name.clone(), tr.loaded_data().ok()?)))
+            .collect()
     }
 
     /// Gives the two codes of each promoted tonic the owner of the vowel they precede, and
@@ -16444,8 +16627,7 @@ impl<'a> CodeBuilder<'a> {
         }
     }
 
-    fn push_phoneme_input_codes(&mut self, mut codes: Vec<PhonemeCode>) {
-        self.drop_switch_round_trip(&mut codes);
+    fn push_phoneme_input_codes(&mut self, codes: Vec<PhonemeCode>) {
         let word_open = self
             .codes
             .iter()
@@ -17400,10 +17582,16 @@ impl<'a> CodeBuilder<'a> {
         } else {
             0
         };
+        let gap = self.word_gap_codes();
+        let mut spoken = false;
         for &b in plain.iter().skip(dropped) {
+            if b == crate::phoneme::PHON_END_WORD && std::mem::take(&mut spoken) {
+                self.codes.extend(gap.iter().cloned());
+            }
             // `PHON_X1` marks `FLAG_DOUBLING` of the next word's initial consonant;
             // C keeps it out of the phoneme list.
             if b != 0 && b != crate::phoneme::PHON_X1 {
+                spoken |= b != crate::phoneme::PHON_END_WORD;
                 self.codes.push(plain_code(b));
             }
         }
@@ -18972,12 +19160,14 @@ pub(crate) const NO_STRESS_LEVEL: u8 = u8::MAX;
 fn promote_clause_tonics(
     codes: &mut Vec<PhonemeCode>,
     phdata: &PhonemeData,
+    switched: &ClauseTables,
     lang: &str,
     stress_flags: u32,
 ) -> Vec<std::ops::Range<usize>> {
     let mut replaced = Vec::new();
     let (no_dim, adjacent_dim) = (stress_flags & 0x02 != 0, stress_flags & 0x08 != 0);
     let own = own_language_mask(codes, lang);
+    let tables = tables_in_force(codes, phdata, switched, lang);
     // One pass into a new list: a splice per clause would move the whole tail every time.
     let mut out: Vec<PhonemeCode> = Vec::with_capacity(codes.len() + 16);
     let mut copied = 0;
@@ -18991,7 +19181,8 @@ fn promote_clause_tonics(
     for end in clause_ends {
         let clause = codes.get(start..end).unwrap_or_default();
         let clause_own = own.get(start..end).unwrap_or_default();
-        if let Some(p) = tonic_position(clause, clause_own, phdata, no_dim, adjacent_dim) {
+        let clause_tables = tables.get(start..end).unwrap_or_default();
+        if let Some(p) = tonic_position(clause, clause_own, clause_tables, no_dim, adjacent_dim) {
             let (first, promoted) = promoted_stress(codes, start + p);
             out.extend_from_slice(codes.get(copied..first).unwrap_or_default());
             out.extend(promoted);
@@ -19051,18 +19242,49 @@ fn own_language_mask(codes: &[PhonemeCode], lang: &str) -> Vec<bool> {
         .collect()
 }
 
+/// The loaded data of each table a clause switches to, by the name its switch markers carry.
+type ClauseTables = std::collections::HashMap<String, std::sync::Arc<LoadedData>>;
+
+/// The table each code is read with, as C's `MakePhonemeList` reads them: the one the last
+/// switch at or before it selected, or `own` where no switch did, the switch names `lang`, or
+/// the table is not loaded.
+fn tables_in_force<'t>(
+    codes: &[PhonemeCode],
+    own: &'t PhonemeData,
+    switched: &'t ClauseTables,
+    lang: &str,
+) -> Vec<&'t PhonemeData> {
+    let mut table = own;
+    codes
+        .iter()
+        .map(|c| {
+            if let Some(target) = switch_target_of(c) {
+                table = match switched.get(target) {
+                    Some(loaded) if target != lang => &loaded.phdata,
+                    _ => own,
+                };
+            }
+            table
+        })
+        .collect()
+}
+
 /// The vowel the tonic falls on, if the clause has no primary stress: the last
 /// one of highest stress.  Stress levels are those of C's phoneme list, where
 /// every second vowel of a run of unstressed ones is already diminished
-/// (`MakePhonemeList`) unless the language sets `S_NO_DIM`.
+/// (`MakePhonemeList`) unless the language sets `S_NO_DIM`.  `tables` gives the
+/// table each code is read with.
 fn tonic_position(
     clause: &[PhonemeCode],
     own: &[bool],
-    phdata: &PhonemeData,
+    tables: &[&PhonemeData],
     no_dim: bool,
     adjacent_dim: bool,
 ) -> Option<usize> {
-    let (level, wordstress) = stress_levels(clause, phdata);
+    let read_with = |i: usize| tables.get(i).copied();
+    let (level, wordstress) = stress_levels_by(clause, |i, c| {
+        read_with(i).is_some_and(|t| is_vowel_in(t, c.code))
+    });
     let mut run = 0u32;
     let mut best: Option<(u8, usize)> = None;
     let foreign_primary = clause.iter().zip(own).any(|(c, &o)| {
@@ -19072,7 +19294,7 @@ fn tonic_position(
         return None;
     }
     let adjacent =
-        adjacent_dim.then(|| diminish_adjacent_unstressed(clause, &level, &wordstress, phdata));
+        adjacent_dim.then(|| diminish_adjacent_unstressed(clause, &level, &wordstress, tables));
     for (i, &l) in level
         .iter()
         .enumerate()
@@ -19106,15 +19328,23 @@ fn tonic_position(
 
 /// C's `stress_flags & 0x08` branch of `MakePhonemeList`: an unstressed vowel
 /// followed by another unstressed vowel before the next pause is diminished
-/// when its word carries no primary stress.
+/// when its word carries no primary stress.  A switch of table is a pause there.
 fn diminish_adjacent_unstressed(
     clause: &[PhonemeCode],
     level: &[u8],
     wordstress: &[u8],
-    phdata: &PhonemeData,
+    tables: &[&PhonemeData],
 ) -> Vec<u8> {
     let mut out = level.to_vec();
-    let is_pause = |i: usize| matches!(phdata.get(code_at(clause, i)), Some(p) if p.typ == 0);
+    let is_pause = |i: usize| {
+        clause.get(i).is_some_and(|c| switch_target_of(c).is_some())
+            || !clause.get(i).is_some_and(|c| c.is_boundary)
+                && !letters::in_inserted_gap(clause, i)
+                && tables
+                    .get(i)
+                    .and_then(|t| t.get(code_at(clause, i)))
+                    .is_some_and(|p| p.typ == 0)
+    };
     for i in 0..level.len() {
         if stress_at(level, i) == NO_STRESS_LEVEL || stress_at(&out, i) > 1 {
             continue;

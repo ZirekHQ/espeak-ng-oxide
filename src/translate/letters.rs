@@ -335,19 +335,35 @@ fn mark_break(c: &PhonemeCode) -> bool {
     }
 }
 
+/// Whether the code at `ix` belongs to a `-g` gap: an `InsertedPause` marker or the pause
+/// after it.
+pub(super) fn in_inserted_gap(codes: &[PhonemeCode], ix: usize) -> bool {
+    let inserted = |i: usize| {
+        codes
+            .get(i)
+            .is_some_and(|c| matches!(c.marker, Some(CodeMarker::InsertedPause(_))))
+    };
+    inserted(ix) || ix.checked_sub(1).is_some_and(inserted)
+}
+
 /// Whether the switch at `at` still ends the codes. One that is a word of its own also ends
 /// them ahead of the breaks of a mark, but of one pause at most (C `MakePhonemeList`).
 fn ends_codes(codes: &[PhonemeCode], at: usize) -> bool {
     let own_word = codes.get(at).is_some_and(|c| c.own_word);
     let tail = codes.get(at + 1..).unwrap_or_default();
     let is_pause = |c: &&PhonemeCode| c.marker.is_none() && c.code == PHON_PAUSE;
-    let breaks = |c: &PhonemeCode| word_gap(c) || own_word && mark_break(c);
-    tail.iter().all(breaks) && (!own_word || tail.iter().filter(is_pause).count() <= 1)
+    let breaks = |(i, c): (usize, &PhonemeCode)| {
+        word_gap(c) || own_word && mark_break(c) || in_inserted_gap(codes, at + 1 + i)
+    };
+    tail.iter().enumerate().all(breaks) && (!own_word || tail.iter().filter(is_pause).count() <= 1)
 }
 
 /// A switch back to the voice that closed another word's region just before.
 pub(super) fn closing_marker(codes: &[PhonemeCode], voice: &str) -> Option<StreamTail> {
-    let at = codes.iter().rposition(|c| !word_gap(c) && !mark_break(c))?;
+    let at = codes
+        .iter()
+        .enumerate()
+        .rposition(|(i, c)| !word_gap(c) && !mark_break(c) && !in_inserted_gap(codes, i))?;
     if !ends_codes(codes, at) {
         return None;
     }
