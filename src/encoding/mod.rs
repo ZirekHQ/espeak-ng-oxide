@@ -298,7 +298,14 @@ pub struct TextDecoder<'a> {
 impl<'a> TextDecoder<'a> {
     /// Create a decoder for text that a NUL follows, as when C is given the
     /// length -1.  The NUL is not part of `buf` and is not decoded.
+    ///
+    /// UCS-2 text ends before the code unit that holds its first zero byte.
     pub fn terminated(buf: &'a [u8], encoding: Encoding, mode: DecodeMode) -> Result<Self> {
+        // C's length -1 is `strlen`, and `ReadClause` never speaks the last unit it decodes.
+        let buf = match encoding {
+            Encoding::Ucs2 => ucs2_before_first_zero_byte(buf),
+            _ => buf,
+        };
         Ok(TextDecoder {
             nul_follows: true,
             ..Self::new(buf, encoding, mode)?
@@ -487,6 +494,12 @@ impl<'a> TextDecoder<'a> {
         self.pos += 2;
         u32::from(lo) | (u32::from(hi) << 8)
     }
+}
+
+fn ucs2_before_first_zero_byte(buf: &[u8]) -> &[u8] {
+    let text_len = buf.iter().position(|&b| b == 0).unwrap_or(buf.len());
+    let whole_units_len = text_len & !1;
+    buf.get(..whole_units_len).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------
@@ -865,6 +878,24 @@ mod tests {
             .unwrap()
             .collect();
         assert_eq!(codepoints, vec![b'H' as u32, b'i' as u32]);
+    }
+
+    #[test]
+    fn terminated_ucs2_keeps_whole_units_before_the_first_zero_byte() {
+        let cases: [(&[u8], &str); 5] = [
+            (b"H\x00i\x00", ""),
+            (b"\x3f\x04\x40\x04", "пр"),
+            (b"\x3f\x04\x40", "п"),
+            (b"\x3f\x04\x00\x04\x40\x04", "п"),
+            (b"\x3f\x04\x0a\x00\x40\x04", "п"),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(
+                decode_to_string(input, Encoding::Ucs2).unwrap(),
+                expected,
+                "{input:02x?}"
+            );
+        }
     }
 
     #[test]
