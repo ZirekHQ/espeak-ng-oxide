@@ -195,7 +195,8 @@ fn variant_gender(gender: char) -> i32 {
     }
 }
 
-/// The index of the first word break, in a clause that opens with a sourceless word.
+/// The index of the first word break not followed by a sourceless word, in a clause that opens
+/// with a sourceless word.
 fn first_break_after_sourceless_opening(codes: &[PhonemeCode]) -> Option<usize> {
     let sound =
         |c: &PhonemeCode| c.marker.is_none() && !c.is_boundary && super::is_sound_code(c.code);
@@ -204,11 +205,21 @@ fn first_break_after_sourceless_opening(codes: &[PhonemeCode]) -> Option<usize> 
         .iter()
         .take(opening + 1)
         .any(PhonemeCode::is_sourceless);
-    let after = codes
-        .iter()
-        .skip(opening)
-        .position(|c| c.code == super::PHON_END_WORD)?;
+    let after =
+        codes.iter().enumerate().skip(opening).position(|(i, c)| {
+            c.code == super::PHON_END_WORD && !opens_sourceless_word(codes, i)
+        })?;
     sourceless.then_some(opening + after)
+}
+
+/// Whether the first code after `at` that is neither a marker nor a boundary `PHON_END_WORD` is
+/// sourceless.
+fn opens_sourceless_word(codes: &[PhonemeCode], at: usize) -> bool {
+    codes
+        .iter()
+        .skip(at + 1)
+        .find(|k| k.marker.is_none() && !(k.is_boundary && k.code == super::PHON_END_WORD))
+        .is_some_and(PhonemeCode::is_sourceless)
 }
 
 /// The codes with the word boundary before each sourceless word removed: C writes no space
