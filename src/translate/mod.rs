@@ -573,6 +573,11 @@ pub struct NumberGrammar {
     /// "IJ" digraph (`IJssel`) is not split.  Mirrors espeak's
     /// `translator_name == L('n','l')` guard.
     pub dutch_ij: bool,
+    /// C's `langopts.dotless_i`: `I` lower-cases to the dotless `ı` (Turkish, Azerbaijani).
+    pub dotless_i: bool,
+    /// C's English-only plural of a capitals word: a final `s` after two or more capitals
+    /// ends the word and is not read (`ABs`).
+    pub caps_plural: bool,
     /// Italian tens-vowel elision: a tens word (trenta/quaranta/…) drops its
     /// final vowel before a vowel-initial unit (uno/otto) → "trentuno",
     /// "quarantotto".  The 20s already elide via dedicated `_21`/`_28` entries.
@@ -948,6 +953,8 @@ impl NumberGrammar {
         // Dutch keeps a word-initial "IJ" digraph intact under the upper→lower
         // split.
         grammar.dutch_ij = lang == "nl";
+        grammar.dotless_i = uses_dotless_i(lang);
+        grammar.caps_plural = primary_bcp47_subtag(lang) == "en";
         grammar.lowercase_sentence = lang == "xex";
         grammar.fraction_digits_as_number = match primary_bcp47_subtag(lang) {
             // NUM_DFRACTION_2 — up to two digits read as a number.
@@ -1049,6 +1056,8 @@ impl Default for NumberGrammar {
             caps_word_split: true,
             caps_mark_stress: false,
             dutch_ij: false,
+            dotless_i: false,
+            caps_plural: false,
             elide_tens_vowel: false,
             thousands_variant: SlavicThousands::None,
             clause_text: false,
@@ -2385,6 +2394,7 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
         tokens: Vec::new(),
         before: None,
         blank_run: 0,
+        phonemes_carry: None,
     };
     while let Some(c) = tokenizer.chars.next() {
         tokenizer.step(c);
@@ -2395,6 +2405,22 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
 /// Whether `c` separates words: whitespace, or an interlinear annotation mark.
 fn is_gap(c: char) -> bool {
     c.is_whitespace() || matches!(c, '\u{fff9}'..='\u{fffb}')
+}
+
+/// The characters C's `TranslateClause` turns into an apostrophe before it cuts words.
+fn reads_as_apostrophe(c: char) -> bool {
+    matches!(c, '\'' | '\u{92}' | '\u{b4}' | '\u{2019}' | '\u{2032}')
+}
+
+/// Advances `ahead` past an `s` that ends the text or precedes a space, and leaves it unchanged
+/// otherwise.
+fn plural_s_follows(ahead: &mut CountedChars) -> bool {
+    let mut after = ahead.clone();
+    let plural = after.next() == Some('s') && matches!(after.peek(), None | Some(' '));
+    if plural {
+        *ahead = after;
+    }
+    plural
 }
 
 /// Whether `c` is a gap that C's `iswspace` rejects, such as a no-break space.
@@ -2410,6 +2436,8 @@ struct Tokenizer<'t, 'g> {
     tokens: Vec<Token>,
     before: Option<char>,
     blank_run: usize,
+    /// The index of a phoneme input token whose `FLAG_PHONEMES` C carries to the next word.
+    phonemes_carry: Option<usize>,
 }
 
 /// A word being read, and its last character for the capital splits.
@@ -2447,6 +2475,9 @@ impl Tokenizer<'_, '_> {
         let Some((c, blanks)) = self.embedded(c, previous) else {
             return;
         };
+        if !is_gap(c) && self.carried_phonemes(c) {
+            return;
+        }
         if is_gap(c) {
             self.blank(c, blanks);
         } else if c == '[' && self.opens_phonemes() {
@@ -2601,12 +2632,152 @@ impl Tokenizer<'_, '_> {
             }
             content.push(nc);
         }
+        if self.closes_after_blank(&content) {
+            self.phonemes_carry = Some(self.tokens.len());
+        }
         self.tokens.push(Token::InlinePhonemes(content, announced));
+        self.hyphen_join();
+    }
+
+    fn hyphen_join(&mut self) {
         let mut ahead = self.chars.clone();
         if ahead.next() == Some('-') && ahead.next().is_some_and(char::is_alphabetic) {
             self.chars.next();
             self.tokens.push(Token::WordJoin);
         }
+    }
+
+    /// Whether phoneme text with `content` carries its `FLAG_PHONEMES` to the next word: the
+    /// content ends in a blank, or it is empty at the clause start or after a space. C
+    /// `TranslateClause` reads such a `]]` as a second blank, which ends no word.
+    fn closes_after_blank(&self, content: &str) -> bool {
+        content.chars().last().map_or_else(
+            || {
+                matches!(
+                    self.tokens.last(),
+                    None | Some(Token::Space | Token::ClauseBoundary(_))
+                )
+            },
+            readclause::ctype::is_blank,
+        )
+    }
+
+    /// Reads a word of digits or capitals as phoneme input when only blanks stand between it and
+    /// phoneme text that ends in a blank, as C `TranslateClause` does. A word that starts with a
+    /// symbol, and a capital in a `caps_mark_stress` language, still read as text.
+    fn carried_phonemes(&mut self, first: char) -> bool {
+        let Some(ix) = self.phonemes_carry.take() else {
+            return false;
+        };
+        let blanks_only = self
+            .tokens
+            .get(ix + 1..)
+            .unwrap_or_default()
+            .iter()
+            .all(|t| matches!(t, Token::Space | Token::Embedded(_)));
+        let word = if !blanks_only {
+            None
+        } else if first.is_ascii_digit() {
+            Some(self.carried_digits(first))
+        } else if first.is_uppercase() && !self.grammar.caps_mark_stress {
+            self.carried_capitals(first)
+        } else {
+            None
+        };
+        let Some(word) = word else {
+            return false;
+        };
+        self.tokens.push(Token::InlinePhonemes(word, false));
+        self.hyphen_join();
+        true
+    }
+
+    /// The digit run, plus a `.` or `,` that a non-blank follows. Digits after the decimal
+    /// separator join too; a `,` separator joins one group only. A separator that joins no
+    /// digits still ends the word.
+    fn carried_digits(&mut self, first: char) -> String {
+        let mut word = String::from(first);
+        let sep = self.grammar.decimal_separator;
+        let mut decimals = 0;
+        loop {
+            while let Some(d) = self.chars.next_if(char::is_ascii_digit) {
+                word.push(d);
+            }
+            let mut ahead = self.chars.clone();
+            let Some(mark) = ahead.next().filter(|&m| matches!(m, '.' | ',')) else {
+                return word;
+            };
+            if !ahead.peek().is_some_and(|&n| !is_gap(n)) {
+                return word;
+            }
+            self.chars.next();
+            word.push(mark);
+            let goes_on = mark == sep
+                && (sep != ',' || decimals == 0)
+                && ahead.peek().is_some_and(char::is_ascii_digit);
+            if !goes_on {
+                return word;
+            }
+            decimals += 1;
+        }
+    }
+
+    /// The lower-cased capitals word, ended at a non-letter or before the last of two capitals
+    /// that a lower-case letter and another letter follow. With `caps_plural`, a plural `s`
+    /// after it is consumed and not read. `None` when another letter follows, so the word
+    /// reads as text.
+    fn carried_capitals(&mut self, first: char) -> Option<String> {
+        let mut word = String::from(first);
+        let mut ahead = self.chars.clone();
+        let mut before_last = self.chars.clone();
+        while let Some((piece, after)) = self.next_capital(&ahead) {
+            if piece.is_alphabetic() {
+                before_last = ahead;
+            }
+            word.push(piece);
+            ahead = after;
+        }
+        let letters = word.chars().filter(|c| c.is_alphabetic()).count();
+        let plural = self.grammar.caps_plural && letters >= 2 && plural_s_follows(&mut ahead);
+        if plural && word.ends_with('\'') {
+            word.pop();
+        } else if !plural && self.splits_before_last_capital(&word, &ahead) {
+            word.pop();
+            ahead = before_last;
+        } else if !plural && ahead.peek().is_some_and(|c| c.is_alphabetic()) {
+            return None;
+        }
+        self.chars = ahead;
+        Some(lowercase_towlower2(&word, self.grammar.dotless_i))
+    }
+
+    /// The next capital, or an apostrophe or `word_punct` character that a letter follows. An
+    /// apostrophe comes back as `'`.
+    fn next_capital<'t>(&self, at: &CountedChars<'t>) -> Option<(char, CountedChars<'t>)> {
+        let mut after = at.clone();
+        let c = after.next()?;
+        let before_letter = after.peek().is_some_and(|n| n.is_alphabetic());
+        if c.is_uppercase() {
+            Some((c, after))
+        } else if reads_as_apostrophe(c) && before_letter {
+            Some(('\'', after))
+        } else if self.grammar.word_punct.contains(&c) && before_letter {
+            Some((c, after))
+        } else {
+            None
+        }
+    }
+
+    /// C's split before the last of two capitals that a lower-case letter and another letter
+    /// follow (`ABcd`), except for the Dutch `IJ`.
+    fn splits_before_last_capital(&self, word: &str, ahead: &CountedChars) -> bool {
+        let mut after = ahead.clone();
+        let mut last_two = word.chars().rev().take(2);
+        last_two.all(char::is_uppercase)
+            && word.chars().nth(1).is_some()
+            && after.next().is_some_and(char::is_lowercase)
+            && after.peek().is_some_and(|c| c.is_alphabetic())
+            && !(self.grammar.dutch_ij && word == "IJ")
     }
 
     /// C `TranslateClause` keeps punctuation in the word that the phoneme text opened right
@@ -12598,7 +12769,16 @@ fn combine_flag(
 /// *dotless* `ı` — C's `langopts.dotless_i`, which only those two set.  So `tr
 /// IŞIK` is `@S'@k`, not `iS'Ik`.
 fn lowercase_for_lang(word: &str, lang: &str) -> String {
-    let dotless_i = matches!(primary_bcp47_subtag(lang), "tr" | "az");
+    lowercase_towlower2(word, uses_dotless_i(lang))
+}
+
+/// C's `langopts.dotless_i`, which only Turkish and Azerbaijani set.
+fn uses_dotless_i(lang: &str) -> bool {
+    matches!(primary_bcp47_subtag(lang), "tr" | "az")
+}
+
+/// `word` lower-cased as C `towlower2` does; with `dotless_i`, `I` lower-cases to `ı`.
+fn lowercase_towlower2(word: &str, dotless_i: bool) -> String {
     let mut out = String::with_capacity(word.len());
     for c in word.chars() {
         match c {
