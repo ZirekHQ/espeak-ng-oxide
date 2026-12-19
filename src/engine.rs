@@ -1899,12 +1899,7 @@ impl EspeakNg {
             self.speak_inputs_alone(&mut next_text, rate, &mut callback)?;
             return Ok(rate);
         };
-        let mut inputs = InputStream {
-            head,
-            rate,
-            names: Vec::new(),
-            budget,
-        };
+        let mut inputs = InputStream { head, rate, budget };
         let spoken = if self.markup {
             self.stream_markup_inputs(
                 &translator,
@@ -1973,7 +1968,7 @@ impl EspeakNg {
             let stopped = session.render(&clauses, &voices, &mut |pcm, last| {
                 hold_input_end(&mut held, callback, pcm, last, true)
             });
-            if stopped || inputs.end_input(session, &held, callback) {
+            if stopped || inputs.end_input(session, &held, &[], callback) {
                 break;
             }
         }
@@ -2017,10 +2012,11 @@ impl EspeakNg {
                     }),
             );
             let mut codes = doc.clause_codes();
+            let mut names = Vec::new();
             renumber_marks(
                 &mut codes,
                 |v| doc.mark_name(v).unwrap_or_default().to_string(),
-                &mut inputs.names,
+                &mut names,
             );
             let loaded = table.borrow().len();
             if loaded != icons.len() {
@@ -2033,7 +2029,7 @@ impl EspeakNg {
             let stopped = session.render(&codes, &voices, &mut |pcm, last| {
                 hold_input_end(&mut held, callback, pcm, last, false)
             });
-            if stopped || inputs.end_input(session, &held, callback) {
+            if stopped || inputs.end_input(session, &held, &names, callback) {
                 break;
             }
         }
@@ -2591,21 +2587,21 @@ fn final_events(
 type ChunkSink<'a> = dyn FnMut(&[i16], bool, &[SynthEvent]) -> bool + 'a;
 
 /// What [`EspeakNg::synth_streaming_inputs_with_events`] carries from one input to the next:
-/// the sample-rate event still due, the mark names numbered so far and the sound-icon budget
-/// the session plays from.
+/// the sample-rate event still due and the sound-icon budget the session plays from.
 struct InputStream {
     head: Vec<SynthEvent>,
     rate: u32,
-    names: Vec<String>,
     budget: IconBudget,
 }
 
 impl InputStream {
-    /// Hands `callback` the input's last chunk with its events; `true` when it stopped.
+    /// Hands `callback` the input's last chunk with its events, each mark named from the
+    /// input's own `names`; `true` when it stopped.
     fn end_input(
         &mut self,
         session: &mut crate::synthesize::cgen::ClauseSession<'_>,
         held: &[i16],
+        names: &[String],
         callback: &mut ChunkSink<'_>,
     ) -> bool {
         let raw = session.take_events();
@@ -2614,7 +2610,7 @@ impl InputStream {
             raw.iter().map(|e| {
                 let name = usize::try_from(e.marker.value)
                     .ok()
-                    .and_then(|ix| self.names.get(ix))
+                    .and_then(|ix| names.get(ix))
                     .map(String::as_str);
                 marker_event(e, name, 1.0, self.rate)
             }),
@@ -2640,7 +2636,7 @@ fn hold_input_end(
 }
 
 /// Give each `<mark>` and `<audio>` of `clauses` a value that indexes `names` across every
-/// document of one stream; a document's own values are offsets into its own name data.
+/// document that shares `names`; a document's own values are offsets into its own name data.
 fn renumber_marks(
     clauses: &mut [crate::synthesize::cgen::phlist::ClauseCodes],
     name_of: impl Fn(i32) -> String,
