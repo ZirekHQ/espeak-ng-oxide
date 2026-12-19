@@ -1882,8 +1882,7 @@ impl EspeakNg {
             outside_render(|| callback(pcm, last, events))
         };
         let rate = self.sample_rate();
-        let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
-        if !self.soundicons.is_empty() || post_fx {
+        if self.speaks_each_input_alone() {
             self.speak_inputs_alone(&mut next_text, rate, &mut callback)?;
             return Ok(rate);
         }
@@ -1900,26 +1899,38 @@ impl EspeakNg {
             return Ok(rate);
         };
         let mut inputs = InputStream { head, rate, budget };
-        let spoken = if self.markup {
-            self.stream_markup_inputs(
-                &translator,
-                &installed,
-                &mut session,
-                &mut inputs,
-                &mut next_text,
-                &mut callback,
-            )
-        } else {
-            self.stream_plain_inputs(
-                &translator,
-                &mut session,
-                &mut inputs,
-                &mut next_text,
-                &mut callback,
-            )
-        };
+        let spoken = self.stream_session_inputs(
+            &translator,
+            &installed,
+            &mut session,
+            &mut inputs,
+            &mut next_text,
+            &mut callback,
+        );
         session.finish();
         spoken.map(|()| rate)
+    }
+
+    /// Sound icons and the tempo/pitch post-pass need each input spoken from scratch.
+    fn speaks_each_input_alone(&self) -> bool {
+        let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
+        !self.soundicons.is_empty() || post_fx
+    }
+
+    fn stream_session_inputs<S: AsRef<str>>(
+        &self,
+        translator: &Translator,
+        installed: &[VoiceEntry],
+        session: &mut crate::synthesize::cgen::ClauseSession<'_>,
+        inputs: &mut InputStream,
+        next_text: &mut dyn FnMut() -> Option<S>,
+        callback: &mut ChunkSink<'_>,
+    ) -> Result<()> {
+        if self.markup {
+            self.stream_markup_inputs(translator, installed, session, inputs, next_text, callback)
+        } else {
+            self.stream_plain_inputs(translator, session, inputs, next_text, callback)
+        }
     }
 
     /// Each input spoken from scratch, its event offsets moved past the audio of the inputs
@@ -1964,11 +1975,7 @@ impl EspeakNg {
         let voices = std::collections::HashMap::new();
         while let Some(text) = next_text() {
             let clauses = translator.translate_plain_clauses(text.as_ref())?;
-            let mut held: Vec<i16> = Vec::new();
-            let stopped = session.render(&clauses, &voices, &mut |pcm, last| {
-                hold_input_end(&mut held, callback, pcm, last, true)
-            });
-            if stopped || inputs.end_input(session, &held, &[], callback) {
+            if inputs.speak(session, &clauses, &voices, &[], true, callback) {
                 break;
             }
         }
@@ -2002,38 +2009,33 @@ impl EspeakNg {
                 &entering,
             )?;
             entering = doc.ending();
-            voices.extend(
-                doc.clauses
-                    .iter()
-                    .filter_map(|c| c.voice_after.as_deref())
-                    .filter_map(|id| {
-                        self.voice_params_for_id(id, installed, &catalog)
-                            .map(|p| (id.to_string(), p))
-                    }),
-            );
-            let mut codes = doc.clause_codes();
-            let mut names = Vec::new();
-            renumber_marks(
-                &mut codes,
-                |v| doc.mark_name(v).unwrap_or_default().to_string(),
-                &mut names,
-            );
-            let loaded = table.borrow().len();
-            if loaded != icons.len() {
-                icons = (0..loaded)
-                    .map(|ix| table.borrow().samples(ix).to_vec())
-                    .collect();
-                session.set_icons(&icons);
-            }
-            let mut held: Vec<i16> = Vec::new();
-            let stopped = session.render(&codes, &voices, &mut |pcm, last| {
-                hold_input_end(&mut held, callback, pcm, last, false)
-            });
-            if stopped || inputs.end_input(session, &held, &names, callback) {
+            self.load_input_voices(&doc, installed, &catalog, &mut voices);
+            let (codes, names) = renumbered_codes(&doc);
+            refresh_icons(&table, &mut icons, session);
+            if inputs.speak(session, &codes, &voices, &names, false, callback) {
                 break;
             }
         }
         Ok(())
+    }
+
+    /// Adds to `voices` the parameters of each `<voice>` that `doc` switches to.
+    fn load_input_voices(
+        &self,
+        doc: &crate::translate::ssml_driver::SsmlDocument<'_>,
+        installed: &[VoiceEntry],
+        catalog: &OnceCell<Vec<VoiceEntry>>,
+        voices: &mut std::collections::HashMap<String, VoiceParams>,
+    ) {
+        voices.extend(
+            doc.clauses
+                .iter()
+                .filter_map(|c| c.voice_after.as_deref())
+                .filter_map(|id| {
+                    self.voice_params_for_id(id, installed, catalog)
+                        .map(|p| (id.to_string(), p))
+                }),
+        );
     }
 
     /// Each input spoken from scratch as one chunk (or one per clause), for the
@@ -2595,6 +2597,24 @@ struct InputStream {
 }
 
 impl InputStream {
+    /// Renders one input's `clauses` and then its final chunk, leaving out empty chunks before
+    /// the final one when `skip_empty`; `true` when `callback` stopped.
+    fn speak(
+        &mut self,
+        session: &mut crate::synthesize::cgen::ClauseSession<'_>,
+        clauses: &[crate::synthesize::cgen::phlist::ClauseCodes],
+        voices: &std::collections::HashMap<String, VoiceParams>,
+        names: &[String],
+        skip_empty: bool,
+        callback: &mut ChunkSink<'_>,
+    ) -> bool {
+        let mut held: Vec<i16> = Vec::new();
+        let stopped = session.render(clauses, voices, &mut |pcm, last| {
+            hold_input_end(&mut held, callback, pcm, last, skip_empty)
+        });
+        stopped || self.end_input(session, &held, names, callback)
+    }
+
     /// Hands `callback` the input's last chunk with its events, each mark named from the
     /// input's own `names`; `true` when it stopped.
     fn end_input(
@@ -2633,6 +2653,39 @@ fn hold_input_end(
         return false;
     }
     !(skip_empty && pcm.is_empty()) && callback(pcm, false, &[])
+}
+
+/// The clauses of `doc` with their marks renumbered into the returned names.
+fn renumbered_codes(
+    doc: &crate::translate::ssml_driver::SsmlDocument<'_>,
+) -> (
+    Vec<crate::synthesize::cgen::phlist::ClauseCodes>,
+    Vec<String>,
+) {
+    let mut codes = doc.clause_codes();
+    let mut names = Vec::new();
+    renumber_marks(
+        &mut codes,
+        |v| doc.mark_name(v).unwrap_or_default().to_string(),
+        &mut names,
+    );
+    (codes, names)
+}
+
+/// Copies every icon of `table` into `icons` and `session` when the table's count differs
+/// from `icons`.
+fn refresh_icons(
+    table: &std::cell::RefCell<crate::soundicon::SoundIconTable>,
+    icons: &mut Vec<Vec<i16>>,
+    session: &mut crate::synthesize::cgen::ClauseSession<'_>,
+) {
+    let loaded = table.borrow().len();
+    if loaded != icons.len() {
+        *icons = (0..loaded)
+            .map(|ix| table.borrow().samples(ix).to_vec())
+            .collect();
+        session.set_icons(icons);
+    }
 }
 
 /// Give each `<mark>` and `<audio>` of `clauses` a value that indexes `names` across every

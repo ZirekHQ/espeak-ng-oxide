@@ -1580,27 +1580,59 @@ fn stream_wav(
     let due: std::cell::RefCell<VecDeque<String>> = std::cell::RefCell::default();
     let failure: std::cell::RefCell<Option<std::io::Error>> = std::cell::RefCell::default();
     let mut spoke = false;
-    let inputs = texts.map_while(|text| {
-        let announced = text.and_then(|t| {
-            due.borrow_mut().extend(announce(&t)?);
-            Ok(t)
-        });
-        spoke |= announced.is_ok();
-        announced.map_err(|e| failure.replace(Some(e))).ok()
-    });
+    let inputs = announced_inputs(texts, announce, &due, &failure, &mut spoke);
     engine
         .synth_streaming_inputs_with_events(inputs, |chunk, last, _| {
-            let written = stream.clause(&mut due.borrow_mut(), chunk, last);
-            let flushed = written.and_then(|()| if last { stream.out.flush() } else { Ok(()) });
-            flushed.map_err(|e| failure.replace(Some(e))).is_err()
+            let written = write_wav_chunk(&mut stream, &mut due.borrow_mut(), chunk, last);
+            written.map_err(|e| failure.replace(Some(e))).is_err()
         })
         .map_err(std::io::Error::other)?;
     if let Some(e) = failure.into_inner() {
         return Err(e);
     }
-    due.into_inner()
-        .into_iter()
-        .try_for_each(|line| stream.print(&line))?;
+    finish_wav_stream(stream, due.into_inner(), spoke)
+}
+
+/// The inputs up to the first read or announce error, which goes to `failure`; each input's
+/// phoneme lines join `due`, and `spoke` records that one was read.
+fn announced_inputs<'a>(
+    texts: impl Iterator<Item = std::io::Result<String>> + 'a,
+    announce: &'a dyn Fn(&str) -> std::io::Result<Announcement>,
+    due: &'a std::cell::RefCell<VecDeque<String>>,
+    failure: &'a std::cell::RefCell<Option<std::io::Error>>,
+    spoke: &'a mut bool,
+) -> impl Iterator<Item = String> + 'a {
+    texts.map_while(move |text| {
+        let announced = text.and_then(|t| {
+            due.borrow_mut().extend(announce(&t)?);
+            Ok(t)
+        });
+        *spoke |= announced.is_ok();
+        announced.map_err(|e| failure.replace(Some(e))).ok()
+    })
+}
+
+/// Writes one chunk through [`WavStream::clause`], flushing at the end of each input.
+fn write_wav_chunk(
+    stream: &mut WavStream,
+    due: &mut VecDeque<String>,
+    chunk: &[i16],
+    last: bool,
+) -> std::io::Result<()> {
+    stream.clause(due, chunk, last)?;
+    if last {
+        stream.out.flush()?;
+    }
+    Ok(())
+}
+
+/// Prints the phoneme lines still due, then patches the header when any input was read.
+fn finish_wav_stream(
+    mut stream: WavStream,
+    due: VecDeque<String>,
+    spoke: bool,
+) -> std::io::Result<()> {
+    due.into_iter().try_for_each(|line| stream.print(&line))?;
     if spoke {
         stream.finish()
     } else {

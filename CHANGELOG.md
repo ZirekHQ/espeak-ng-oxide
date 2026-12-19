@@ -55,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `synthesize::cgen::{generate,klatt,wavegen}` deny `clippy::indexing_slicing` and `clippy::unwrap_used`. Output does not change (#37).
 - `translate` denies `clippy::indexing_slicing` and `clippy::unwrap_used`, and `build.rs` returns its errors instead of panicking. The lint ceilings for both lints are now 0. Output does not change (#37).
 - The library and the `espeak-ng`, `espeak-ng-rs` and `spectral` binaries deny `clippy::indexing_slicing` and `clippy::unwrap_used` at the crate root, including `analysis` (`wav-analysis`) and `oracle` (`c-oracle`), so the per-module denies are gone. `Pcm::parse_wav`, the spectrum, pitch and correlation helpers and the FFT use checked access, and the oracle recovers a poisoned lock and reselects its voice on the next call. With `c-oracle`, `oracle::sample_rate`, `oracle::text_to_ipa` and `oracle::text_to_pcm` return `Result<_, OracleError>` instead of panicking on a failed C call or a nul byte; `text_to_pcm` also reports a binary that does not start, exits with a failure or writes no RIFF/WAVE header, instead of returning empty samples. Output does not change (#37).
+- `EspeakNg::synth_streaming_inputs_with_events` and the CLI's streamed WAV output are split into one function per step: voice loading, mark renumbering, icon refresh, rendering and output. Output does not change (#217).
 
 ### Security
 
