@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `[[ ]]` span that follows text in the voice's own table switches back to the carried table, a source `’` in `[[ ]]` input keeps its word span, and the C API restarts a running call when a write sets rate, volume, pitch, range or intonation to the value it already has (#179).
 - `-g` word gaps and a lengthener after a `_^_<lang>` switch in `[[ ]]` input, and the pause of a no-break space after an embedded command, match C (#179).
 - The plain PCM paths of `EspeakNg` (`synth_streaming`, `synth_plain_raw`) skip the clauses set with `set_carried_clauses`, as the markup paths do (#251).
+- In `[[ ]]` input, a `_^_<lang>` word that names no phoneme table repeats the word before it, as C's stale `word_phonemes` does, and phoneme words keep the dictionary flag so a vowel is not reduced. A clause of phoneme words from several tables puts its tonic on the last vowel of highest stress in any of them (#249; the text word `x` after an open `_^_en` switch in `de` still differs from C).
 - With `-m -w --split=N`, an open `<voice>` and the tone flags of a voice carry to the next stdin line, as in C.
 - The translator cache distinguishes `exact_table`, and the flutter pitch arithmetic wraps as C does on overflow.
 - **Breaking:** `Translator::translate_ssml_continuing` takes an `&Entering` (voice and tone flags the text starts in) in place of the open voice name; `SsmlDocument::ending` returns it.

@@ -15187,8 +15187,14 @@ impl Translator {
     /// Run the phoneme programs over a letter name taken straight from the list:
     /// English `f` is stored as `E2f`, and only the program turns `E2` into `E`.
     fn resolve_programs(&self, codes: &mut Vec<PhonemeCode>) {
+        self.resolve_programs_marked(codes, false);
+    }
+
+    /// Seeds every mark with `from_dict`. Pass `true` for phoneme input, where C sets
+    /// `SFLAG_DICTIONARY` and keeps a vowel unreduced.
+    fn resolve_programs_marked(&self, codes: &mut Vec<PhonemeCode>, from_dict: bool) {
         if let Ok(loaded) = self.loaded_data() {
-            let marks = vec![false; codes.len()];
+            let marks = vec![from_dict; codes.len()];
             resolve_virtual_phonemes_in_codes(
                 codes,
                 &loaded.phdata,
@@ -16202,12 +16208,9 @@ impl<'a> CodeBuilder<'a> {
         let mut pending = None::<String>;
         let mut codes = Vec::new();
         let mut lengthen_earlier = false;
-        for word in content.split_whitespace() {
+        for word in self.repeat_unknown_switches(content) {
             if let Some(name) = word.strip_prefix("_^_") {
                 let name = name.to_ascii_lowercase();
-                if !self.has_phoneme_table(&name) {
-                    continue;
-                }
                 self.prepare_switch_target(token_ix, &name);
                 if name == base || self.switch_cache.contains_key(&name) {
                     pending = Some(name);
@@ -16247,6 +16250,28 @@ impl<'a> CodeBuilder<'a> {
         let codes = self.with_word_gaps(codes);
         self.push_phoneme_input_codes(codes);
         true
+    }
+
+    /// Repeats the previous plain word for each `_^_name` switch that names no phoneme table,
+    /// as C does when `SwitchLanguage` leaves `word_phonemes` as the word before set it. A
+    /// known switch clears the previous word.
+    fn repeat_unknown_switches<'c>(&self, content: &'c str) -> Vec<&'c str> {
+        let mut words = Vec::new();
+        let mut previous = None::<&str>;
+        for word in content.split_whitespace() {
+            match word.strip_prefix("_^_") {
+                Some(name) if self.has_phoneme_table(&name.to_ascii_lowercase()) => {
+                    previous = None;
+                    words.push(word);
+                }
+                Some(_) => words.extend(previous),
+                None => {
+                    previous = Some(word);
+                    words.push(word);
+                }
+            }
+        }
+        words
     }
 
     /// The table the codes emitted so far leave in force: the last switch they hold, or the
@@ -16306,7 +16331,7 @@ impl<'a> CodeBuilder<'a> {
     fn has_phoneme_table(&self, name: &str) -> bool {
         self.tr
             .loaded_data()
-            .is_ok_and(|loaded| loaded.phdata.find_table(name).is_ok())
+            .is_ok_and(|loaded| loaded.phdata.find_table(name).is_ok_and(|ix| ix > 0))
     }
 
     /// The name of the phoneme table the voice selected, which C compares a switch against.
@@ -16329,7 +16354,7 @@ impl<'a> CodeBuilder<'a> {
         let (kept, leading) =
             settle_phoneme_word(&parse_inline_phonemes(word, &loaded.phdata), &loaded.phdata);
         let mut codes: Vec<PhonemeCode> = kept.into_iter().map(plain_code).collect();
-        tr.resolve_programs(&mut codes);
+        tr.resolve_programs_marked(&mut codes, true);
         if !own {
             let mut flags = vec![false; codes.len()];
             tr.run_own_passes(&loaded, &mut codes, &mut flags);
@@ -16433,8 +16458,9 @@ impl<'a> CodeBuilder<'a> {
         if word_open {
             self.codes.push(end_word_code());
         }
-        self.codes.extend(codes);
         self.from_dict.resize(self.codes.len(), false);
+        self.codes.extend(codes);
+        self.from_dict.resize(self.codes.len(), true);
     }
 
     /// Returns whether the word was spoken in the target language, so the token is done.
@@ -19050,7 +19076,7 @@ fn tonic_position(
     for (i, &l) in level
         .iter()
         .enumerate()
-        .filter(|&(i, &l)| l != NO_STRESS_LEVEL && flag_at(own, i))
+        .filter(|&(_, &l)| l != NO_STRESS_LEVEL)
     {
         let l = if let Some(adj) = &adjacent {
             adj.get(i).copied().unwrap_or(l)
