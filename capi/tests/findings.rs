@@ -674,3 +674,65 @@ fn a_variant_keeps_its_voice_speed_until_the_rate_is_set_again() {
         assert_probe(&[&["speeds"], steps].concat(), &want);
     }
 }
+
+fn word_of(len: u32, end: u32, samples: u32) -> String {
+    format!(
+        "ev 2 pos=1 len=0 sample=0 num=1\n\
+         ev 1 pos=1 len={len} sample=0 num=1\n\
+         ev 5 pos={len} len=0 sample={end} num=1\n\
+         samples={samples}\n"
+    )
+}
+
+fn spelled(len: u32, letters: [u32; 2], end: u32, samples: u32) -> String {
+    let [second, third] = letters;
+    format!(
+        "ev 2 pos=1 len=0 sample=0 num=1\n\
+         ev 1 pos=1 len={len} sample=0 num=1\n\
+         ev 1 pos=1 len={len} sample={second} num=2\n\
+         ev 1 pos=1 len={len} sample={third} num=3\n\
+         ev 5 pos={len} len=0 sample={end} num=1\n\
+         samples={samples}\n"
+    )
+}
+
+#[test]
+fn an_embedded_speed_carries_into_the_next_call() {
+    let uk_fast = word_of(8, 4985, 5296);
+    let en_fast = spelled(8, [2884, 4570], 9765, 9765);
+    let cases: [(&[&str], String); 7] = [
+        (
+            &["uk+f3", "say:\u{1}250Sтак", "say:так"],
+            uk_fast.clone() + &word_of(3, 4990, 5296),
+        ),
+        (
+            &["en", "say:\u{1}250Sтак", "say:так"],
+            en_fast.clone() + &spelled(3, [2884, 4573], 9764, 9764),
+        ),
+        (
+            &["uk+f3", "say:\u{1}250Sтак", "en", "say:так"],
+            uk_fast.clone() + &spelled(3, [2884, 4573], 9768, 9768),
+        ),
+        (
+            &["en", "say:\u{1}250Sтак", "uk+f3", "say:так"],
+            en_fast + &word_of(3, 6234, 6620),
+        ),
+        (
+            &["uk+f3", "say:\u{1}250Sтак", "param:1:175", "say:так"],
+            uk_fast.clone() + &word_of(3, 7124, 7944),
+        ),
+        (
+            &["uk+f3", "say:\u{1}250Sтак", "cancel", "say:так"],
+            uk_fast + &word_of(3, 7124, 7944),
+        ),
+        (
+            &["en", "say:\u{1}+50Sтак", "say:\u{1}+50Sтак", "say:так"],
+            spelled(8, [3265, 5323], 11371, 11371)
+                + &spelled(8, [2515, 3844], 8151, 8151)
+                + &spelled(3, [2515, 3831], 8131, 8131),
+        ),
+    ];
+    for (steps, want) in cases {
+        assert_probe(&[&["speeds"], steps].concat(), &want);
+    }
+}

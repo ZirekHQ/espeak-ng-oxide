@@ -228,8 +228,12 @@ impl Settings {
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
         let mut engine = EspeakNg::with_data_dir(&self.voice, &self.data_dir)?;
         engine.set_voice_file(self.voice_file.clone());
-        // Take the shared state first: `set_parameter` and `set_intonation_state` clear the
-        // `group_dropped` marker a `<voice>` left, and a later `set_globals` would put it back.
+        // Before the shared state: a rate set here would count as a new `espeak_SetParameter`
+        // and drop the speed the last call carried.
+        self.set_speech_params(&mut engine);
+        // Take the shared state before the intonation: `set_parameter` and `set_intonation_state`
+        // clear the `group_dropped` marker a `<voice>` left, and a later `set_globals` would put
+        // it back.
         engine.set_globals(process_globals());
         if let Some(i) = self.intonation {
             engine.set_parameter(Parameter::Intonation, self.params[PARAM_INTONATION]);
@@ -238,7 +242,6 @@ impl Settings {
         // `Settings` carries the flags a call's markup left, so the engine's copy in the shared
         // state must not shadow what `espeak_SetParameter` or a voice selection sets later.
         process_globals().take_tone_flags();
-        self.set_speech_params(&mut engine);
         engine.set_rate_after_voice(self.rate_after_voice);
         engine.set_punctuation_list(self.punct_chars());
         engine.set_voice_pitch(self.voice_file.as_ref().and_then(|v| v.pitch));

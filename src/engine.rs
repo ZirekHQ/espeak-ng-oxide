@@ -733,6 +733,7 @@ impl EspeakNg {
             Parameter::Rate => {
                 self.rate = value.clamp(80, 450) as u32;
                 self.rate_after_voice = true;
+                self.globals.mark_rate_set();
             }
             Parameter::Volume => self.volume = value.clamp(0, 200) as u32,
             Parameter::Pitch => self.pitch = value.clamp(0, 100) as u32,

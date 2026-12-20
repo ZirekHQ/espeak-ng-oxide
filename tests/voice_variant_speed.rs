@@ -97,3 +97,28 @@ fn a_rate_set_after_the_variant_replaces_its_voice_speed_as_c_does() {
         assert_eq!(got * 2, c_bytes, "rate {rate:?}, set after build {after}");
     }
 }
+
+fn second_call_samples(rate_between: bool) -> Option<usize> {
+    let mut engine =
+        repo_data::load(|dir| EspeakNg::builder().voice("uk+f3").data_dir(dir).build())?;
+    let first = engine.synth("\u{1}250Sтак").expect("synth").0;
+    assert_eq!(first.len() * 2, 16012, "first call");
+    if rate_between {
+        engine.set_parameter(Parameter::Rate, 175);
+    }
+    let pcm = engine.synth("так").expect("synth").0;
+    assert!(!pcm.is_empty(), "empty output");
+    Some(pcm.len())
+}
+
+// Values: PCM byte counts from C `espeak-ng -v uk+f3`: the second line of stdin
+// "\x01250Sтак\nтак\n" less the first, and `-s 175 -- так`.
+#[test]
+fn an_embedded_speed_carries_into_the_next_call_as_c_does() {
+    for (rate_between, c_bytes) in [(false, 16022), (true, 27214)] {
+        let Some(got) = second_call_samples(rate_between) else {
+            return;
+        };
+        assert_eq!(got * 2, c_bytes, "rate set between calls: {rate_between}");
+    }
+}

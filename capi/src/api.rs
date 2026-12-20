@@ -353,6 +353,7 @@ pub extern "C" fn espeak_ng_SpeakCharacter(character: WChar) -> c_int {
 fn cancel() {
     CANCEL.store(true, Ordering::SeqCst);
     crate::settings::process_globals().mark_volume_set();
+    crate::settings::process_globals().mark_rate_set();
     with_state(|s| s.settings.rate_after_voice = true);
 }
 
@@ -403,6 +404,9 @@ fn set_parameter(parameter: c_int, value: c_int, relative: c_int) -> c_int {
         Some(true) => {
             if ix == crate::settings::PARAM_VOLUME {
                 crate::settings::process_globals().mark_volume_set();
+            }
+            if ix == crate::settings::PARAM_RATE {
+                crate::settings::process_globals().mark_rate_set();
             }
             ENS_OK
         }

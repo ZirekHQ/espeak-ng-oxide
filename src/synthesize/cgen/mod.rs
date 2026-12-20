@@ -301,6 +301,9 @@ pub struct Renderer<'a> {
     tunes: Vec<Tune>,
     wavegen: Wavegen,
     speed: Speed,
+    /// The voice that C's `LoadVoice` ran `SetSpeed(3)` with; `None` when its files have no
+    /// `speed` keyword or the rate was set after the voice.
+    load_speed_voice: Option<WVoice>,
     wpm_s: i32,
     wpm_s2: i32,
     no_final_pause: bool,
@@ -351,6 +354,9 @@ struct Carried {
     /// The embedded speed (`speed`, `wpm_s`, `wpm_s2`) the last render ended with; `None` until
     /// a render stores one.
     speed: Option<(Speed, i32, i32)>,
+    /// `SetParameter(espeakRATE)` ran since the last call (`espeak_Cancel` runs it for every
+    /// parameter), so the next call starts from the caller's rate, not the carried speed.
+    rate_set: bool,
 }
 
 impl Default for Carried {
@@ -364,6 +370,7 @@ impl Default for Carried {
             group_dropped: false,
             sourceix: 0,
             speed: None,
+            rate_set: false,
         }
     }
 }
@@ -396,17 +403,25 @@ impl SynthGlobals {
 
     /// `espeak_Initialize` after a `Terminate`: `WavegenInit` resets part of the wave generator
     /// and the first call selects the default voice again; `phoneme_list` keeps its slots.
+    /// `SetParameter(espeakRATE, espeakRATE_NORMAL)` drops a speed the last call carried.
     pub fn reinitialize(&self) {
         let mut carried = self.lock();
         if let Some(wavegen) = carried.wavegen.as_mut() {
             wavegen.reinit();
         }
         carried.voice_changed = true;
+        carried.rate_set = true;
     }
 
     /// `espeak_SetParameter(espeakVOLUME, ...)` or `espeak_Cancel` ran since the last call.
     pub fn mark_volume_set(&self) {
         self.lock().volume_set = true;
+    }
+
+    /// The rate was set (`espeak_SetParameter(espeakRATE, ...)` or `Parameter::Rate`), or
+    /// `espeak_Cancel` ran, since the last call.
+    pub fn mark_rate_set(&self) {
+        self.lock().rate_set = true;
     }
 
     /// A call's markup selected a voice whose `intonation` keyword set `option_tone_flags`,
@@ -483,12 +498,9 @@ impl<'a> Renderer<'a> {
         ev[EMBED_P] = params.user_pitch.min(99) as i32;
         ev[EMBED_A] = params.user_volume as i32;
         ev[EMBED_R] = params.user_range.min(99) as i32;
-        let speed_source = match &speed_voice {
-            Some(v) if !params.rate_after_voice => v,
-            _ => &voice,
-        };
+        let load_speed_voice = speed_voice.filter(|_| !params.rate_after_voice);
         let mut speed = Speed::default();
-        speed.set(3, rate, speed_source);
+        speed.set(3, rate, load_speed_voice.as_ref().unwrap_or(&voice));
         let wavegen = Wavegen::new(voice.clone(), ev, params.rand_seed);
         Renderer {
             phdata,
@@ -506,6 +518,7 @@ impl<'a> Renderer<'a> {
             tunes,
             wavegen,
             speed,
+            load_speed_voice,
             wpm_s: rate,
             wpm_s2: rate,
             no_final_pause: params.no_final_pause,
@@ -532,15 +545,19 @@ impl<'a> Renderer<'a> {
     /// everything else alone.
     pub fn with_restart(mut self, globals: &SynthGlobals, written: Option<Written>) -> Self {
         self.globals = globals.clone();
-        let (stored, voice_changed, volume_set, speed) = {
+        let (stored, speed, (voice_changed, volume_set, rate_set)) = {
             let mut carried = self.globals.lock();
             let flags = (
                 std::mem::take(&mut carried.voice_changed),
                 std::mem::take(&mut carried.volume_set),
+                std::mem::take(&mut carried.rate_set),
             );
             self.sourceix = carried.sourceix;
-            (carried.wavegen.take(), flags.0, flags.1, carried.speed)
+            (carried.wavegen.take(), carried.speed, flags)
         };
+        if let Some(carried) = speed.filter(|_| written.is_none() && !rate_set) {
+            self.carry_speed(carried, voice_changed);
+        }
         if let Some(mut wavegen) = stored {
             match written {
                 Some(w) => {
@@ -554,6 +571,17 @@ impl<'a> Renderer<'a> {
         }
         self.restart = written.map(|written| Restart { written, speed });
         self
+    }
+
+    /// C keeps `speed` and `embedded_value[EMBED_S]` between calls until `SetParameter(espeakRATE)`
+    /// runs. A voice selected since the last call runs `SetSpeed(3)` on the carried value when
+    /// its files have a `speed` keyword.
+    fn carry_speed(&mut self, (speed, wpm_s, wpm_s2): (Speed, i32, i32), voice_changed: bool) {
+        (self.speed, self.wpm_s, self.wpm_s2) = (speed, wpm_s, wpm_s2);
+        (self.embedded[EMBED_S], self.embedded[EMBED_S2]) = (wpm_s, wpm_s2);
+        if let Some(voice) = self.load_speed_voice.as_ref().filter(|_| voice_changed) {
+            self.speed.set(3, wpm_s, voice);
+        }
     }
 
     /// A written rate takes precedence over the restored speed.
