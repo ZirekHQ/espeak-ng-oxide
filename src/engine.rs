@@ -389,6 +389,8 @@ pub struct EspeakNg {
     voice_spec: VoiceSpec,
     /// Speech rate in words-per-minute.
     rate: u32,
+    /// The rate was set after the current voice was selected.
+    rate_after_voice: bool,
     /// Output volume (0–200).
     volume: u32,
     /// Base pitch (0–100).
@@ -505,6 +507,7 @@ impl EspeakNg {
         let mut engine = EspeakNg {
             voice_spec: VoiceSpec::by_name(lang),
             rate: 175,
+            rate_after_voice: false,
             volume: 100,
             pitch: 50,
             range: 50,
@@ -625,6 +628,7 @@ impl EspeakNg {
     /// flags a call's markup voices left stay when they have none.
     fn voice_selected(&mut self) {
         self.globals.mark_voice_changed();
+        self.rate_after_voice = false;
         if let Some(flags) = self.globals.take_tone_flags() {
             self.tone_flags = flags;
         }
@@ -726,7 +730,10 @@ impl EspeakNg {
     /// Does not panic; silently clamps out-of-range values.
     pub fn set_parameter(&mut self, param: Parameter, value: i32) {
         match param {
-            Parameter::Rate => self.rate = value.clamp(80, 450) as u32,
+            Parameter::Rate => {
+                self.rate = value.clamp(80, 450) as u32;
+                self.rate_after_voice = true;
+            }
             Parameter::Volume => self.volume = value.clamp(0, 200) as u32,
             Parameter::Pitch => self.pitch = value.clamp(0, 100) as u32,
             Parameter::Range => self.range = value.clamp(0, 100) as u32,
@@ -752,6 +759,12 @@ impl EspeakNg {
                 self.intonation_value = value;
             }
         }
+    }
+
+    /// Sets whether the rate was set after the current voice was selected. While false, a voice
+    /// file's `speed` keyword scales the rate, as in C.
+    pub fn set_rate_after_voice(&mut self, after_voice: bool) {
+        self.rate_after_voice = after_voice;
     }
 
     /// Set a parameter relative to its current value.
@@ -2384,6 +2397,7 @@ impl EspeakNg {
             no_final_pause: self.no_final_pause,
             rand_seed: self.rand_seed,
             user_rate_wpm: rate,
+            rate_after_voice: self.rate_after_voice,
             user_pitch: pitch,
             user_volume: volume,
             user_range: self.range,
@@ -2749,6 +2763,7 @@ fn variant_formant_pct(
 pub struct Builder {
     lang: String,
     rate: u32,
+    rate_set: bool,
     volume: u32,
     pitch: u32,
     range: u32,
@@ -2760,6 +2775,7 @@ impl Default for Builder {
         Builder {
             lang: "en".to_string(),
             rate: 175,
+            rate_set: false,
             volume: 100,
             pitch: 50,
             range: 50,
@@ -2778,9 +2794,11 @@ impl Builder {
         self
     }
 
-    /// Speaking rate in words-per-minute (80–450, default 175).
+    /// Speaking rate in words-per-minute (80–450, default 175), set after the voice, so a voice
+    /// file's `speed` keyword does not scale it.
     pub fn rate(mut self, wpm: u32) -> Self {
         self.rate = wpm.clamp(80, 450);
+        self.rate_set = true;
         self
     }
 
@@ -2821,6 +2839,7 @@ impl Builder {
 
         let mut engine = EspeakNg::with_data_dir(&self.lang, &dir)?;
         engine.rate = self.rate;
+        engine.rate_after_voice = self.rate_set;
         engine.volume = self.volume;
         engine.pitch = self.pitch;
         engine.range = self.range;

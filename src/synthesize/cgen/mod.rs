@@ -246,16 +246,24 @@ pub fn wvoice(voice: &VoiceParams) -> WVoice {
 }
 
 /// The translator options and generator voice a voice's files give.
-fn load_voice(data_dir: &Path, params: &VoiceParams, tunes: &[Tune]) -> (LangSynth, WVoice) {
+fn load_voice(data_dir: &Path, params: &VoiceParams, tunes: &[Tune]) -> voicefile::Loaded {
     match voicefile::load(&params.voice_files, tunes) {
-        Some(l) => (with_dictionary_flags(l.tr, data_dir, &params.lang), l.voice),
-        None => (lang_synth(data_dir, params, tunes), wvoice(params)),
+        Some(l) => voicefile::Loaded {
+            tr: with_dictionary_flags(l.tr, data_dir, &params.lang),
+            ..l
+        },
+        None => voicefile::Loaded {
+            tr: lang_synth(data_dir, params, tunes),
+            voice: wvoice(params),
+            speed_voice: None,
+        },
     }
 }
 
-fn speeds_along(list: &[Ph], wpm: &mut i32, voice: &WVoice) -> Vec<Speed> {
-    let mut sp = Speed::default();
-    sp.set(3, *wpm, voice);
+/// `CalcLengths`' speed at each phoneme: each embedded speed command runs `SetSpeed(1)`, and the
+/// speed after the last one carries to the next clause.
+fn speeds_along(list: &[Ph], speed: &mut Speed, wpm: &mut i32, voice: &WVoice) -> Vec<Speed> {
+    let mut sp = *speed;
     let mut out = Vec::with_capacity(list.len());
     for p in list {
         if p.synthflags & SFLAG_EMBEDDED != 0 {
@@ -271,6 +279,7 @@ fn speeds_along(list: &[Ph], wpm: &mut i32, voice: &WVoice) -> Vec<Speed> {
         }
         out.push(sp);
     }
+    *speed = sp;
     out
 }
 
@@ -459,7 +468,11 @@ fn apply_intonation_param(tr: &mut LangSynth, p: crate::synthesize::IntonationPa
 impl<'a> Renderer<'a> {
     pub fn new(phdata: &'a PhonemeData, data_dir: &Path, params: &VoiceParams) -> Self {
         let tunes = parse_tunes(&phdata.intonations);
-        let (mut tr, voice) = load_voice(data_dir, params, &tunes);
+        let voicefile::Loaded {
+            mut tr,
+            voice,
+            speed_voice,
+        } = load_voice(data_dir, params, &tunes);
         if let Some(v) = params.intonation_param {
             apply_intonation_param(&mut tr, v);
         }
@@ -470,8 +483,12 @@ impl<'a> Renderer<'a> {
         ev[EMBED_P] = params.user_pitch.min(99) as i32;
         ev[EMBED_A] = params.user_volume as i32;
         ev[EMBED_R] = params.user_range.min(99) as i32;
+        let speed_source = match &speed_voice {
+            Some(v) if !params.rate_after_voice => v,
+            _ => &voice,
+        };
         let mut speed = Speed::default();
-        speed.set(3, rate, &voice);
+        speed.set(3, rate, speed_source);
         let wavegen = Wavegen::new(voice.clone(), ev, params.rand_seed);
         Renderer {
             phdata,
@@ -663,24 +680,30 @@ impl<'a> Renderer<'a> {
         next: &VoiceParams,
     ) -> Vec<i16> {
         let loaded = load_voice(&self.data_dir, next, &self.tunes);
-        self.wavegen.set_global_roughness(loaded.1.roughness);
+        self.wavegen.set_global_roughness(loaded.voice.roughness);
         self.wavegen.reset_breath();
-        self.pending_wvoice = Some(loaded.1.clone());
+        self.pending_wvoice = Some(loaded.voice.clone());
         let pcm = self.clause(clause, start_sentence);
         self.install_voice(next, loaded);
         pcm
     }
 
-    fn install_voice(&mut self, params: &VoiceParams, (mut tr, voice): (LangSynth, WVoice)) {
-        let sets_speed = voice.speed_percent != WVoice::default().speed_percent;
+    /// A voice whose files run `SetSpeed(3)` sets the speed even after a caller's rate; a voice
+    /// whose files run none keeps the speed the previous one set.
+    fn install_voice(&mut self, params: &VoiceParams, loaded: voicefile::Loaded) {
+        let voicefile::Loaded {
+            mut tr,
+            voice,
+            speed_voice,
+        } = loaded;
         self.select_table(&params.lang);
         if !tr.sets_tone_flags {
             tr.option_tone_flags = self.tr.option_tone_flags;
         }
         self.tr = tr;
         self.voice = voice;
-        if sets_speed {
-            self.speed.set(3, self.wpm_s, &self.voice);
+        if let Some(v) = speed_voice {
+            self.speed.set(3, self.wpm_s, &v);
         }
     }
 
@@ -732,7 +755,7 @@ impl<'a> Renderer<'a> {
         }
         Self::inherit_closing_pauses(&self.globals.lock().slots, &mut c.list);
         pitches::calc_pitches(&mut c.list, &self.tr, &self.tunes, clause_type, phdata);
-        let speeds = speeds_along(&c.list, &mut self.wpm_s, &self.voice);
+        let speeds = speeds_along(&c.list, &mut self.speed, &mut self.wpm_s, &self.voice);
         lengths::calc_lengths(&mut c.list, &self.tr, &|i| {
             speeds.get(i).or(speeds.last()).copied().unwrap_or_default()
         });

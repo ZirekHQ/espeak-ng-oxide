@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A voice variant such as `-v uk+f3` keeps the speed that the voice's `speed` or `fast_test2` line set, as in C's `LoadVoice`. That speed stays until the rate is set after the voice: `-s`, `espeak_SetParameter(espeakRATE)`, `Builder::rate`, `espeak_Cancel` or an embedded speed command. `espeak-ng-rs` now applies `-s` after the voice, as C does (#278).
 - An emphasized word with `$alt` or `$alt2` keeps the vowel the rules chose, as in C: Italian `<emphasis>somma</emphasis>` reads `s'Omma`, not `s'omma`. For the other words the vowel change now follows end-of-clause stress (#226).
 - `-v mn`, `-v Mongolian` and `<voice name="mn">` select the voice `xgn/mn`, as C's `espeak_ng_SetVoiceByName` does, not the voice `xgn/mn-f` (Ankhmaa). `-v Ankhmaa` still selects `xgn/mn-f` (#277).
 - An English word in `cmn`, `zh` or `cmn-Latn-pinyin` text has the same length as in C. The port now reads the tone that C's `CalcPitches_Tone` gives each of its syllables from the voice's table. It used to read that tone from the English table as an extra vowel (#276).

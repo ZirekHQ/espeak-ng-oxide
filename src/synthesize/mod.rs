@@ -207,6 +207,9 @@ pub struct VoiceParams {
     /// Inline embedded commands (`\x01<n>S`) set these *absolutely*, so the
     /// render loop needs the baseline to turn one into a relative change.
     pub user_rate_wpm: u32,
+    /// The rate was set after the voice was loaded, so C's last `SetSpeed` scaled it by the
+    /// voice's final `speed_percent` rather than by the one in effect at its `speed` keyword.
+    pub rate_after_voice: bool,
     pub user_pitch: u32,
     pub user_volume: u32,
     /// The utterance's pitch range (0-99, 50 = the voice's own range), C's
@@ -308,6 +311,7 @@ impl Default for VoiceParams {
             no_final_pause: false,
             rand_seed: 0,
             user_rate_wpm: 175,
+            rate_after_voice: false,
             user_pitch: 50,
             user_volume: 100,
             user_range: 50,

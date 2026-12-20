@@ -646,3 +646,31 @@ fn callback_rate_write_replaces_the_open_rate_span() {
         );
     }
 }
+
+fn one_word(end: u32, samples: u32) -> String {
+    format!(
+        "ev 2 pos=1 len=0 sample=0 num=1\n\
+         ev 1 pos=1 len=3 sample=0 num=1\n\
+         ev 5 pos=3 len=0 sample={end} num=1\n\
+         samples={samples}\n"
+    )
+}
+
+#[test]
+fn a_variant_keeps_its_voice_speed_until_the_rate_is_set_again() {
+    let baked = one_word(8973, 9268);
+    let rate = one_word(7124, 7944);
+    let cases: [(&[&str], String); 5] = [
+        (&["uk+f3", "say:так"], baked.clone()),
+        (&["uk+f3", "param:1:175", "say:так"], rate.clone()),
+        (&["param:1:175", "uk+f3", "say:так"], baked.clone()),
+        (&["uk+f3", "cancel", "say:так"], rate),
+        (
+            &["uk+f3", "say:так", "say:так"],
+            baked + &one_word(8979, 9268),
+        ),
+    ];
+    for (steps, want) in cases {
+        assert_probe(&[&["speeds"], steps].concat(), &want);
+    }
+}

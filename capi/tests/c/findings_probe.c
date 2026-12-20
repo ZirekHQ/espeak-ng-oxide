@@ -186,6 +186,21 @@ static void traceabort(char **argv) {
 	abort();
 }
 
+/* speeds <step>... : each step is say:<text>, cancel, or a change; each say prints its samples */
+static void speeds(int n, char **steps) {
+	for (int i = 0; i < n; i++) {
+		if (!strncmp(steps[i], "say:", 4)) {
+			total = 0;
+			espeak_Synth(steps[i] + 4, strlen(steps[i] + 4) + 1, 0, POS_CHARACTER, 0, espeakCHARS_UTF8, NULL, NULL);
+			espeak_Synchronize();
+			printf("samples=%ld\n", total);
+		} else if (!strcmp(steps[i], "cancel"))
+			espeak_Cancel();
+		else
+			change(steps[i]);
+	}
+}
+
 /* info - : the data path that espeak_Info reports */
 static void info(void) {
 	const char *path = NULL;
@@ -230,6 +245,8 @@ int main(int argc, char **argv) {
 		cbwrite(argv + 2);
 	else if (!strcmp(argv[1], "mark") && argc == 6)
 		mark(argv + 2);
+	else if (!strcmp(argv[1], "speeds"))
+		speeds(argc - 2, argv + 2);
 	else if (!strcmp(argv[1], "info"))
 		info();
 	else if (!strcmp(argv[1], "compile") && argc == 5)

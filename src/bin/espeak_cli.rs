@@ -337,11 +337,11 @@ fn build_engine(
     let mut engine = b
         .build()
         .map_err(|e| std::io::Error::other(format!("{e}")))?;
-    apply_runtime_params(&mut engine, cli);
     engine.set_voice_file(loaded_voice);
     if let Some(p) = loaded_pitch {
         engine.set_voice_pitch(Some(p));
     }
+    apply_runtime_params(&mut engine, cli);
     Ok(engine)
 }
 

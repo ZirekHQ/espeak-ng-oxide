@@ -52,6 +52,9 @@ pub struct Settings {
     pub written_at: [u64; N_SPEECH_PARAM],
     /// C's `option_phoneme_input`: the last synthesis call's `espeakPHONEMES` flag.
     pub phoneme_input: bool,
+    /// C's `SetParameter(espeakRATE)` ran after the current voice was selected: by
+    /// `espeak_SetParameter` or by `espeak_Cancel`, which sets every parameter again.
+    pub rate_after_voice: bool,
 }
 
 /// What the engine must replay to reach C's state after `espeak_SetParameter(espeakINTONATION)`.
@@ -83,6 +86,7 @@ impl Settings {
             params_seq: 0,
             written_at: [0; N_SPEECH_PARAM],
             phoneme_input: false,
+            rate_after_voice: false,
         }
     }
 
@@ -113,6 +117,7 @@ impl Settings {
         };
         let changed = self.params.get(index) != Some(&new_value);
         self.params[index] = new_value;
+        self.rate_after_voice |= index == PARAM_RATE;
         if Self::reaches_running_call(index) && (changed || Self::resets_embedded_value(index)) {
             self.params_seq = self.params_seq.wrapping_add(1);
             self.written_at[index] = self.params_seq;
@@ -198,6 +203,7 @@ impl Settings {
             (None, None) => {}
         }
         self.intonation_seq = self.intonation_seq.wrapping_add(1);
+        self.rate_after_voice = false;
         true
     }
 
@@ -233,6 +239,7 @@ impl Settings {
         // state must not shadow what `espeak_SetParameter` or a voice selection sets later.
         process_globals().take_tone_flags();
         self.set_speech_params(&mut engine);
+        engine.set_rate_after_voice(self.rate_after_voice);
         engine.set_punctuation_list(self.punct_chars());
         engine.set_voice_pitch(self.voice_file.as_ref().and_then(|v| v.pitch));
         engine.set_phoneme_events(
