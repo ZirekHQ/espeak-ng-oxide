@@ -16257,6 +16257,7 @@ impl Translator {
         // word boundary the separator before it pushed, and counting that
         // boundary as "not yet passed" would start the span one word early.
         let first = first_owned_codes(codes, owners, tokens.len());
+        let by_owner = cut.map_or_else(Vec::new, |_| codes_by_owner(codes, owners, tokens.len()));
         let sources = cut.map(|cut| {
             let grammar = &self.options.number_grammar;
             token_sources(source_text, tokens, &clause.unwritten, grammar, cut)
@@ -16274,10 +16275,11 @@ impl Translator {
                     spans.iter().map(|s| (s.words, group(s.offset))).collect();
                 let name = matches!(token, Token::InlinePhonemes(c, true) if has_switch_word(c));
                 let step = u16::from(!name);
-                mark_word_starts(codes, owners, ix, src, pre_pause, &groups, step);
+                let own = by_owner.get(ix).map_or(&[][..], Vec::as_slice);
+                mark_word_starts(codes, own, src, pre_pause, &groups, step);
                 if name {
                     let words = cut_between(cut, found.at, next_at(sources.as_deref(), ix));
-                    mark_name_sources(codes, owners, ix, &words);
+                    mark_name_sources(codes, own, &words);
                 }
             }
             let Some(&before) = first
@@ -16400,6 +16402,16 @@ fn first_owned_codes(codes: &[PhonemeCode], owners: &[usize], tokens: usize) -> 
         }
     }
     first
+}
+
+fn codes_by_owner(codes: &[PhonemeCode], owners: &[usize], tokens: usize) -> Vec<Vec<usize>> {
+    let mut by_owner = vec![Vec::new(); tokens];
+    for (at, &o) in owners.iter().take(codes.len()).enumerate() {
+        if let Some(own) = by_owner.get_mut(o) {
+            own.push(at);
+        }
+    }
+    by_owner
 }
 
 fn word_follows_flags(tokens: &[Token], entries: &[TranslateEntry]) -> Vec<bool> {
@@ -18164,26 +18176,21 @@ fn locate_surface_with(
 /// group's own position.  `groups` gives each group's word count and position.
 fn mark_word_starts(
     codes: &mut [PhonemeCode],
-    owners: &[usize],
-    token: usize,
+    own: &[usize],
     src: SourceIx,
     pre_pause: PrePause,
     groups: &[(usize, Option<SourceIx>)],
     step: u16,
 ) {
-    let sounds = codes.iter().zip(owners).any(|(c, &o)| {
-        o == token
-            && c.marker.is_none()
+    let owned = || own.iter().filter_map(|&at| codes.get(at));
+    let sounds = owned().any(|c| {
+        c.marker.is_none()
             && !c.is_boundary
             && c.code != crate::phoneme::PHON_END_WORD
             && !is_pre_pause_code(c.code)
     });
-    let first_code = codes
-        .iter()
-        .zip(owners)
-        .find(|(c, &o)| o == token && c.marker.is_none())
-        .map(|(c, _)| c);
-    let first = owners.iter().position(|&o| o == token).unwrap_or(0);
+    let first_code = owned().find(|c| c.marker.is_none());
+    let first = own.first().copied().unwrap_or(0);
     let owned_ahead = trailing_pause_count(codes.get(..first).unwrap_or_default());
     let counted_ahead = owned_ahead.saturating_sub(pre_pause.previous_tail);
     let pre_pause = pre_pause.count.saturating_sub(counted_ahead);
@@ -18208,7 +18215,7 @@ fn mark_word_starts(
         .flatten()
         .collect();
     let (mut base, mut part, mut word) = (src, 0u16, 0usize);
-    if let Some(switch) = switch_before_end_word(codes, owners, token) {
+    if let Some(switch) = switch_before_end_word(codes, own) {
         if let Some(code) = codes.get_mut(switch) {
             code.source = Some(src);
             (part, word) = (step, 1);
@@ -18216,7 +18223,10 @@ fn mark_word_starts(
     }
     let mut open = true;
     let mut pre = pre_pause;
-    for (code, _) in codes.iter_mut().zip(owners).filter(|(_, &o)| o == token) {
+    for &at in own {
+        let Some(code) = codes.get_mut(at) else {
+            continue;
+        };
         if code.is_boundary || code.code == crate::phoneme::PHON_END_WORD {
             open = true;
         } else if code.marker.is_some() {
@@ -18240,48 +18250,40 @@ fn mark_word_starts(
 
 /// C `TranslateWord2` stamps each word of a switched name with its own `sourceix`: the name
 /// and the switch back need not share the opening switch's, and either can be 0.
-fn mark_name_sources(
-    codes: &mut [PhonemeCode],
-    owners: &[usize],
-    token: usize,
-    words: &[&c_words::CutWord],
-) {
+fn mark_name_sources(codes: &mut [PhonemeCode], own: &[usize], words: &[&c_words::CutWord]) {
     let [.., open, name, back] = words else {
         return;
     };
-    let mut own: Vec<&mut PhonemeCode> = codes
-        .iter_mut()
-        .zip(owners)
-        .filter_map(|(c, &o)| (o == token && !c.is_boundary).then_some(c))
+    let own: Vec<usize> = own
+        .iter()
+        .copied()
+        .filter(|&at| codes.get(at).is_some_and(|c| !c.is_boundary))
         .collect();
     let is_switch = |c: &PhonemeCode| matches!(c.marker, Some(CodeMarker::LangSwitch(_)));
-    set_source(own.iter_mut(), open, is_switch);
-    set_source(own.iter_mut(), name, |c| {
+    set_source(codes, own.iter().copied(), open, is_switch);
+    set_source(codes, own.iter().copied(), name, |c| {
         c.marker.is_none() && c.code != crate::phoneme::PHON_END_WORD
     });
-    set_source(own.iter_mut().rev(), back, is_switch);
+    set_source(codes, own.iter().copied().rev(), back, is_switch);
 }
 
-fn set_source<'a, 'b: 'a>(
-    mut codes: impl Iterator<Item = &'a mut &'b mut PhonemeCode>,
+fn set_source(
+    codes: &mut [PhonemeCode],
+    mut own: impl Iterator<Item = usize>,
     word: &c_words::CutWord,
     wanted: impl Fn(&PhonemeCode) -> bool,
 ) {
-    if let Some(code) = codes.find(|c| wanted(c)) {
+    let found = own.find(|&at| codes.get(at).is_some_and(&wanted));
+    if let Some(code) = found.and_then(|at| codes.get_mut(at)) {
         code.source = Some(word.source());
     }
 }
 
-/// The `phonSWITCH` that opens `token`, when its phonemes then start with `||`. C puts the
+/// The `phonSWITCH` that opens a token, when its phonemes then start with `||`. C puts the
 /// word's `sourceix` on that switch, so the word after the `||` starts at `source_ix + 1`.
-fn switch_before_end_word(codes: &[PhonemeCode], owners: &[usize], token: usize) -> Option<usize> {
+fn switch_before_end_word(codes: &[PhonemeCode], own: &[usize]) -> Option<usize> {
     let mut switch = None;
-    for (at, (code, _)) in codes
-        .iter()
-        .zip(owners)
-        .enumerate()
-        .filter(|(_, (_, &o))| o == token)
-    {
+    for (at, code) in own.iter().filter_map(|&at| Some((at, codes.get(at)?))) {
         match code.marker {
             Some(CodeMarker::LangSwitch(_)) => switch = Some(at),
             Some(_) => {}
@@ -18336,6 +18338,7 @@ fn token_sources(
         grammar,
         cut,
         cursor: 0,
+        missing: std::collections::HashMap::new(),
     };
     let added = unwritten.iter().copied().chain(std::iter::repeat(false));
     let sources = tokens.iter().zip(added).map(|(token, added)| {
@@ -18383,6 +18386,9 @@ struct SourceWalk<'a> {
     grammar: &'a NumberGrammar,
     cut: &'a [c_words::CutWord],
     cursor: usize,
+    /// Each surface `locate_surface` failed to find, and the cursor of that search. The cursor
+    /// only moves forward, so a later search for the surface fails too.
+    missing: std::collections::HashMap<String, usize>,
 }
 
 impl SourceWalk<'_> {
@@ -18442,6 +18448,13 @@ impl SourceWalk<'_> {
     fn advance(&mut self, token: &Token, surface: &str) -> Option<(usize, usize)> {
         let text = self.text;
         let cursor = self.cursor;
+        if self
+            .missing
+            .get(surface)
+            .is_some_and(|&from| from <= cursor)
+        {
+            return None;
+        }
         let found = locate_surface(text, surface, cursor).map(|(start, end)| {
             let hour =
                 matches!(token, Token::Number(NumberToken::Cardinal(d)) if !d.starts_with('0'));
@@ -18457,8 +18470,11 @@ impl SourceWalk<'_> {
             };
             (start - zeros, end)
         });
-        if let Some((_, end)) = found {
-            self.cursor = end;
+        match found {
+            Some((_, end)) => self.cursor = end,
+            None => {
+                self.missing.insert(surface.to_owned(), cursor);
+            }
         }
         found
     }

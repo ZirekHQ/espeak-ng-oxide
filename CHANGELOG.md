@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Plain text with many short clauses phonemizes faster: word positions no longer rescan the whole clause for each token or for each spoken punctuation name. At 160,000 repetitions, `' "` with `--punct="'` takes 5.0 s instead of 9.0 s, and `.-` takes 1.3 s instead of 3.1 s (#230).
 - **Breaking:** `synthesize::cgen::ClauseExtras` has a new field `carried: Resumed`. Struct literals add `carried: Resumed::default()` for a render that starts at its first clause (#193).
 - `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
