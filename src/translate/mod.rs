@@ -6816,6 +6816,9 @@ pub struct PosExpect {
     /// Return the phonemes unstressed: the caller is a prefix branch that
     /// stresses prefix and stem together, as C's `TranslateWord3` does.
     pub defer_stress: bool,
+    /// Leave the `$alt`/`$alt2` vowel change to `promote_translate_entries`, which applies it
+    /// after end-of-clause stress and never to an emphasized word, as C's `TranslateWord3` does.
+    pub defer_alt: bool,
     /// Flags of the whole word, set while its stem is translated after a
     /// prefix was removed.
     pub word_flags: u32,
@@ -7593,13 +7596,8 @@ fn word_to_phonemes_inner(
             // (No stressed-vowel upgrading here: the pronunciation came from the
             // list, and C's `isTranslationGiven` gate keeps the vowel changes off
             // a word whose phonemes were given — `tr b` is `b'e`, not `b'E`.)
-            if stress_opts.alt_attributes
-                && dict_flags
-                    & (crate::dictionary::FLAG_ALT_TRANS | crate::dictionary::FLAG_ALT2_TRANS)
-                    != 0
-            {
-                let alt2 = dict_flags & crate::dictionary::FLAG_ALT2_TRANS != 0;
-                apply_special_attribute2(&mut phonemes, phdata, alt2);
+            if stress_opts.alt_attributes && !expect.defer_alt {
+                apply_alt_flags(&mut phonemes, phdata, dict_flags);
             }
             // Word-final devoicing (e.g. German Auslautverhärtung)
             if stress_opts.word_final_devoicing && !expect.hyphen_after {
@@ -8177,13 +8175,8 @@ fn translate_word_rules(
         if stress_opts.alt_stress_upgrade {
             apply_alt_stress_upgrade(&mut phonemes, phdata);
         }
-        if stress_opts.alt_attributes {
-            let flags = stress_dict_flags;
-            if flags & (crate::dictionary::FLAG_ALT_TRANS | crate::dictionary::FLAG_ALT2_TRANS) != 0
-            {
-                let alt2 = flags & crate::dictionary::FLAG_ALT2_TRANS != 0;
-                apply_special_attribute2(&mut phonemes, phdata, alt2);
-            }
+        if stress_opts.alt_attributes && !expect.defer_alt {
+            apply_alt_flags(&mut phonemes, phdata, stress_dict_flags);
         }
         // Word-final devoicing (e.g. German Auslautverhärtung)
         if stress_opts.word_final_devoicing && !expect.hyphen_after {
@@ -8582,6 +8575,14 @@ fn dash_is_blank(tokens: &[Token], ix: usize) -> bool {
         .take_while(|&k| is_dash(tokens.get(k)))
         .count();
     (before && after) || is_dash(tokens.get(ix + 1)) || dashes_before % 2 == 1
+}
+
+/// Applies the `$alt`/`$alt2` vowel change when `dict_flags` carries either flag.
+fn apply_alt_flags(phonemes: &mut [u8], phdata: &PhonemeData, dict_flags: u32) {
+    if dict_flags & (crate::dictionary::FLAG_ALT_TRANS | crate::dictionary::FLAG_ALT2_TRANS) != 0 {
+        let alt2 = dict_flags & crate::dictionary::FLAG_ALT2_TRANS != 0;
+        apply_special_attribute2(phonemes, phdata, alt2);
+    }
 }
 
 /// Clears the end-of-clause stress flags of a list phrase after a hyphen when the voice sets
@@ -13776,6 +13777,7 @@ pub(crate) fn build_translate_entries(
                     emphasized_words: word_emphasis_mask(tokens, emphasized, token_ix),
                     hyphen_after: hyphen_follows(tokens, token_ix),
                     hyphen_flags: hyphen_flags_at(tokens, token_ix),
+                    defer_alt: true,
                     prev_tail: word_tail(
                         digits_glued_before(tokens, token_ix).or(prev_word.as_deref()),
                     ),
@@ -14895,84 +14897,10 @@ pub(crate) fn promote_translate_entries(
                 }
                 continue;
             }
-            let dict_flags = entry.dict_flags;
-            if dict_flags & (FLAG_STREND | FLAG_STREND2 | FLAG_UNSTRESS_END) == 0 {
-                continue;
-            }
-
-            // The letters of one abandoned word all count as its last word.
-            let own_group = entry.word_group;
-            let is_last_word = !outer_continues
-                && later.iter().all(|e| {
-                    !matches!(
-                        e.kind,
-                        TranslateEntryKind::Word
-                            | TranslateEntryKind::LangSwitch
-                            | TranslateEntryKind::Silent
-                            | TranslateEntryKind::Stream
-                    ) || e.is_swallowed()
-                        || (own_group.is_some() && e.word_group == own_group)
-                });
-            let following_all_unstressed = later
-                .iter()
-                .filter(|e| e.kind == TranslateEntryKind::Word)
-                .all(|e| {
-                    !e.phonemes
-                        .iter()
-                        .any(|&c| c == PHON_STRESS_P_CODE || c == PHON_STRESS_P2_CODE)
-                });
-
-            // A composed number ("cento‖e‖um") takes end stress on its last word only: over
-            // the whole buffer, pt "101" kept "cento"'s stress and left `ũŋ` unstressed.
-            // A list phrase also holds END_WORD, but C changes it whole.
-            let heads_phrase = later
-                .iter()
-                .find(|e| e.kind == TranslateEntryKind::Word)
-                .is_some_and(TranslateEntry::is_swallowed);
-            let unstress_end = dict_flags & (FLAG_STREND | FLAG_STREND2) == 0 && is_last_word;
-            let phonemes = &mut entry.phonemes;
-            let last_word_break = phonemes
-                .iter()
-                .rposition(|&c| c == crate::phoneme::PHON_END_WORD)
-                .filter(|_| !heads_phrase);
-            if unstress_end {
-                let from = last_word_break.map_or(0, |s| s + 1);
-                let mut tail = phonemes.get(from..).unwrap_or_default().to_vec();
-                crate::dictionary::stress::change_word_stress(&mut tail, phdata, 3);
-                phonemes.truncate(from);
-                phonemes.extend(tail);
-                continue;
-            }
-            match last_word_break {
-                Some(sep) => {
-                    let mut tail = phonemes.get(sep + 1..).unwrap_or_default().to_vec();
-                    promote_strend_stress(
-                        &mut tail,
-                        phdata,
-                        dict_flags,
-                        is_last_word,
-                        following_all_unstressed,
-                    );
-                    phonemes.truncate(sep + 1);
-                    phonemes.extend(tail);
-                }
-                None => promote_strend_stress(
-                    phonemes,
-                    phdata,
-                    dict_flags,
-                    is_last_word,
-                    following_all_unstressed,
-                ),
-            }
-            // C runs `ApplySpecialAttribute2` after the end-of-clause stress
-            // change, so `del` (`$strend $alt2`) reads `d'el`, not `d'El`.
-            if alt_attributes
-                && dict_flags
-                    & (crate::dictionary::FLAG_ALT_TRANS | crate::dictionary::FLAG_ALT2_TRANS)
-                    != 0
-            {
-                let alt2 = dict_flags & crate::dictionary::FLAG_ALT2_TRANS != 0;
-                apply_special_attribute2(&mut entry.phonemes, phdata, alt2);
+            end_of_clause_stress(entry, later, phdata, outer_continues);
+            // After the end-of-clause change, so `del` (`$strend $alt2`) reads `d'el`, not `d'El`.
+            if alt_attributes && !entry.spelled {
+                apply_alt_flags(&mut entry.phonemes, phdata, entry.dict_flags);
             }
         }
 
@@ -14981,6 +14909,82 @@ pub(crate) fn promote_translate_entries(
         }
         // Tone languages: default tones + sandhi, across the whole clause.
         apply_tone_sandhi(entries, phdata, lang);
+    }
+
+    fn end_of_clause_stress(
+        entry: &mut TranslateEntry,
+        later: &[TranslateEntry],
+        phdata: &PhonemeData,
+        outer_continues: bool,
+    ) {
+        let dict_flags = entry.dict_flags;
+        if dict_flags & (FLAG_STREND | FLAG_STREND2 | FLAG_UNSTRESS_END) == 0 {
+            return;
+        }
+        // The letters of one abandoned word all count as its last word.
+        let own_group = entry.word_group;
+        let is_last_word = !outer_continues
+            && later.iter().all(|e| {
+                !matches!(
+                    e.kind,
+                    TranslateEntryKind::Word
+                        | TranslateEntryKind::LangSwitch
+                        | TranslateEntryKind::Silent
+                        | TranslateEntryKind::Stream
+                ) || e.is_swallowed()
+                    || (own_group.is_some() && e.word_group == own_group)
+            });
+        let following_all_unstressed = later
+            .iter()
+            .filter(|e| e.kind == TranslateEntryKind::Word)
+            .all(|e| {
+                !e.phonemes
+                    .iter()
+                    .any(|&c| c == PHON_STRESS_P_CODE || c == PHON_STRESS_P2_CODE)
+            });
+
+        // A composed number ("cento‖e‖um") takes end stress on its last word only: over
+        // the whole buffer, pt "101" kept "cento"'s stress and left `ũŋ` unstressed.
+        // A list phrase also holds END_WORD, but C changes it whole.
+        let heads_phrase = later
+            .iter()
+            .find(|e| e.kind == TranslateEntryKind::Word)
+            .is_some_and(TranslateEntry::is_swallowed);
+        let unstress_end = dict_flags & (FLAG_STREND | FLAG_STREND2) == 0 && is_last_word;
+        let phonemes = &mut entry.phonemes;
+        let last_word_break = phonemes
+            .iter()
+            .rposition(|&c| c == crate::phoneme::PHON_END_WORD)
+            .filter(|_| !heads_phrase);
+        if unstress_end {
+            let from = last_word_break.map_or(0, |s| s + 1);
+            let mut tail = phonemes.get(from..).unwrap_or_default().to_vec();
+            crate::dictionary::stress::change_word_stress(&mut tail, phdata, 3);
+            phonemes.truncate(from);
+            phonemes.extend(tail);
+            return;
+        }
+        match last_word_break {
+            Some(sep) => {
+                let mut tail = phonemes.get(sep + 1..).unwrap_or_default().to_vec();
+                promote_strend_stress(
+                    &mut tail,
+                    phdata,
+                    dict_flags,
+                    is_last_word,
+                    following_all_unstressed,
+                );
+                phonemes.truncate(sep + 1);
+                phonemes.extend(tail);
+            }
+            None => promote_strend_stress(
+                phonemes,
+                phdata,
+                dict_flags,
+                is_last_word,
+                following_all_unstressed,
+            ),
+        }
     }
 
     fn apply_en_wh_clause_initial_secondary(entries: &mut [TranslateEntry], phdata: &PhonemeData) {
