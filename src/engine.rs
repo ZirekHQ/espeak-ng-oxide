@@ -2208,7 +2208,7 @@ impl EspeakNg {
                 language: Some(lang.to_string()),
                 ..Default::default()
             };
-            language_voice(installed, lang)
+            crate::voices::language_entry(installed, lang)
                 .or_else(|| crate::voices::find_voice(installed, &query))
                 .cloned()
         })
@@ -2270,7 +2270,7 @@ impl EspeakNg {
         installed: &[VoiceEntry],
     ) -> VoiceParams {
         let (rate, pitch, volume) = (self.rate, self.pitch, self.volume);
-        let language = language_voice(installed, spec.effective_lang());
+        let language = crate::voices::language_entry(installed, spec.effective_lang());
         let data_pitch = file_pitch.or_else(|| language.and_then(|v| v.pitch));
         let variant = spec
             .variant
@@ -2417,13 +2417,6 @@ impl EspeakNg {
             ..VoiceParams::default()
         }
     }
-}
-
-/// The first installed voice whose language is `lang`.
-fn language_voice<'a>(installed: &'a [VoiceEntry], lang: &str) -> Option<&'a VoiceEntry> {
-    installed
-        .iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
 }
 
 /// The language's stress lengths (`base`, from `SelectTranslator`) after the
