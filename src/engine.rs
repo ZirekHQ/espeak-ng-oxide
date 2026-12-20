@@ -1124,7 +1124,7 @@ impl EspeakNg {
         let installed = self.installed_voices();
         let mut translator = self.make_translator(&installed)?;
         let phdata = self.load_selected_phdata()?;
-        let settings = self.ssml_settings();
+        let mut settings = self.ssml_settings();
         let budget = IconBudget::default();
         let table = std::cell::RefCell::new(self.soundicons.for_render(&budget));
         let base = self.soundicon_base_dir();
@@ -1148,10 +1148,11 @@ impl EspeakNg {
                 &entering,
             )?;
             entering = doc.ending();
+            settings.embedded_speed = Some(doc.embedded_speed());
             flags = doc.tone_flags.or(flags);
-            // The inputs run as one stream: C's `option_tone_flags` and the translator a `<voice>`
-            // replaced carry from one input into the next, so a later input that sets neither
-            // keeps what the earlier ones left.
+            // The inputs run as one stream: C's `option_tone_flags`, `embedded_value[EMBED_S]` and
+            // the translator a `<voice>` replaced carry from one input into the next, so a later
+            // input that sets none of them keeps what the earlier ones left.
             let mut carried_flags = clause_tone_flags.last().copied().flatten();
             let mut carried_switch = clause_switched.last().copied().unwrap_or(false);
             for k in 0..doc.clauses.len() {
@@ -1423,7 +1424,7 @@ impl EspeakNg {
             self.voice_spec.effective_lang(),
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
-        let clauses = translator.translate_plain_clauses(text)?;
+        let clauses = translator.translate_plain_clauses(text, self.starting_embedded_speed())?;
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
             .with_carried(self.carried)
@@ -1709,7 +1710,7 @@ impl EspeakNg {
             self.voice_spec.effective_lang(),
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
-        let clauses = translator.translate_plain_clauses(text)?;
+        let clauses = translator.translate_plain_clauses(text, self.starting_embedded_speed())?;
         let head = self.pending_rate_event(rate);
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
@@ -1783,7 +1784,7 @@ impl EspeakNg {
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
-        let clauses = translator.translate_plain_clauses(text)?;
+        let clauses = translator.translate_plain_clauses(text, self.starting_embedded_speed())?;
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
             .with_carried(self.carried);
@@ -1855,8 +1856,11 @@ impl EspeakNg {
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
         let mut clauses = Vec::new();
+        let mut speed = self.starting_embedded_speed();
         for text in texts {
-            clauses.extend(translator.translate_plain_clauses(text.as_ref())?);
+            let doc = translator.plain_document_at(text.as_ref(), speed)?;
+            speed = doc.embedded_speed();
+            clauses.extend(doc.clause_codes());
         }
         let head = self.pending_rate_event(rate);
         let synth =
@@ -1989,9 +1993,11 @@ impl EspeakNg {
         callback: &mut ChunkSink<'_>,
     ) -> Result<()> {
         let voices = std::collections::HashMap::new();
+        let mut speed = self.starting_embedded_speed();
         while let Some(text) = next_text() {
-            let clauses = translator.translate_plain_clauses(text.as_ref())?;
-            if inputs.speak(session, &clauses, &voices, &[], true, callback) {
+            let doc = translator.plain_document_at(text.as_ref(), speed)?;
+            speed = doc.embedded_speed();
+            if inputs.speak(session, &doc.clause_codes(), &voices, &[], true, callback) {
                 break;
             }
         }
@@ -2007,7 +2013,7 @@ impl EspeakNg {
         next_text: &mut dyn FnMut() -> Option<S>,
         callback: &mut ChunkSink<'_>,
     ) -> Result<()> {
-        let settings = self.ssml_settings();
+        let mut settings = self.ssml_settings();
         let table = std::cell::RefCell::new(self.soundicons.for_render(&inputs.budget));
         let base = self.soundicon_base_dir();
         let load = soundicon_loader(&table, &base);
@@ -2025,6 +2031,7 @@ impl EspeakNg {
                 &entering,
             )?;
             entering = doc.ending();
+            settings.embedded_speed = Some(doc.embedded_speed());
             self.load_input_voices(&doc, installed, &catalog, &mut voices);
             let (codes, names) = renumbered_codes(&doc);
             refresh_icons(&table, &mut icons, session);
@@ -2111,7 +2118,7 @@ impl EspeakNg {
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
-        let clauses = translator.translate_plain_clauses(text)?;
+        let clauses = translator.translate_plain_clauses(text, self.starting_embedded_speed())?;
         let voice = self.make_voice_params(&installed);
         let synth = Synthesizer::new(voice)
             .with_globals(&self.call_globals())
@@ -2204,7 +2211,15 @@ impl EspeakNg {
             pitch: self.pitch as i32,
             range: self.range as i32,
             base_variant: self.voice_spec.variant.clone().unwrap_or_default(),
+            embedded_speed: self.call_globals().carried_embedded_speed(),
         }
+    }
+
+    /// C's `embedded_value[EMBED_S]` as the call starts: the carried speed, else the rate.
+    fn starting_embedded_speed(&self) -> i32 {
+        self.call_globals()
+            .carried_embedded_speed()
+            .unwrap_or(self.rate as i32)
     }
 
     fn uri_hook(&self) -> Option<&crate::translate::readclause::ssml_tag::UriCallback> {

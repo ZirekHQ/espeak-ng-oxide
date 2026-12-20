@@ -170,6 +170,16 @@ pub fn apply_embedded(cur: i32, sign: i32, value: i32, max: i32) -> i32 {
     v.clamp(0, max)
 }
 
+/// `embedded_value[EMBED_S]` after `DoEmbedded2` runs the speed command `cmd` on `wpm`.
+pub fn embedded_speed_after(wpm: i32, cmd: &crate::translate::EmbeddedCmd) -> i32 {
+    let sign = match cmd.relative {
+        1 => 0x40,
+        -1 => 0x60,
+        _ => 0,
+    };
+    apply_embedded(wpm, sign, cmd.value, 2000)
+}
+
 fn read_tunes_line(data_dir: &Path, lang: &str) -> Option<Vec<String>> {
     let entry = crate::voices::list_voices(data_dir)
         .into_iter()
@@ -268,12 +278,7 @@ fn speeds_along(list: &[Ph], speed: &mut Speed, wpm: &mut i32, voice: &WVoice) -
     for p in list {
         if p.synthflags & SFLAG_EMBEDDED != 0 {
             for c in p.embedded.iter().filter(|c| c.letter == 'S') {
-                let sign = match c.relative {
-                    1 => 0x40,
-                    -1 => 0x60,
-                    _ => 0,
-                };
-                *wpm = apply_embedded(*wpm, sign, c.value, 2000);
+                *wpm = embedded_speed_after(*wpm, c);
                 sp.set(1, *wpm, voice);
             }
         }
@@ -422,6 +427,16 @@ impl SynthGlobals {
     /// `espeak_Cancel` ran, since the last call.
     pub fn mark_rate_set(&self) {
         self.lock().rate_set = true;
+    }
+
+    /// The `embedded_value[EMBED_S]` the next call starts with: what the last render left,
+    /// `None` before any render or once the rate was set since.
+    pub fn carried_embedded_speed(&self) -> Option<i32> {
+        let carried = self.lock();
+        carried
+            .speed
+            .filter(|_| !carried.rate_set)
+            .map(|(_, wpm_s, _)| wpm_s)
     }
 
     /// A call's markup selected a voice whose `intonation` keyword set `option_tone_flags`,

@@ -266,6 +266,10 @@ pub struct SsmlSettings {
     pub range: i32,
     /// The `+variant` of the base voice as it was named (`m3`, `whisper`, `3`); empty for none.
     pub base_variant: String,
+    /// C's `embedded_value[EMBED_S]` as the text starts: the speed an earlier embedded command
+    /// left, which `ReadClause` reads. `None` starts it at `rate_wpm`: no render came before, or
+    /// the rate was set since.
+    pub embedded_speed: Option<i32>,
 }
 
 impl Default for SsmlSettings {
@@ -277,6 +281,7 @@ impl Default for SsmlSettings {
             pitch: 50,
             range: 50,
             base_variant: String::new(),
+            embedded_speed: None,
         }
     }
 }
@@ -347,9 +352,17 @@ pub struct SsmlDocument<'a> {
     clause_voice_switched: Vec<bool>,
     /// The last voice selected by the entering voice or a `<voice>`; `None` when neither did.
     ending_voice: Option<String>,
+    /// C's `embedded_value[EMBED_S]` after the clauses read so far.
+    embedded_speed: i32,
 }
 
 impl SsmlDocument<'_> {
+    /// C's `embedded_value[EMBED_S]` once every clause is spoken, which a following text starts
+    /// with unless the rate was set in between (see [`SsmlSettings::embedded_speed`]).
+    pub fn embedded_speed(&self) -> i32 {
+        self.embedded_speed
+    }
+
     /// The voice the translator stays on after the call, which the next call to
     /// `espeak_Synth` starts in; `None` when no voice was ever selected.
     pub fn ending_voice(&self) -> Option<&str> {
@@ -643,6 +656,7 @@ impl Translator {
         let mut reader = ClauseReader::new(text, options, SsmlTags::new(state, env));
         start::arm(reading.start, &mut reader);
         let mut doc = SsmlDocument::empty(self);
+        doc.embedded_speed = settings.embedded_speed.unwrap_or(settings.rate_wpm);
         doc.read(&mut reader, reading.start, (&voices, &all_voices), entering)?;
         Ok(doc)
     }
@@ -872,6 +886,7 @@ impl<'a> SsmlDocument<'a> {
             voice_switched: false,
             clause_voice_switched: Vec::new(),
             ending_voice: None,
+            embedded_speed: SsmlSettings::default().rate_wpm,
         }
     }
 
@@ -941,7 +956,11 @@ impl<'a> SsmlDocument<'a> {
         carry: &mut ClauseCarry,
     ) -> Result<TranslatedClause> {
         reader.tags_mut().state.reading_clause = self.clauses.len();
-        let clause = reader.next_clause(&ClauseLang(self.translator(voice)));
+        let lang = ClauseLang {
+            translator: self.translator(voice),
+            embedded_speed: self.embedded_speed,
+        };
+        let clause = reader.next_clause(&lang);
         let unspoken = reader.skipping();
         let mut translated = self
             .translator(voice)
@@ -949,6 +968,7 @@ impl<'a> SsmlDocument<'a> {
         if unspoken && start::skip(start, reader, &mut translated) {
             self.skipped += 1;
         }
+        self.embedded_speed = speed_after_codes(self.embedded_speed, &translated.codes);
         Ok(translated)
     }
 
@@ -1026,8 +1046,23 @@ fn pause_factors(wpm: i32) -> (i32, i32) {
     (speed.pause_factor, speed.clause_pause_factor)
 }
 
-/// The language hooks `ReadClause` reads off the translator.
-pub(super) struct ClauseLang<'a>(pub(super) &'a Translator);
+/// The language hooks `ReadClause` reads off the translator, and the speed it reads.
+pub(super) struct ClauseLang<'a> {
+    pub(super) translator: &'a Translator,
+    /// C's `embedded_value[EMBED_S]` as the clause is read.
+    pub(super) embedded_speed: i32,
+}
+
+/// `embedded_value[EMBED_S]` once `CalcLengths` has run the speed commands among `codes`.
+fn speed_after_codes(wpm: i32, codes: &[PhonemeCode]) -> i32 {
+    codes
+        .iter()
+        .filter_map(|c| match &c.marker {
+            Some(CodeMarker::Embedded(cmd)) if cmd.letter == 'S' => Some(cmd),
+            _ => None,
+        })
+        .fold(wpm, crate::synthesize::cgen::embedded_speed_after)
+}
 
 fn translator_name(lang: &str) -> u32 {
     let base = super::primary_bcp47_subtag(lang);
@@ -1049,15 +1084,19 @@ fn chars_ignore(c: u32, persian: bool) -> CharMap {
 
 impl ReaderLang for ClauseLang<'_> {
     fn translator_name(&self) -> u32 {
-        translator_name(&self.0.options.lang)
+        translator_name(&self.translator.options.lang)
     }
 
     fn ordinal_dot(&self) -> bool {
-        self.0.options.number_grammar.ordinals.dot_marks_ordinal
+        self.translator
+            .options
+            .number_grammar
+            .ordinals
+            .dot_marks_ordinal
     }
 
     fn lowercase_sentence(&self) -> bool {
-        self.0.options.number_grammar.lowercase_sentence
+        self.translator.options.number_grammar.lowercase_sentence
     }
 
     fn ignore_or_replace(&self, c: u32) -> CharMap {
@@ -1065,18 +1104,18 @@ impl ReaderLang for ClauseLang<'_> {
     }
 
     fn lookup_special(&self, word: &str) -> Option<String> {
-        let loaded = self.0.loaded_data().ok()?;
+        let loaded = self.translator.loaded_data().ok()?;
         crate::dictionary::lookup::lookup(&loaded.dict, word, &Default::default())?;
         let found = super::word_to_phonemes(
             word,
             &loaded.dict,
             &loaded.phdata,
             &loaded.stress_opts,
-            &self.0.options,
+            &self.translator.options,
         );
         let phonemes: Vec<u8> = found.phonemes.into_iter().filter(|&b| b != 0).collect();
         (!phonemes.is_empty())
-            .then(|| self.0.phoneme_mode_text(&phonemes))
+            .then(|| self.translator.phoneme_mode_text(&phonemes))
             .flatten()
     }
 
@@ -1089,12 +1128,16 @@ impl ReaderLang for ClauseLang<'_> {
             return self.lookup_special(&c.to_string()).unwrap_or_default();
         }
         let own = self
-            .0
+            .translator
             .char_name_phonemes(c)
             .filter(|ph| ph.first() != Some(&crate::phoneme::PHON_SWITCH));
-        own.and_then(|ph| self.0.phoneme_mode_text(&ph))
-            .or_else(|| self.0.english_char_name(c))
+        own.and_then(|ph| self.translator.phoneme_mode_text(&ph))
+            .or_else(|| self.translator.english_char_name(c))
             .unwrap_or_else(|| format!("[{}(X1)(X1)(X1)]]", super::PHONEME_TEXT_MARK))
+    }
+
+    fn embedded_speed(&self) -> i32 {
+        self.embedded_speed
     }
 }
 

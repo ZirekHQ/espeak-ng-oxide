@@ -1,7 +1,7 @@
 //! One clause per call, as `espeak_TextToPhonemes` walks a text.
 
 use super::readclause::{ClauseReader, NoTags, ReaderCarry, ReaderOptions, Terminator};
-use super::ssml_driver::{ClauseCarry, ClauseLang, INTONATION_NONE};
+use super::ssml_driver::{ClauseCarry, ClauseLang, SsmlSettings, INTONATION_NONE};
 use super::Translator;
 use crate::engine::PhonemeTrace;
 use crate::error::Result;
@@ -36,7 +36,11 @@ impl Translator {
             ..self.reader_options()
         };
         let mut reader = ClauseReader::new(text, options, NoTags).resume(carry);
-        let mut clause = reader.next_clause(&ClauseLang(self));
+        let lang = ClauseLang {
+            translator: self,
+            embedded_speed: SsmlSettings::default().rate_wpm,
+        };
+        let mut clause = reader.next_clause(&lang);
         let terminator = clause.terminator;
         // C prints these phonemes before `CalcPitches`, so no syllable is the tonic one.
         clause.tone_override = Some(INTONATION_NONE);

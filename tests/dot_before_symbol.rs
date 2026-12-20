@@ -61,6 +61,7 @@ fn markup_ipa(lang: &str, text: &str) -> Option<String> {
         pitch: 50,
         range: 50,
         base_variant: String::new(),
+        embedded_speed: None,
     };
     let doc = t.translate_ssml(text, settings).unwrap();
     Some(

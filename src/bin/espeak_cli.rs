@@ -1019,6 +1019,7 @@ fn clause_phoneme_lines(
             .1
             .unwrap_or_default()
             .to_string(),
+        embedded_speed: None,
     };
     let base = resolved_data_dir(cli.path_override.as_deref()).join("soundicons");
     let table = std::cell::RefCell::new(espeak_ng::SoundIconTable::new(22_050));

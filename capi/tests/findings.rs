@@ -736,3 +736,53 @@ fn an_embedded_speed_carries_into_the_next_call() {
         assert_probe(&[&["speeds"], steps].concat(), &want);
     }
 }
+
+fn repeated_names(names: [u32; 3], end: u32) -> String {
+    let [second, third, fourth] = names;
+    format!(
+        "ev 2 pos=1 len=0 sample=0 num=1\n\
+         ev 1 pos=1 len=1 sample=0 num=1\n\
+         ev 1 pos=6 len=1 sample={second} num=2\n\
+         ev 1 pos=6 len=1 sample={third} num=3\n\
+         ev 1 pos=6 len=1 sample={fourth} num=4\n\
+         ev 5 pos=6 len=0 sample={end} num=1\n\
+         samples={end}\n"
+    )
+}
+
+#[test]
+fn repeated_punctuation_names_read_the_speed_in_effect() {
+    let fast_word = word_of(6, 1335, 1335);
+    let cases: [(&[&str], String); 4] = [
+        (
+            &["say:\u{1}350Sa", "say:a ** b"],
+            fast_word.clone() + &repeated_names([640, 6593, 12459], 14461),
+        ),
+        (
+            &["say:\u{1}350Sa", "param:1:175", "say:a ** b"],
+            fast_word + &repeated_names([1536, 12028, 22325], 28769),
+        ),
+        (
+            &["param:1:350", "say:a ** b"],
+            repeated_names([640, 6584, 12445], 14451),
+        ),
+        (
+            &["say:\u{1}350Sa. b ** c"],
+            "ev 2 pos=1 len=0 sample=0 num=1\n\
+             ev 1 pos=1 len=6 sample=0 num=1\n\
+             ev 5 pos=7 len=0 sample=1335 num=1\n\
+             ev 5 pos=7 len=0 sample=4327 num=1\n\
+             ev 2 pos=9 len=0 sample=4327 num=2\n\
+             ev 1 pos=9 len=1 sample=4327 num=3\n\
+             ev 1 pos=14 len=1 sample=5505 num=4\n\
+             ev 1 pos=14 len=1 sample=11928 num=5\n\
+             ev 1 pos=14 len=1 sample=17784 num=6\n\
+             ev 5 pos=14 len=0 sample=19966 num=2\n\
+             samples=19966\n"
+                .to_string(),
+        ),
+    ];
+    for (steps, want) in cases {
+        assert_probe(&[&["speeds", "en", "param:5:1"], steps].concat(), &want);
+    }
+}
