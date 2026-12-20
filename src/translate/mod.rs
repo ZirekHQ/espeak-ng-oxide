@@ -1261,9 +1261,6 @@ pub enum Token {
     /// Precedes a word that a rewrite added and the text does not hold, such as the `by` of
     /// `8x10`; tokenization takes it away.
     Unwritten,
-    /// A no-break space that opens a clause or follows an embedded command: C
-    /// `TranslateClause` counts it as a word.
-    NoBreakWord,
 }
 
 /// Parsed number token.
@@ -2402,9 +2399,10 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
     tokenizer.finish()
 }
 
-/// Whether `c` separates words: whitespace, or an interlinear annotation mark.
+/// Whether `c` separates words: a space C's `iswspace` knows, or an interlinear annotation
+/// mark. A no-break space is neither, so it does not separate words.
 fn is_gap(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '\u{fff9}'..='\u{fffb}')
+    readclause::ctype::is_blank(c) || matches!(c, '\u{fff9}'..='\u{fffb}')
 }
 
 /// The characters C's `TranslateClause` turns into an apostrophe before it cuts words.
@@ -2421,11 +2419,6 @@ fn plural_s_follows(ahead: &mut CountedChars) -> bool {
         *ahead = after;
     }
     plural
-}
-
-/// Whether `c` is a gap that C's `iswspace` rejects, such as a no-break space.
-fn is_no_break(c: char) -> bool {
-    c.is_whitespace() && !readclause::ctype::is_blank(c)
 }
 
 /// The state [`tokenize_with`] carries from one character to the next.
@@ -2564,11 +2557,9 @@ impl Tokenizer<'_, '_> {
 
     /// Collapses a run of whitespace into a single `Space` token.
     fn blank(&mut self, first: char, mut blanks: usize) {
-        let mut no_break = is_no_break(first);
         let mut newlines = usize::from(first == '\n');
         while let Some(next) = self.chars.next_if(|&c| is_gap(c)) {
             self.before = self.before.and_then(|last| char_before_next(last, next));
-            no_break |= is_no_break(next);
             blanks += 1;
             newlines += usize::from(next == '\n');
         }
@@ -2578,9 +2569,6 @@ impl Tokenizer<'_, '_> {
             return;
         }
         self.add_blanks(blanks);
-        if no_break && (self.opens_clause() || self.follows_command()) {
-            self.tokens.push(Token::NoBreakWord);
-        }
         // A second `Space` inside a clause keeps the numbers around it apart.
         if !(matches!(self.tokens.last(), Some(Token::Space)) && self.opens_clause()) {
             self.tokens.push(Token::Space);
@@ -2596,12 +2584,6 @@ impl Tokenizer<'_, '_> {
             .rev()
             .find(|t| !matches!(t, Token::Space | Token::DotEndsClause | Token::Embedded(_)));
         matches!(last, None | Some(Token::ClauseBoundary(_)))
-    }
-
-    /// Whether only blanks stand between an embedded command and here.
-    fn follows_command(&self) -> bool {
-        let last = self.tokens.iter().rev().find(|t| **t != Token::Space);
-        matches!(last, Some(Token::Embedded(_)))
     }
 
     /// C `TranslateClause` overwrites an embedded command with spaces, so the blanks
@@ -8588,16 +8570,18 @@ fn dash_leaves_a_pause(tokens: &[Token], at: usize) -> bool {
     paired || (before == 0 && dash_is_blank(tokens, at))
 }
 
-/// A hyphen C turns into a blank: one between blanks, a doubled one, or the second of a pair.
+/// A hyphen C turns into a blank: one between blanks, or one of a pair of hyphens.
 fn dash_is_blank(tokens: &[Token], ix: usize) -> bool {
     let is_dash =
         |t: Option<&Token>| matches!(t, Some(Token::Punctuation('-') | Token::Operator('-')));
     let blank = |t: Option<&Token>| matches!(t, Some(Token::Space | Token::Embedded(_)));
     let before = blank(item_before(tokens, ix));
     let after = matches!(tokens.get(ix + 1), Some(Token::Space));
-    let second_of_doubled = is_dash(item_before(tokens, ix))
-        && blank(ix.checked_sub(1).and_then(|k| item_before(tokens, k)));
-    (before && after) || is_dash(tokens.get(ix + 1)) || second_of_doubled
+    let dashes_before = (0..ix)
+        .rev()
+        .take_while(|&k| is_dash(tokens.get(k)))
+        .count();
+    (before && after) || is_dash(tokens.get(ix + 1)) || dashes_before % 2 == 1
 }
 
 /// Clears the end-of-clause stress flags of a list phrase after a hyphen when the voice sets
@@ -9285,8 +9269,7 @@ fn carry_embedded_in_silent_words(
         .map(|ix| joins_next_symbol(tokens, entries, ix))
         .collect();
     for (ix, entry) in entries.iter_mut().enumerate() {
-        let no_break_word = matches!(tokens.get(ix), Some(Token::NoBreakWord));
-        let silent_word = (no_break_word || stays_a_word(tokens, ix))
+        let silent_word = stays_a_word(tokens, ix)
             && !tokens.get(ix).is_some_and(is_underscore)
             && !joined.get(ix).copied().unwrap_or(false)
             && entry.phonemes.is_empty()
@@ -9511,11 +9494,7 @@ fn clause_spoken_flags(
             .get(i)
             .is_some_and(|e| e.phonemes.iter().any(|&b| b != 0))
     };
-    let word_before = |i: usize| {
-        spoken(i)
-            || silent.get(i) == Some(&true)
-            || matches!(tokens.get(i), Some(Token::NoBreakWord))
-    };
+    let word_before = |i: usize| spoken(i) || silent.get(i) == Some(&true);
     let boundary = |i: usize| matches!(tokens.get(i), Some(Token::ClauseBoundary(_)));
     let mut before = Vec::with_capacity(tokens.len());
     let mut seen = false;
@@ -11732,11 +11711,7 @@ fn suppress_abbreviation_periods(tokens: &mut Vec<Token>) {
             Some(Token::ClauseBoundary(ssml_driver::VOICE_CLAUSE_END)) => next_word = None,
             None
             | Some(
-                Token::Space
-                | Token::WordJoin
-                | Token::ClauseBoundary(_)
-                | Token::DotEndsClause
-                | Token::NoBreakWord,
+                Token::Space | Token::WordJoin | Token::ClauseBoundary(_) | Token::DotEndsClause,
             ) => {}
             Some(_) => next_word = Some(i),
         }
@@ -12472,7 +12447,7 @@ fn starts_after_clause_end(tokens: &[Token], ix: usize) -> bool {
         return false;
     };
     let skipped = |t: &&Token| {
-        matches!(t, Token::Space | Token::NoBreakWord)
+        matches!(t, Token::Space)
             || matches!(t, Token::Punctuation(p) if is_bracket(*p) && !is_apostrophe(*p))
             || matches!(t, Token::Punctuation('\u{3009}' | '\u{200b}'))
             || is_operator(t)
@@ -12486,10 +12461,8 @@ fn starts_after_clause_end(tokens: &[Token], ix: usize) -> bool {
 /// Whether only blanks, brackets, hyphens and commands follow the token at `ix` in its clause.
 fn only_silent_tokens_follow(tokens: &[Token], ix: usize) -> bool {
     tokens.iter().skip(ix + 1).all(|t| {
-        matches!(
-            t,
-            Token::Space | Token::NoBreakWord | Token::Embedded(_) | Token::Operator('-')
-        ) || matches!(t, Token::Punctuation(p)
+        matches!(t, Token::Space | Token::Embedded(_) | Token::Operator('-'))
+            || matches!(t, Token::Punctuation(p)
             if *p == '-' || is_bracket(*p) || is_fullwidth_bracket(*p))
     })
 }
@@ -17299,7 +17272,6 @@ impl<'a> CodeBuilder<'a> {
             // A hyphen-joined pair is spoken as one word: no boundary, no
             // space in the output.
             Token::WordJoin | Token::DotEndsClause | Token::MinutePad(_) | Token::Unwritten => {}
-            Token::NoBreakWord => self.emit_no_break_word(token_ix),
             Token::Space => self.emit_space(token_ix),
             Token::ClauseBoundary(punct) => self.emit_clause_boundary(token_ix, *punct),
         }
@@ -17314,14 +17286,6 @@ impl<'a> CodeBuilder<'a> {
             ..Default::default()
         });
         self.from_dict.resize(self.codes.len(), false);
-    }
-
-    /// A no-break space word is spoken only when an embedded command gave it a pause.
-    fn emit_no_break_word(&mut self, token_ix: usize) {
-        let entry = self.clause.entries.get(token_ix);
-        if entry.is_some_and(|e| !e.phonemes.is_empty()) {
-            self.emit_word(token_ix);
-        }
     }
 
     fn emit_word(&mut self, token_ix: usize) {
@@ -17676,7 +17640,9 @@ impl<'a> CodeBuilder<'a> {
                 && !dot_opens_run(&clause.tokens, token_ix)
                 && !dot_between_symbols(&clause.tokens, token_ix))
                 || clause.silent_words.get(token_ix) == Some(&true));
-        if entry.phonemes.is_empty() && !emphasized_silent {
+        let silent_after_open_quote = clause.silent_words.get(token_ix) == Some(&true)
+            && previous_word_has_open_quote(&clause.tokens, token_ix, &self.tr.options);
+        if entry.phonemes.is_empty() && !emphasized_silent && !silent_after_open_quote {
             return false;
         }
         let pre_pause = self.pre_pause_count(token_ix, emphasized_silent);
@@ -17753,7 +17719,8 @@ impl<'a> CodeBuilder<'a> {
         {
             pre_pause = pre_pause.max(1);
         }
-        if is_word_token(token)
+        let silent_word = clause.silent_words.get(token_ix) == Some(&true);
+        if (spoken || silent_word)
             && entry.word_group != Some(token_ix)
             && previous_word_has_open_quote(tokens, token_ix, &self.tr.options)
         {
@@ -18520,8 +18487,7 @@ fn token_surface(token: &Token, grammar: &NumberGrammar) -> String {
         | Token::Embedded(_)
         | Token::DotEndsClause
         | Token::MinutePad(_)
-        | Token::Unwritten
-        | Token::NoBreakWord => String::new(),
+        | Token::Unwritten => String::new(),
     }
 }
 

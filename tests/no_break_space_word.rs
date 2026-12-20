@@ -29,6 +29,15 @@ const CASES: &[(&str, &str, &str)] = &[
     ("en", "\u{a0}hello. 'world", "h@l'oU\nw'3:ld\n"),
     ("en", "\u{a0}hello, 'world", "h@l'oU\nw'3:ld\n"),
     ("en", "\u{a0}(c). 'd", "_:_:s'i:\nd'i:\n"),
+    ("en", "a\u{a0}", "'a#\n"),
+    ("en", "a\u{a0}.b", "a# d'0t b'i:\n"),
+    ("de", "1\u{a0}000", "_'aIns n'Uln'Ul n'Ul\n"),
+    ("fr", "1\u{2007}000", "'W~ zerozero zer'o\n"),
+    ("el", "x--5", "(en)'Eks(el)_:_: p'ente\n"),
+    ("el", "\u{2063}--5", "_:_:p'ente\n"),
+    ("de", "it's\u{a0}ok", "_!'i:ts_:_: _|o:k'e:\n"),
+    ("de", "it's\u{2063}ok", "_!'i:ts_:_: _|o:k'e:\n"),
+    ("pl", "it's\u{202f}", "'its_:_:\n"),
 ];
 
 /// PCM byte count and FNV-1a 64 hash of what C renders.
