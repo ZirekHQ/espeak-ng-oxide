@@ -27,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Breaking:** `synthesize::cgen::ClauseExtras` has a new field `carried: Resumed`. Struct literals add `carried: Resumed::default()` for a render that starts at its first clause (#193).
+- CI runs the organization policy workflow, with this repository declared as the eSpeak NG bridge.
 - `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
 - **Breaking:** `synthesize::VoiceParams`, `MarkupSynthesis`, `synthesize::cgen::voice::LangSynth` and `translate::LangOptions` gain public fields for intonation state; downstream code that builds them with a struct literal naming every field must add the new ones. A `<voice>` inside markup now drops the intonation group `SetParameter(INTONATION)` set for the previous voice, as C's `DoVoiceChange` does.
