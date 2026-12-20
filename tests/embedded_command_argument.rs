@@ -2323,8 +2323,6 @@ const UNMATCHED: &[(&str, &str, u8)] = &[
     ("ja", "ab \u{1}B0cd", ALL),
     ("ja", "a \u{1}R b", ALL),
     ("ja", "ab \u{1}P cd", ALL),
-    ("cmn", "a \u{1}B0 b", ALL),
-    ("cmn", "a \u{1}B. b", ALL),
     ("cmn", "a \u{1}S5 b", X | WAV | EVENTS),
     ("cmn", "a \u{1}R b", ALL),
 ];

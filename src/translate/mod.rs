@@ -16503,6 +16503,22 @@ fn lone_char(text: &str) -> Option<char> {
     it.next().filter(|_| it.next().is_none())
 }
 
+/// The first character of the word one separator after `token_ix`; `None` when anything
+/// else, a second blank included, comes there.
+fn next_word_char(tokens: &[Token], token_ix: usize) -> Option<char> {
+    match tokens.get(token_ix + 1..token_ix + 3) {
+        Some([Token::Space | Token::WordJoin, Token::Word(w)]) => w.chars().next(),
+        _ => None,
+    }
+}
+
+/// C `TranslateWord3` with `FLAG_TRANSLATOR2`: a one-letter word is spelled unless the
+/// next word starts with a letter of the same alphabet.
+fn spells_lone_letter(letter: char, next: Option<char>) -> bool {
+    let alphabet = |c: char| letters::alphabet_from_char(c as u32).map(|a| a.name);
+    next.is_none_or(|n| !n.is_alphabetic() || alphabet(letter) != alphabet(n))
+}
+
 fn named_codes(tr: &Translator, ph: &[u8]) -> Vec<PhonemeCode> {
     let mut named = ph
         .iter()
@@ -17071,11 +17087,16 @@ impl<'a> CodeBuilder<'a> {
     ) -> Switched {
         let tokens = &self.clause.tokens;
         // A `_<char>` key is a character name to look up, not text to translate.
-        // A one-letter Latin word (C's default-Latin switch) or a lone digit
-        // (`_0lang`) is named like a spelled letter; other scripts take the language's reading.
+        // A lone digit (`_0lang`), or a one-letter Latin word not followed by a word of its
+        // alphabet, is named like a spelled letter; other scripts take the language's reading.
         let char_name = word.strip_prefix('_').and_then(lone_char).or_else(|| {
             lone_char(word)
-                .filter(|c| c.is_ascii_digit() || (c.is_alphabetic() && (*c as u32) <= 0x241))
+                .filter(|c| {
+                    c.is_ascii_digit()
+                        || (c.is_alphabetic()
+                            && (*c as u32) <= 0x241
+                            && spells_lone_letter(*c, next_word_char(tokens, token_ix)))
+                })
                 .and_then(|c| c.to_lowercase().next())
         });
         let cased_word = match tokens.get(token_ix) {

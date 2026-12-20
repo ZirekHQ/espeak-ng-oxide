@@ -40,12 +40,12 @@
     "wav": 0
   },
   "bn": {
-    "events": 2,
-    "wav": 1
+    "events": 1,
+    "wav": 0
   },
   "bpy": {
-    "events": 3,
-    "wav": 1
+    "events": 2,
+    "wav": 0
   },
   "bs": {
     "events": 2,
@@ -360,8 +360,8 @@
     "wav": 37
   },
   "mr": {
-    "events": 3,
-    "wav": 1
+    "events": 2,
+    "wav": 0
   },
   "ms": {
     "events": 3,
@@ -388,8 +388,8 @@
     "wav": 2
   },
   "ne": {
-    "events": 3,
-    "wav": 2
+    "events": 2,
+    "wav": 1
   },
   "nl": {
     "events": 0,
@@ -408,8 +408,8 @@
     "wav": 0
   },
   "pa": {
-    "events": 3,
-    "wav": 2
+    "events": 2,
+    "wav": 1
   },
   "pap": {
     "events": 0,
