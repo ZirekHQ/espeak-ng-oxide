@@ -239,6 +239,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Format characters such as U+200B are never announced under `--punct`, a zero width joiner ends a word, and U+FFF9 to U+FFFB count as spaces, as in C (#190).
 - A word written as phonemes, either typed in `[[ ]]` or an announced name that C writes that way, gets no emphasis pause or emphatic stress under an emphasis command, as in C (`--punct` `\x013F$`) (#190).
 - Under `--punct`, text made only of punctuation marks phonemizes as in C. Names borrowed from English are words of their own around the language switch, and a `?` in `[[ ]]` stays a phoneme (#98).
+- `text_to_ipa_words` gives a number glued to the next word its own entry: `8a` is `8` and `a`, `5%` is `5` and `%`, where the number's phonemes went to the next word before (#231).
 ### Changed
 
 - **Breaking:** `[[ ]]` is text unless phoneme input is switched on, as in C without `espeakPHONEMES`. Rust callers that pass phoneme input, including to `Translator::text_to_ipa` and `translate_to_codes`, now call `set_phoneme_input(true)`; the free functions `tokenize` and `tokenize_opts` read the brackets as text unless `NumberGrammar::phoneme_input` is set. The C ABI follows the `espeakPHONEMES` flag of the last synthesis call, in `espeak_TextToPhonemes` and the phoneme trace too. The command line still switches it on (#104).

@@ -16127,7 +16127,13 @@ impl Translator {
             let text = token_surface(token, &self.options.number_grammar);
             if !text.is_empty() {
                 let added = clause.unwritten.get(ix).is_some_and(|&u| u);
-                marks.groups.push((text, !added, before));
+                let source = found.and_then(|f| f.source).map(|s| s.ix);
+                marks.groups.push(SourceGroup {
+                    text,
+                    written: !added,
+                    before,
+                    source,
+                });
             }
         }
         marks
@@ -16174,42 +16180,98 @@ struct PrePause {
 /// Where the tokens of a clause start in the finished code list, in boundary coordinates.
 #[derive(Default)]
 struct SourceMarks {
-    groups: Vec<(String, bool, usize)>,
+    groups: Vec<SourceGroup>,
+}
+
+struct SourceGroup {
+    text: String,
+    written: bool,
+    before: usize,
+    /// The text position `mark_word_starts` put on the token's first word.
+    source: Option<u32>,
 }
 
 impl SourceMarks {
     /// Boundary coordinates back into indices.  A token's codes run from its
     /// own first code to the *next* token's, so the separator's boundary and
-    /// any pause the passes added stay with the word they follow.
+    /// any pause the passes added stay with the word they follow.  A token glued
+    /// to the one before shares its boundary count, so it starts at its marked code.
     fn apply(self, out: &[PhonemeCode], track: Option<&mut Vec<TokenCodes>>) {
-        let positions: Vec<usize> = out
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| c.is_boundary)
-            .map(|(i, _)| i)
-            .collect();
-        let out_len = out.len();
-        let start_of = |b: usize| -> usize {
-            if b == 0 {
-                0
-            } else {
-                positions.get(b - 1).map(|&i| i + 1).unwrap_or(out_len)
-            }
+        let Some(track) = track else {
+            return;
         };
-        if let Some(track) = track {
-            let starts: Vec<usize> = self.groups.iter().map(|g| start_of(g.2)).collect();
-            let ends = starts.iter().skip(1).copied().chain([out_len]);
-            let spans = starts.iter().zip(ends);
-            for ((text, written, _), (&start, end)) in self.groups.into_iter().zip(spans) {
-                let end = end.max(start);
-                track.push(TokenCodes {
-                    text,
-                    written,
-                    codes: start..end,
-                });
-            }
+        let starts = self.starts(out);
+        let ends = starts.iter().skip(1).copied().chain([out.len()]);
+        let spans = starts.iter().zip(ends);
+        for (group, (&start, end)) in self.groups.into_iter().zip(spans) {
+            track.push(TokenCodes {
+                text: group.text,
+                written: group.written,
+                codes: start..end.max(start),
+            });
         }
     }
+
+    fn starts(&self, out: &[PhonemeCode]) -> Vec<usize> {
+        let start_of = boundary_starts(out);
+        let mut previous: Option<(usize, usize)> = None;
+        let mut starts = Vec::with_capacity(self.groups.len());
+        for group in &self.groups {
+            let start = match previous {
+                Some((before, at)) if before == group.before => {
+                    let range = at + 1..start_of(group.before + 1);
+                    marked_code(out, range, group.source).unwrap_or(at)
+                }
+                _ => start_of(group.before),
+            };
+            previous = Some((group.before, start));
+            starts.push(start);
+        }
+        starts
+    }
+}
+
+/// Maps a boundary count to the index of the first code after that many boundaries,
+/// or `out.len()` when there are fewer.
+fn boundary_starts(out: &[PhonemeCode]) -> impl Fn(usize) -> usize + '_ {
+    let boundaries: Vec<usize> = out
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.is_boundary)
+        .map(|(i, _)| i)
+        .collect();
+    move |b| match b.checked_sub(1) {
+        None => 0,
+        Some(k) => boundaries.get(k).map_or(out.len(), |&i| i + 1),
+    }
+}
+
+/// The start inside `range` of the token whose first word carries the mark `source`:
+/// its marked code, or the first of the marker codes just before it.  Returns `None`
+/// unless a `PHON_END_WORD` code precedes that start, since only a word end renders a gap.
+fn marked_code(
+    out: &[PhonemeCode],
+    range: std::ops::Range<usize>,
+    source: Option<u32>,
+) -> Option<usize> {
+    let source = source?;
+    let first = range.start;
+    let mark = range.clone().find(|&i| {
+        out.get(i)
+            .and_then(|c| c.source)
+            .is_some_and(|s| s.ix == source)
+    })?;
+    let is_marker = |i: usize| out.get(i).is_some_and(|c| c.marker.is_some());
+    let start = (first..mark)
+        .rev()
+        .take_while(|&i| is_marker(i))
+        .last()
+        .unwrap_or(mark);
+    let ends_word = start
+        .checked_sub(1)
+        .and_then(|i| out.get(i))
+        .is_some_and(|c| c.code == PHON_END_WORD);
+    ends_word.then_some(start)
 }
 
 fn boundary_counts(codes: &[PhonemeCode]) -> Vec<usize> {
