@@ -901,7 +901,7 @@ const ROWS: &[Row] = &[
         36822,
         0x6789f440d2737341,
         0xddc9e7dddfd43e46,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -911,7 +911,7 @@ const ROWS: &[Row] = &[
         44484,
         0x10fa63996902adbc,
         0x484f139dca29f01c,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -921,7 +921,7 @@ const ROWS: &[Row] = &[
         44484,
         0x10fa63996902adbc,
         0x89e727808d00f12a,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -931,7 +931,7 @@ const ROWS: &[Row] = &[
         53632,
         0x605a38d063cec54d,
         0x310e3f1d5f382394,
-        X | IPA,
+        ALL,
     ),
     (
         "ko",

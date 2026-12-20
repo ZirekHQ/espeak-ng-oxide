@@ -332,7 +332,11 @@ impl<'a> ListBuilder<'a> {
             self.start_word();
             return;
         }
-        let table = self.table;
+        let table = if c.voice_table {
+            self.phdata
+        } else {
+            self.table
+        };
         let Some(t) = table.get(c.code) else { return };
         if !self.apply_control_phoneme(c, t) {
             self.push_phoneme(idx, c, t);
@@ -471,9 +475,9 @@ impl<'a> ListBuilder<'a> {
 
     fn push_phoneme(&mut self, idx: usize, c: &PhonemeCode, t: &PhonemeTab) {
         let before = std::mem::replace(&mut self.insert, Insert::None);
-        let (codes, table) = (self.codes, self.table);
+        let (codes, table, voice) = (self.codes, self.table, self.phdata);
         let s = entry_stress(before, t.typ, &mut self.stress, || {
-            follows_vowel(codes.get(idx + 1..).unwrap_or_default(), table)
+            follows_vowel(codes.get(idx + 1..).unwrap_or_default(), table, voice)
         });
         let leading_pause = matches!(c.code, PHON_PAUSE | PHON_PAUSE_NOLINK)
             && self.newword & PHLIST_START_OF_CLAUSE != 0
@@ -568,10 +572,13 @@ fn entry_stress(
     }
 }
 
-fn follows_vowel(rest: &[PhonemeCode], table: &PhonemeData) -> bool {
+fn follows_vowel(rest: &[PhonemeCode], table: &PhonemeData, voice: &PhonemeData) -> bool {
     rest.iter()
         .filter(|c| c.marker.is_none() && !c.is_boundary)
-        .find_map(|c| table.get(c.code).filter(|t| t.typ != PH_STRESS))
+        .find_map(|c| {
+            let from = if c.voice_table { voice } else { table };
+            from.get(c.code).filter(|t| t.typ != PH_STRESS)
+        })
         .is_some_and(|t| t.typ == PH_VOWEL)
 }
 

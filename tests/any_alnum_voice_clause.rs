@@ -947,7 +947,7 @@ const ROWS: &[Row] = &[
         36822,
         0x6789f440d2737341,
         0xddc9e7dddfd43e46,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -957,7 +957,7 @@ const ROWS: &[Row] = &[
         46440,
         0x9ef89dae3e165d08,
         0xd112f3201691ace8,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -967,7 +967,7 @@ const ROWS: &[Row] = &[
         39554,
         0xcdebefedb692539b,
         0x4542782a7f853f0c,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -977,7 +977,7 @@ const ROWS: &[Row] = &[
         20676,
         0xd5c1f214a376cd44,
         0x11e7fc4ad95ca978,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -987,7 +987,7 @@ const ROWS: &[Row] = &[
         52786,
         0xc2ead8a737f243f2,
         0x0dbfa1dd5b01e274,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -997,7 +997,7 @@ const ROWS: &[Row] = &[
         52828,
         0x8d182c2f311ae9eb,
         0xa20a4a197b64adf3,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -1007,7 +1007,7 @@ const ROWS: &[Row] = &[
         53728,
         0xf518681ca6ff3125,
         0xab54d3120704fea7,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -1017,7 +1017,7 @@ const ROWS: &[Row] = &[
         53728,
         0xf518681ca6ff3125,
         0x76be31a656d67bb1,
-        X | IPA,
+        ALL,
     ),
     (
         "ko",

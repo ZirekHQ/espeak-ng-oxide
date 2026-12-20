@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An English word in `cmn`, `zh` or `cmn-Latn-pinyin` text has the same length as in C. The port now reads the tone that C's `CalcPitches_Tone` gives each of its syllables from the voice's table. It used to read that tone from the English table as an extra vowel (#276).
 - A one-letter word that a voice hands to another language is read as a word when the next word starts with a letter of the same alphabet, as C's `TranslateWord3` does. `mn`, `yue` and `cmn` now read `a a` as `a# 'eI`, not `'eI 'eI` (#224).
 - A voice whose file declares a longer language than the name that selects it, such as `chr` (`lang/iro/chr`, language `chr-US-Qaaa-x-west`), takes its settings from that file, as C's `LoadVoice` does. `chr` now pauses after every word as its `words 2 1` asks (#223).
 - A no-break space (U+00A0, U+2007, U+202F) anywhere in a clause is a word, not a space, because C's `iswspace` does not count it as a space. A digit group split by one, such as German `"1\u{a0}000"`, is read digit by digit. A period, letter or `--` before one is read as C reads it. A silent word after a word whose apostrophe no dictionary rule covers takes the bracket pause, as the next spoken word does (#222).

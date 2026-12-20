@@ -72,12 +72,12 @@
     "wav": 20
   },
   "cmn": {
-    "events": 12,
-    "wav": 12
+    "events": 1,
+    "wav": 1
   },
   "cmn-latn-pinyin": {
-    "events": 15,
-    "wav": 15
+    "events": 4,
+    "wav": 4
   },
   "crh": {
     "events": 3,
