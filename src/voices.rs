@@ -239,15 +239,16 @@ pub fn resolve_voice(value: &str, data_dir: &Path) -> Option<String> {
     Some(with_variant(&catalog_voice_tag(&v, data_dir)))
 }
 
-/// The voice file's own name when it sets `dictrules`, because voices that
-/// share a language differ only by that condition; otherwise the language.
+/// The voice file's name when the file sets `dictrules` or its language selects another voice;
+/// otherwise the language.
 fn catalog_voice_tag(v: &VoiceEntry, data_dir: &Path) -> String {
     let sets_dictrules =
         voice_file_entry(data_dir, &v.file).is_some_and(|e| !e.dict_rules.is_empty());
+    let shadowed = || language_voice(data_dir, &v.language).is_some_and(|e| e.file != v.file);
     Path::new(&v.file)
         .file_name()
         .and_then(|n| n.to_str())
-        .filter(|_| sets_dictrules)
+        .filter(|_| sets_dictrules || shadowed())
         .map_or_else(|| v.language.clone(), str::to_string)
 }
 
@@ -722,13 +723,15 @@ pub fn voice_stress_rule(data_dir: &Path, lang: &str) -> Option<Vec<i32>> {
     language_voice(data_dir, lang).and_then(|v| v.stress_rule)
 }
 
-/// The voice that supplies a language's settings: the first voice that declares `lang`, else
-/// the voice [`select_voice_by_name`] finds by `lang`.
+/// The voice that supplies a language's settings: the voice [`select_voice_by_name`] finds by
+/// `lang` (the name step of C's `espeak_ng_SetVoiceByName`), else the first voice that declares
+/// `lang`.
 pub fn language_entry<'a>(voices: &'a [VoiceEntry], lang: &str) -> Option<&'a VoiceEntry> {
-    voices
-        .iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .or_else(|| select_voice_by_name(voices, lang))
+    select_voice_by_name(voices, lang).or_else(|| {
+        voices
+            .iter()
+            .find(|v| v.language.eq_ignore_ascii_case(lang))
+    })
 }
 
 fn language_voice(data_dir: &Path, lang: &str) -> Option<VoiceEntry> {

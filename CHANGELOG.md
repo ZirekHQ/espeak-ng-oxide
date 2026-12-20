@@ -62,6 +62,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `-v mn`, `-v Mongolian` and `<voice name="mn">` select the voice `xgn/mn`, as C's `espeak_ng_SetVoiceByName` does, not the voice `xgn/mn-f` (Ankhmaa). `-v Ankhmaa` still selects `xgn/mn-f` (#277).
 - An English word in `cmn`, `zh` or `cmn-Latn-pinyin` text has the same length as in C. The port now reads the tone that C's `CalcPitches_Tone` gives each of its syllables from the voice's table. It used to read that tone from the English table as an extra vowel (#276).
 - A one-letter word that a voice hands to another language is read as a word when the next word starts with a letter of the same alphabet, as C's `TranslateWord3` does. `mn`, `yue` and `cmn` now read `a a` as `a# 'eI`, not `'eI 'eI` (#224).
 - A voice whose file declares a longer language than the name that selects it, such as `chr` (`lang/iro/chr`, language `chr-US-Qaaa-x-west`), takes its settings from that file, as C's `LoadVoice` does. `chr` now pauses after every word as its `words 2 1` asks (#223).
