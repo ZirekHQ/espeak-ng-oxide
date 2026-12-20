@@ -1570,7 +1570,8 @@ impl<'a> WavStream<'a> {
 /// clause, so audio memory stays flat. Each input's audio and phoneme lines
 /// reach the output before the next input is read, and the engine state runs
 /// on from one input into the next. The header is a placeholder until the
-/// length is known. No input writes nothing.
+/// length is known. No input writes nothing. A read, announce, write or synthesis error is
+/// returned before the header is patched.
 fn stream_wav(
     engine: &EspeakNg,
     texts: impl Iterator<Item = std::io::Result<String>>,

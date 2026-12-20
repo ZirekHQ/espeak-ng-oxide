@@ -1866,9 +1866,11 @@ impl EspeakNg {
     /// that arrive one at a time, as the `espeak-ng` command line calls `espeak_Synth` on each
     /// stdin line before it reads the next. An input is taken from `texts` only after the audio
     /// of the one before it has reached `callback`. The `bool` that `callback` receives marks
-    /// the last chunk of each input, which carries that input's events; event sample offsets count from the start of
-    /// the first input. The synthesizer state runs on from one input into the next, except with
-    /// sound icons or the tempo/pitch post-pass, which speak each input from scratch.
+    /// the last chunk of each input, which carries that input's events; event sample offsets
+    /// count from the start of the first input. A `true` return from `callback` stops the
+    /// stream, and no further input is taken. The synthesizer state runs on from one input into
+    /// the next, except with sound icons or the tempo/pitch post-pass, which speak each input
+    /// from scratch.
     pub fn synth_streaming_inputs_with_events<I, F>(&self, texts: I, mut callback: F) -> Result<u32>
     where
         I: IntoIterator,
