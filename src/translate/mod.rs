@@ -1258,8 +1258,8 @@ pub enum Token {
     /// two characters wide in C's buffer (`true`: the zero goes) or wider than the tokens show
     /// (`false`: the zero stays); `apply_time_reading` takes it away.
     MinutePad(bool),
-    /// Precedes a word that a rewrite added and the text does not hold, such as the `by` of
-    /// `8x10`; tokenization takes it away.
+    /// Precedes a word that a rewrite added and the text does not hold, such as the `dash` of
+    /// `3-4`; tokenization takes it away.
     Unwritten,
 }
 
@@ -12124,169 +12124,6 @@ fn apply_dash_reading(tokens: &mut Vec<Token>, lang: &str) {
     *tokens = out;
 }
 
-/// A lowercase `x` between two numbers is a dimension separator, read "by":
-/// `8x10` → "eight by ten", `1920x1080` → "…by…".  English-only; requires a
-/// number on both sides so algebra (`2x`) and multipliers (`3x faster`) — which
-/// have no number after the `x` — are left as the letter.
-fn apply_dimensions(tokens: &mut Vec<Token>, lang: &str) {
-    if primary_bcp47_subtag(lang) != "en" {
-        return;
-    }
-    // A real dimension has a non-zero number on each side; a `0` side means it's
-    // something else (a hex literal like `0x1F` → "0","x","1","F").
-    let is_num = |t: Option<&Token>| {
-        matches!(t, Some(Token::Number(NumberToken::Cardinal(n))) if n != "0")
-            || matches!(t, Some(Token::Number(NumberToken::Decimal { .. })))
-    };
-    let dimensions: Vec<usize> = (0..tokens.len())
-        .filter(|&i| {
-            if !matches!(tokens.get(i), Some(Token::Word(w)) if w == "x") {
-                return false;
-            }
-            let prev = match (i, tokens.get(i.wrapping_sub(1))) {
-                (0, _) => None,
-                (_, Some(Token::Space | Token::WordJoin)) => tokens.get(i.wrapping_sub(2)),
-                (_, t) => t,
-            };
-            let next = match tokens.get(i + 1) {
-                Some(Token::Space | Token::WordJoin) => tokens.get(i + 2),
-                t => t,
-            };
-            is_num(prev) && is_num(next)
-        })
-        .collect();
-    for i in dimensions.into_iter().rev() {
-        if let Some(t) = tokens.get_mut(i) {
-            *t = Token::Word("by".to_string());
-            tokens.insert(i, Token::Unwritten);
-        }
-    }
-}
-
-/// English decades: a bare "s" right after a round-ten number is a spoken decade,
-/// not a letter — `1980s` → "nineteen eighties", `80s`/`'80s` → "eighties",
-/// `1900s` → "nineteen hundreds".  English-only.
-fn apply_decades(tokens: &mut Vec<Token>, lang: &str) {
-    if primary_bcp47_subtag(lang) != "en" {
-        return;
-    }
-    // A trailing plural "s", allowing a possessive apostrophe ("1980s",
-    // "1980's", "1980’s") — the "s"/"'s" may be one token or a separate `'`.
-    let is_s = |t: Option<&Token>| matches!(t, Some(Token::Word(w)) if w.trim_start_matches(['\'', '’']).eq_ignore_ascii_case("s"));
-    let apostrophe = |t: Option<&Token>| matches!(t, Some(Token::Punctuation('\'' | '’')));
-
-    let mut out = Vec::with_capacity(tokens.len());
-    let mut i = 0;
-    while let Some(current) = tokens.get(i) {
-        if let Token::Number(NumberToken::Cardinal(digits)) = current {
-            let consumed = if is_s(tokens.get(i + 1)) {
-                2
-            } else if apostrophe(tokens.get(i + 1)) && is_s(tokens.get(i + 2)) {
-                3
-            } else {
-                0
-            };
-            if consumed > 0 {
-                if let Some(decade) = decade_reading(digits) {
-                    out.extend(decade.into_iter().flat_map(|w| [Token::Unwritten, w]));
-                    i += consumed;
-                    continue;
-                }
-            }
-        }
-        out.push(current.clone());
-        i += 1;
-    }
-    *tokens = out;
-}
-
-/// The spoken tokens for a written decade `<digits>s`, or `None` if it isn't one
-/// (not a round ten, or outside the handled range).  The century of a 4-digit
-/// year reads as a number ("nineteen"); the decade pluralises ("eighties").
-fn decade_reading(digits: &str) -> Option<Vec<Token>> {
-    let n: u32 = digits.parse().ok()?;
-    if !n.is_multiple_of(10) {
-        return None;
-    }
-    let tens_plural = |t: u32| -> Option<&'static str> {
-        Some(match t {
-            1 => "tens",
-            2 => "twenties",
-            3 => "thirties",
-            4 => "forties",
-            5 => "fifties",
-            6 => "sixties",
-            7 => "seventies",
-            8 => "eighties",
-            9 => "nineties",
-            _ => return None,
-        })
-    };
-    // Bare two-digit decade ("80s" → "eighties", "'90s" → "nineties").
-    if (10..=90).contains(&n) {
-        return Some(vec![Token::Word(tens_plural(n / 10)?.to_string())]);
-    }
-    // Full 11xx–19xx year decade ("1980s" → "nineteen eighties", "1900s" →
-    // "nineteen hundreds").  2000s are ambiguous ("two thousands" vs "twenty
-    // twenties") and left alone.  The century reads as its teen word ("nineteen").
-    if (1100..=1999).contains(&n) {
-        const TEENS: [&str; 9] = [
-            "eleven",
-            "twelve",
-            "thirteen",
-            "fourteen",
-            "fifteen",
-            "sixteen",
-            "seventeen",
-            "eighteen",
-            "nineteen",
-        ];
-        let (century, dec) = (n / 100, n % 100);
-        let teen = usize::try_from(century.checked_sub(11)?)
-            .ok()
-            .and_then(|k| TEENS.get(k))?;
-        Some(vec![
-            Token::Word(teen.to_string()),
-            Token::Word(if dec == 0 {
-                "hundreds".to_string()
-            } else {
-                tens_plural(dec / 10)?.to_string()
-            }),
-        ])
-    } else {
-        None
-    }
-}
-
-/// Read `<base>^<exp>` as "<base> to the power of <exp>" (`2^10` → "two to the
-/// power of ten") — the caret is otherwise dropped.  Only between two numbers
-/// (an unambiguous exponent), English-only.
-fn apply_exponents(tokens: &mut Vec<Token>, lang: &str) {
-    if primary_bcp47_subtag(lang) != "en" {
-        return;
-    }
-    let mut out = Vec::with_capacity(tokens.len());
-    let mut i = 0;
-    while let Some(current) = tokens.get(i) {
-        if let Token::Number(base) = current {
-            if matches!(tokens.get(i + 1), Some(Token::Punctuation('^'))) {
-                if let Some(Token::Number(exp)) = tokens.get(i + 2) {
-                    out.push(Token::Number(base.clone()));
-                    for w in ["to", "the", "power", "of"] {
-                        out.extend([Token::Unwritten, Token::Word(w.to_string())]);
-                    }
-                    out.push(Token::Number(exp.clone()));
-                    i += 3;
-                    continue;
-                }
-            }
-        }
-        out.push(current.clone());
-        i += 1;
-    }
-    *tokens = out;
-}
-
 /// Look up the spoken name of a standalone symbol via the dictionary's
 /// character-name entries (`_%`, `_$`, …), mirroring `LookupCharName`.
 /// Returns the phoneme bytes, or empty if the symbol has no name in this voice.
@@ -16017,10 +15854,7 @@ impl Translator {
         }
         tokens.retain(|t| !matches!(t, Token::MinutePad(_)));
         apply_dash_reading(&mut tokens, lang);
-        apply_decades(&mut tokens, lang);
-        apply_dimensions(&mut tokens, lang);
         apply_space_grouping(&mut tokens, &self.options.number_grammar);
-        apply_exponents(&mut tokens, lang);
         tokens = say_as::individual_digit_tokens(tokens, say_as_start, &number_grammar);
         split_script_runs(&mut tokens, dict, &self.options);
         (tokens, number_grammar)
@@ -20844,25 +20678,6 @@ mod tests {
                 .any(|t| t == &Token::Punctuation(',')),
             "no grouping without a configured separator"
         );
-    }
-
-    #[test]
-    fn numeric_exponent_is_spoken() {
-        let mut t = tokenize_opts("2^10", &NumberGrammar::for_lang("en"));
-        apply_exponents(&mut t, "en");
-        let words: Vec<String> = t
-            .iter()
-            .filter_map(|t| match t {
-                Token::Word(w) => Some(w.clone()),
-                Token::Number(NumberToken::Cardinal(n)) => Some(n.clone()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(words, vec!["2", "to", "the", "power", "of", "10"]);
-        // A non-numeric base (`x^2`) is left alone (no spurious rewrite).
-        let mut t2 = tokenize_opts("x^2", &NumberGrammar::for_lang("en"));
-        apply_exponents(&mut t2, "en");
-        assert!(t2.iter().any(|t| matches!(t, Token::Punctuation('^'))));
     }
 
     #[test]

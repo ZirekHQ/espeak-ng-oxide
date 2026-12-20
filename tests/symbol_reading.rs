@@ -215,31 +215,27 @@ fn no_abbreviation_is_the_word_no() {
 }
 
 #[test]
-fn dimension_x_reads_by() {
+fn an_x_or_a_caret_between_numbers_reads_as_in_c() {
     let Some(t) = en() else {
         return;
     };
-    let ipa = |s: &str| t.text_to_ipa(s).unwrap();
-    // A lowercase x between two numbers is a dimension: "8x10" → "eight by ten".
-    for (dim, spelled) in [("8x10", "8 by 10"), ("2x4", "2 by 4"), ("5 x 7", "5 by 7")] {
-        assert_eq!(ipa(dim), ipa(spelled), "{dim} → {spelled}");
+    let cases: &[(&str, &str)] = &[
+        ("8x10", "ˈeɪt ˈɛks tˈɛn"),
+        ("2x4", "tˈuː ˈɛks fˈɔː"),
+        ("5 x 7", "fˈaɪv ˈɛks sˈɛvən"),
+        (
+            "1920x1080",
+            "nˈaɪntiːnhˈʌndɹɪdən twˈɛnti ˈɛks wˈɒn θˈaʊzənd ən ˈeɪti",
+        ),
+        ("2x=4", "tˈuː ˈɛks ˈiːkwəlz fˈɔː"),
+        ("3x faster", "θɹˈiː ˈɛks fˈastə"),
+        ("0x1F", "zˈiəɹəʊ ˈɛks wˈɒn ˈɛf"),
+        ("2^10", "tˈuː tˈɛn"),
+        ("x^2", "ˈɛks tˈuː"),
+    ];
+    for (input, want) in cases {
+        assert_eq!(t.text_to_ipa(input).unwrap(), *want, "{input}");
     }
-    // With no number after the x (algebra, multipliers) it stays the letter.
-    assert!(
-        ipa("2x=4").contains("ˈɛks"),
-        "2x= stays letter x: {}",
-        ipa("2x=4")
-    );
-    assert!(
-        ipa("3x faster").contains("ˈɛks"),
-        "3x faster stays letter x"
-    );
-    // A `0` side means it's not a dimension (hex literal `0x1F`).
-    assert!(
-        ipa("0x1F").contains("ˈɛks"),
-        "0x1F stays letter x (hex): {}",
-        ipa("0x1F")
-    );
 }
 
 #[test]
@@ -316,31 +312,23 @@ fn units_in_other_languages() {
 }
 
 #[test]
-fn decades_read_as_plurals() {
+fn an_s_after_a_number_reads_as_in_c() {
     let Some(t) = en() else {
         return;
     };
-    let ipa = |s: &str| t.text_to_ipa(s).unwrap();
-    // "1980s" used to read "…eighty ess"; now it's a spoken decade.
     let cases: &[(&str, &str)] = &[
-        ("1980s", "nineteen eighties"),
-        ("1990s", "nineteen nineties"),
-        ("1900s", "nineteen hundreds"),
-        ("1850s", "eighteen fifties"),
-        ("80s", "eighties"),
-        ("90s", "nineties"),
-        ("20s", "twenties"),
-        // The possessive-apostrophe spelling is also a decade.
-        ("1990's", "nineteen nineties"),
-        ("80's", "eighties"),
+        ("1980s", "nˈaɪntiːnhˈʌndɹɪdən ˈeɪti z"),
+        ("1900s", "nˈaɪntiːnhˈʌndɹɪd z"),
+        ("80s", "ˈeɪti z"),
+        ("1980's", "nˈaɪntiːnhˈʌndɹɪdən ˈeɪti z"),
+        ("'90s", "nˈaɪnti z"),
+        ("2010s", "tˈuː θˈaʊzənd ən tˈɛn z"),
+        ("5s", "fˈaɪv z"),
+        ("2000s", "tˈuː θˈaʊzənd z"),
     ];
-    for (digit, word) in cases {
-        assert_eq!(ipa(digit), ipa(word), "{digit} should read as {word}");
+    for (input, want) in cases {
+        assert_eq!(t.text_to_ipa(input).unwrap(), *want, "{input}");
     }
-    // Not a decade: a non-round number keeps its normal reading + trailing 's'.
-    assert_eq!(ipa("1985"), ipa("1985"), "sanity");
-    assert_eq!(ipa("5s"), "fˈaɪv z");
-    assert_eq!(ipa("2000s"), "tˈuː θˈaʊzənd z");
 }
 
 #[test]

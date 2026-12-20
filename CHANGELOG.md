@@ -234,7 +234,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - With `--punct` or `--capitals`, `-m`, start-position speaking and `translate_message` say each mark and capital once, and name a mark the language lacks in English, as C does; phoneme input after `_^_<lang>` is read from that language's phoneme table (#104).
 - `--punct=<list>` on the command line no longer matches non-ASCII marks and reads at most 99 bytes, as C does (#104).
 - An unknown mnemonic ends a `[[ ]]` word's phonemes, as in C, instead of being skipped, so a mark with no name in any language is silent under `--punct`. Also changes plain-text phoneme input and dictionary compilation (#104).
-- A word the port adds, such as the `by` of `8x10` or the `dash` of `3-4`, no longer takes the text position of a later word in word events and `text_to_ipa_words` (#104).
+- A word the port adds, such as the `dash` of `3-4`, no longer takes the text position of a later word in word events and `text_to_ipa_words` (#104).
 - The same paths keep the word event after a number whose reading ends in a pause (`ja` `3 b`) and for a switched word whose stress mandarin tone sandhi drops (`cmn` `好 x`) (#104).
 - Format characters such as U+200B are never announced under `--punct`, a zero width joiner ends a word, and U+FFF9 to U+FFFB count as spaces, as in C (#190).
 - A word written as phonemes, either typed in `[[ ]]` or an announced name that C writes that way, gets no emphasis pause or emphatic stress under an emphasis command, as in C (`--punct` `\x013F$`) (#190).
@@ -253,6 +253,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Twenty one-off `debug_*` examples left from early porting; `debug_symbol` and `debug_suffix` stay.
 - The library no longer reads the debugging variables `ESPEAK_DEBUG_RULES`, `ESPEAK_RS_DEBUG_STRESS`, `ESPEAK_RS_SPDUMP` and `ESPEAK_RS_DUMP_FRAMES`, so it prints nothing and writes no file on their account. `scripts/dump_c_frames.sh` and `scripts/compare_frames.py`, which compared the frame dumps, are removed.
 - `scripts/publish_all_crates.py`; publish with `scripts/publish.sh` (#148).
+- English no longer reads `8x10` as "eight by ten", `2^10` as "two to the power of ten" or `1980s` as "nineteen eighties". These readings were not in C. The text now reads as C reads it ("eight ex ten", "two ten", "nineteen hundred and eighty z"), and word events and `text_to_ipa_words` follow (#231).
 
 ## [0.3.0] - 2026-12-01
 
