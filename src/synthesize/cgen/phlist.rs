@@ -373,11 +373,15 @@ impl<'a> ListBuilder<'a> {
 
     fn switch_language(&mut self, idx: usize, lang: &str) {
         let opening = self.switched.contains_key(lang);
+        let own_word = self
+            .codes
+            .get(idx)
+            .is_some_and(|c| c.own_word && !c.source.is_some_and(|s| s.ix == 0 && s.len == 0));
         self.table = self.switched.get(lang).unwrap_or(self.phdata);
         let mut switch = Ph::new(
             tab(self.phdata, PHON_SWITCH),
             0,
-            if opening { self.newword } else { 0 },
+            if opening || own_word { self.newword } else { 0 },
         );
         switch.switch_name = Some(self.table.active_table_name().unwrap_or(lang).to_string());
         if opening {
@@ -390,7 +394,7 @@ impl<'a> ListBuilder<'a> {
             switch.source = self.word_source.take().or(next);
         }
         self.list.push(switch);
-        if opening {
+        if opening || own_word {
             self.newword = 0;
         }
     }

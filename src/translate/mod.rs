@@ -10165,7 +10165,7 @@ fn spell_lone_letter(
 fn lift_switch_markers(tail: &mut [PhonemeCode]) -> usize {
     let has_switch = tail
         .iter()
-        .any(|c| matches!(c.marker, Some(CodeMarker::LangSwitch(_))));
+        .any(|c| matches!(c.marker, Some(CodeMarker::LangSwitch(_))) && !c.own_word);
     if !has_switch || !tail.iter().all(|c| c.is_boundary || c.marker.is_some()) {
         return 0;
     }
@@ -16104,7 +16104,7 @@ impl Translator {
     ) {
         match pass {
             Some(RegionPass::Table(loaded)) => {
-                self.run_own_passes(loaded, region, flags, reduce);
+                self.run_own_passes(loaded, region, flags, (reduce, true));
                 out.append(region);
             }
             Some(RegionPass::Words(tr, run)) => {
@@ -16154,7 +16154,7 @@ impl Translator {
         flags.resize(codes.len(), false);
         codes.insert(0, plain_code(crate::phoneme::PHON_SWITCH));
         flags.insert(0, false);
-        self.run_own_passes(&loaded, &mut codes, &mut flags, reduce);
+        self.run_own_passes(&loaded, &mut codes, &mut flags, (reduce, false));
         if codes.first().map(|c| c.code) == Some(crate::phoneme::PHON_SWITCH) {
             codes.remove(0);
         }
@@ -16180,7 +16180,8 @@ impl Translator {
             own.insert(0, plain_code(crate::phoneme::PHON_SWITCH));
             own_flags.insert(0, false);
         }
-        self.run_own_passes(loaded, own, own_flags, loaded.stress_opts.reduce);
+        let lead = clause_has_entry(out);
+        self.run_own_passes(loaded, own, own_flags, (loaded.stress_opts.reduce, lead));
         if opens_switch && own.first().map(|c| c.code) == Some(crate::phoneme::PHON_SWITCH) {
             own.remove(0);
         }
@@ -16193,13 +16194,13 @@ impl Translator {
         loaded: &LoadedData,
         own: &mut Vec<PhonemeCode>,
         own_flags: &mut Vec<bool>,
-        reduce: u32,
+        (reduce, lead): (u32, bool),
     ) {
         let (phdata, stress_opts) = (&loaded.phdata, &loaded.stress_opts);
         collapse_repeated_lengthen(own, own_flags);
         apply_voice_replacements(own, phdata, &loaded.replacements);
         own_flags.resize(own.len(), false);
-        double_lengthened_consonants(own, own_flags, phdata);
+        double_lengthened_consonants(own, own_flags, phdata, lead);
         resolve_virtual_phonemes_in_codes(own, phdata, own_flags, reduce);
         drop_default_tone_of_lost_vowel(own, own_flags, phdata);
         apply_list_editing_instructions(own, phdata, stress_opts.vowel_pause, stress_opts.word_gap);
@@ -19599,6 +19600,18 @@ fn is_clause_end(c: &PhonemeCode) -> bool {
     c.is_boundary && c.code == 0
 }
 
+/// Whether the clause that `codes` ends in already holds a sound or a language switch.
+fn clause_has_entry(codes: &[PhonemeCode]) -> bool {
+    codes
+        .iter()
+        .rev()
+        .take_while(|c| !is_clause_end(c))
+        .any(|c| {
+            matches!(c.marker, Some(CodeMarker::LangSwitch(_)))
+                || (!c.is_boundary && c.marker.is_none() && is_sound_code(c.code))
+        })
+}
+
 /// Whether each code is a vowel of the table it is spoken with; `None` at a clause end.
 fn vowels_by_table(
     codes: &[PhonemeCode],
@@ -20039,12 +20052,14 @@ fn collapse_repeated_lengthen(codes: &mut Vec<PhonemeCode>, flags: &mut Vec<bool
 /// is untouched.
 ///
 /// C inserts the copy *before* the lengthened phoneme and never for the first
-/// phoneme of a clause. A word-initial consonant therefore leaves its copy at the
-/// end of the previous word, in front of the word boundary.
+/// entry of a clause. A word-initial consonant therefore leaves its copy at the
+/// end of the previous word, in front of the word boundary. `lead` says the clause
+/// that `codes` starts in already holds an entry before `codes`, such as a language switch.
 fn double_lengthened_consonants(
     codes: &mut [PhonemeCode],
     flags: &mut [bool],
     phdata: &PhonemeData,
+    lead: bool,
 ) {
     use crate::phoneme::{PH_FRICATIVE, PH_LIQUID, PH_NASAL, PH_PAUSE, PH_VFRICATIVE};
     let is_sound = |c: &PhonemeCode| !c.is_boundary && c.marker.is_none() && is_sound_code(c.code);
@@ -20079,23 +20094,25 @@ fn double_lengthened_consonants(
                 PH_PAUSE | PH_FRICATIVE | PH_VFRICATIVE | PH_NASAL | PH_LIQUID
             )
         });
-        let Some(before) = last_sound_in(clause_start, prev) else {
-            continue;
+        let from = match last_sound_in(clause_start, prev) {
+            Some(before) => before + 1,
+            None if lead && clause_start == 0 => 0,
+            None => continue,
         };
         if !doubled {
             continue;
         }
         let crosses_word = codes
-            .get(before + 1..prev)
+            .get(from..prev)
             .is_some_and(|span| span.iter().any(is_word_break));
         if let Some(lengthen) = codes.get_mut(i) {
             lengthen.code = prev_code;
         }
         if crosses_word {
-            if let Some(span) = codes.get_mut(before + 1..=i) {
+            if let Some(span) = codes.get_mut(from..=i) {
                 span.rotate_right(1);
             }
-            if let Some(span) = flags.get_mut(before + 1..=i) {
+            if let Some(span) = flags.get_mut(from..=i) {
                 span.rotate_right(1);
             }
         }

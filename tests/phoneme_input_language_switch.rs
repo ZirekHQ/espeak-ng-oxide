@@ -119,6 +119,171 @@ const ROWS: &[Row] = &[
     ),
 ];
 
+/// A `_^_<lang>` word at the end of a span stays its own word. C `MakePhonemeList` doubles a
+/// lengthened fricative, nasal or liquid when any entry of the clause precedes it, a switch included.
+const SWITCH_WORD_ROWS: &[Row] = &[
+    (
+        "en",
+        "[[ _^_fr a ]]",
+        "(fr) 'a",
+        "(fr) ˈa",
+        22672,
+        0x8875_1e4f_e2a2_dcb3,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "[[ a _^_de a ]]",
+        "a (de) 'a",
+        "a (de) ˈa",
+        24046,
+        0x93f5_539e_1f11_22c0,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "[[ _^_de h ]] world",
+        "(de) h w'oUlt",
+        "(de) h wˈoʊlt",
+        37218,
+        0x29e2_d501_ab9b_72fc,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "[[ h _^_de ]] a",
+        "h (de) '@",
+        "h (de) ˈə",
+        23742,
+        0x2cbb_1cc5_ebd6_8d12,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "de [[_^_en h _^_de]] a",
+        "d@ h (de) '@",
+        "də h (de) ˈə",
+        28420,
+        0xba5d_7aa4_f7a4_9001,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "[[ _^_de h :: ]]",
+        "(de)h h",
+        "(de)h h",
+        19726,
+        0x8e89_cd03_97fb_9731,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "[[ _^_de h:a ]]",
+        "(de)h h'a",
+        "(de)h hˈa",
+        25552,
+        0x69c3_48bf_61c9_b26d,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "[[ a _^_de h :: ]]",
+        "'a (de)h h",
+        "ˈa (de)h h",
+        27456,
+        0x6da5_bebd_76f9_c424,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "[[ _^_de a _^_en h :: ]]",
+        "(de) 'a (en)h h",
+        "(de) ˈa (en)h h",
+        25034,
+        0xa321_4d90_bab2_3bae,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "[[ _^_de ]] [[ s:: ]]",
+        "(de)s s",
+        "(de)s s",
+        21820,
+        0x15b1_092c_aa2c_5044,
+        0,
+        CHECKED,
+    ),
+    (
+        "de",
+        "[[ _^_en z :: ]]",
+        "(en)z z",
+        "(en)z z",
+        22816,
+        0xa329_e40d_c03f_2552,
+        0,
+        CHECKED,
+    ),
+    (
+        "it",
+        "mamma [[ _^_de m:a ]]",
+        "m'amma (de)m ma",
+        "mˈamma (de)m ma",
+        37276,
+        0x2d0a_ce9d_ffcc_068e,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "[[ _^_en h :: ]]",
+        "h:",
+        "hh",
+        19418,
+        0x8e23_630c_6a22_8f21,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "[[ _^_de h _^_en h: ]]",
+        "(de) h (en)h h",
+        "(de) h (en)h h",
+        23370,
+        0xe165_9e4b_d9d7_3c38,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "[[ _^_de a, h:a ]]",
+        "(de) ah h'a",
+        "(de) ah hˈa",
+        27352,
+        0x1b4a_8271_fae1_4382,
+        0,
+        CHECKED,
+    ),
+    (
+        "en",
+        "ab [[ h:a ]]",
+        "'abh ha",
+        "ˈabh ha",
+        34842,
+        0xc911_500e_0680_9054,
+        0,
+        CHECKED,
+    ),
+];
+
 const TEXT: u8 = X | IPA;
 
 const SETTLED_ROWS: &[Row] = &[
@@ -228,4 +393,9 @@ fn switched_tables_and_stress_marks_follow_c() {
 #[test]
 fn language_switch_words_follow_c() {
     assert_rows(ROWS, |row| row.7);
+}
+
+#[test]
+fn switch_word_spacing_and_doubled_consonants_follow_c() {
+    assert_rows(SWITCH_WORD_ROWS, |row| row.7);
 }

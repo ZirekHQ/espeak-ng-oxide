@@ -480,7 +480,7 @@ fn in_own_table(ctx: Ctx, bytes: &[u8]) -> Vec<Item> {
         .map(|&b| code(b))
         .collect();
     let mut from_dict = vec![true; codes.len()];
-    double_lengthened_consonants(&mut codes, &mut from_dict, ctx.phdata);
+    double_lengthened_consonants(&mut codes, &mut from_dict, ctx.phdata, false);
     resolve_virtual_phonemes_in_codes(&mut codes, ctx.phdata, &from_dict, ctx.stress.reduce);
     apply_list_editing_instructions(
         &mut codes,
