@@ -223,17 +223,41 @@ pub fn split_clauses(codes: &[PhonemeCode]) -> Vec<ClauseCodes> {
     out
 }
 
+/// The phoneme tables a clause can read: its voice's own table, and the table each
+/// `phonSWITCH` names.
+pub struct Tables<'a> {
+    pub voice: &'a PhonemeData,
+    /// The base voice's table; `switched` never holds it.
+    pub base: &'a PhonemeData,
+    pub base_lang: &'a str,
+    pub switched: &'a std::collections::HashMap<String, PhonemeData>,
+}
+
+impl<'a> Tables<'a> {
+    /// The table a switch to `lang` opens; `None` for a switch back to the voice's
+    /// table, which C's `MakePhonemeList` compares by table and not by language
+    /// code, or to a language whose table did not load.
+    fn opened_by(&self, lang: &str) -> Option<&'a PhonemeData> {
+        let table = if lang == self.base_lang {
+            Some(self.base)
+        } else {
+            self.switched.get(lang)
+        };
+        table.filter(|t| t.active_table_name() != self.voice.active_table_name())
+    }
+}
+
 /// The phoneme list for one clause: pause, phonemes, the clause pause of
 /// `post_pause` ms and a closing pause, as `MakePhonemeList` leaves it.
 pub fn build_list(
     codes: &[PhonemeCode],
-    phdata: &PhonemeData,
-    switched: &std::collections::HashMap<String, PhonemeData>,
+    tables: &Tables<'_>,
     post_pause: i32,
     start_sentence: bool,
     stress_flags: u32,
 ) -> Clause {
-    let mut builder = ListBuilder::new(codes, phdata, switched, start_sentence);
+    let phdata = tables.voice;
+    let mut builder = ListBuilder::new(codes, tables, start_sentence);
     for (idx, c) in codes.iter().enumerate() {
         builder.add_code(idx, c);
     }
@@ -267,7 +291,7 @@ pub fn build_list(
 struct ListBuilder<'a> {
     codes: &'a [PhonemeCode],
     phdata: &'a PhonemeData,
-    switched: &'a std::collections::HashMap<String, PhonemeData>,
+    tables: &'a Tables<'a>,
     table: &'a PhonemeData,
     list: Vec<Ph>,
     stress: Option<u8>,
@@ -287,16 +311,12 @@ struct ListBuilder<'a> {
 }
 
 impl<'a> ListBuilder<'a> {
-    fn new(
-        codes: &'a [PhonemeCode],
-        phdata: &'a PhonemeData,
-        switched: &'a std::collections::HashMap<String, PhonemeData>,
-        start_sentence: bool,
-    ) -> Self {
+    fn new(codes: &'a [PhonemeCode], tables: &'a Tables<'a>, start_sentence: bool) -> Self {
+        let phdata = tables.voice;
         ListBuilder {
             codes,
             phdata,
-            switched,
+            tables,
             table: phdata,
             list: vec![Ph::new(tab(phdata, PHON_PAUSE_SHORT), 0, 0)],
             stress: None,
@@ -374,12 +394,13 @@ impl<'a> ListBuilder<'a> {
     }
 
     fn switch_language(&mut self, idx: usize, lang: &str) {
-        let opening = self.switched.contains_key(lang);
+        let opened = self.tables.opened_by(lang);
+        let opening = opened.is_some();
         let own_word = self
             .codes
             .get(idx)
             .is_some_and(|c| c.own_word && !c.source.is_some_and(|s| s.ix == 0 && s.len == 0));
-        self.table = self.switched.get(lang).unwrap_or(self.phdata);
+        self.table = opened.unwrap_or(self.phdata);
         let mut switch = Ph::new(
             tab(self.phdata, PHON_SWITCH),
             0,

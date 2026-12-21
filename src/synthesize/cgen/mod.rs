@@ -778,11 +778,15 @@ impl<'a> Renderer<'a> {
         post_pause: i32,
     ) -> phlist::Clause {
         let clause_type = clause.terminator.intonation() as usize;
-        let phdata = active_table(self.phdata, &self.switched, self.active.as_deref());
+        let tables = phlist::Tables {
+            voice: active_table(self.phdata, &self.switched, self.active.as_deref()),
+            base: self.phdata,
+            base_lang: &self.base_lang,
+            switched: &self.switched,
+        };
         let mut c = phlist::build_list(
             &clause.codes,
-            phdata,
-            &self.switched,
+            &tables,
             post_pause,
             start_sentence,
             self.tr.stress_flags,
@@ -797,7 +801,13 @@ impl<'a> Renderer<'a> {
             }
         }
         Self::inherit_closing_pauses(&self.globals.lock().slots, &mut c.list);
-        pitches::calc_pitches(&mut c.list, &self.tr, &self.tunes, clause_type, phdata);
+        pitches::calc_pitches(
+            &mut c.list,
+            &self.tr,
+            &self.tunes,
+            clause_type,
+            tables.voice,
+        );
         let speeds = speeds_along(&c.list, &mut self.speed, &mut self.wpm_s, &self.voice);
         lengths::calc_lengths(&mut c.list, &self.tr, &|i| {
             speeds.get(i).or(speeds.last()).copied().unwrap_or_default()
