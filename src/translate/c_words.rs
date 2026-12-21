@@ -164,11 +164,11 @@ fn is_digit(c: u32) -> bool {
 }
 
 fn upper(c: u32) -> bool {
-    char::from_u32(c).is_some_and(char::is_uppercase)
+    char::from_u32(c).is_some_and(super::ucd_lower::is_upper)
 }
 
 fn lower(c: u32) -> bool {
-    char::from_u32(c).is_some_and(char::is_lowercase)
+    char::from_u32(c).is_some_and(super::ucd_lower::is_lower)
 }
 
 fn alpha(c: u32) -> bool {

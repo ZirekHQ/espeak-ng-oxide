@@ -11,9 +11,10 @@ use super::{
     resolve_virtual_phonemes_in_codes,
 };
 use super::{
-    decompose_hangul, derived_letter, letter_name, lowercase_for_lang, parse_inline_phonemes,
-    primary_bcp47_subtag, raw_list_entry, resolve_dict_stem, select_phoneme_table,
-    word_to_phonemes_inner, CodeMarker, LangOptions, PhonemeCode, PosExpect, Translator,
+    decompose_hangul, derived_letter, letter_name, lookup_letter, lowercase_for_lang,
+    parse_inline_phonemes, primary_bcp47_subtag, raw_list_entry, resolve_dict_stem,
+    select_phoneme_table, word_to_phonemes_inner, CodeMarker, LangOptions, PhonemeCode, PosExpect,
+    Translator,
 };
 use crate::dictionary::stress::{set_word_stress, StressOpts};
 use crate::dictionary::Dictionary;
@@ -235,6 +236,12 @@ impl Ctx<'_> {
 
     fn name_of(&self, letter: char) -> Vec<u8> {
         letter_name(letter, self.dict, self.phdata, self.stress, self.options)
+    }
+
+    /// C `LookupLetter` with `control` bit 0 set: the name of a letter that does not start its
+    /// word.
+    fn name_within_word(&self, letter: char) -> Vec<u8> {
+        lookup_letter(letter, self.dict, self.phdata, self.stress, self.options, 1)
     }
 
     fn entry(&self, key: &str) -> Option<Vec<u8>> {
@@ -629,7 +636,7 @@ fn unnamed(env: &LetterEnv, alphabet: Option<&Alphabet>, letter: char) -> Vec<It
                     .then(|| voice.entry("_??"))
                     .flatten()
             })
-            .unwrap_or_else(|| parse_inline_phonemes("l'et@", voice.phdata));
+            .unwrap_or_else(|| parse_inline_phonemes("l'et@", env.tr.phdata));
     }
     if alphabet.is_some_and(|a| a.not_code) {
         return bytes_as_items(&out);
@@ -640,12 +647,12 @@ fn unnamed(env: &LetterEnv, alphabet: Option<&Alphabet>, letter: char) -> Vec<It
     };
     for digit in digits.chars() {
         out.push(PHON_PAUSE_VSHORT);
-        let mut spelled = voice.name_of(digit);
+        let mut spelled = voice.name_within_word(digit);
         let hex = (digit as usize)
             .checked_sub(usize::from(b'a'))
             .and_then(|i| HEX_NAMES.get(i));
         if let Some(hex) = hex.filter(|_| spelled.first().is_none_or(|&b| b == PHON_SWITCH)) {
-            spelled = parse_inline_phonemes(hex, voice.phdata);
+            spelled = parse_inline_phonemes(hex, env.tr.phdata);
         }
         out.extend(spelled);
     }
@@ -774,7 +781,7 @@ pub(super) fn translate_letter(env: &LetterEnv, letter: char) -> LetterOut {
 /// [`translate_letter`], announcing a capital letter in `env.tr` when `announce` is set
 /// (`TranslateLetter` control bit 1).
 pub(super) fn translate_letter_with(env: &LetterEnv, letter: char, announce: bool) -> LetterOut {
-    let capitals = announce && letter.is_uppercase();
+    let capitals = announce && super::ucd_lower::is_upper(letter);
     let lower = lowercase_for_lang(&letter.to_string(), env.tr.lang())
         .chars()
         .next();

@@ -63,6 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Titlecase letters such as `ǅ` and `ǲ` count as capitals, as C's `ucd_isupper` counts them, so `aǅb` splits before `ǅ`, Lojban marks stress with `ǅ`, and `-k1` to `-k20` treat `ǅ` as a capital. Upper and lower case follow C's Unicode 11.0 tables, not Rust's newer ones. A letter with no name is spelled by hex digits without the vowel break that de and nl put before a word's first letter. In a switched word, the main voice names such a letter and the speaking language's phoneme table encodes it, as in C's `TranslateLetter` (#238).
 - Words that switch language take their phoneme programs with the rest of their switched run, under the clause language's `LOPT_REDUCE`, as in C's `MakePhonemeList`. `-v ru "a foo"` now says English `a`, not `a#`, and `to foo` and `an apple` read their neighbours as in C. A word that an SSML `<sub alias>` adds shares the word stress of the word before it. Where a word gap (`-g`, or the language's own) parts the words, each switched word takes its programs alone (#237).
 - Ukrainian takes `LOPT_REDUCE` 2, as C's `Translator_Russian` sets it: `-v uk "a b c"` now says English `a`, not `a#`.
 - A word that switches language keeps two effects of the language it switches to, as in C's `TranslateWord2`. A clause that ends on a switched abbreviation such as `-v ru "Mr."` takes the 10 ms abbreviation pause. Under `-k1` and `-k20`, a capitalised switched word gets its capital sound or its raised pitch (#232).

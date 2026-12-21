@@ -2661,7 +2661,7 @@ impl Tokenizer<'_, '_> {
             None
         } else if first.is_ascii_digit() {
             Some(self.carried_digits(first))
-        } else if first.is_uppercase() && !self.grammar.caps_mark_stress {
+        } else if ucd_lower::is_upper(first) && !self.grammar.caps_mark_stress {
             self.carried_capitals(first)
         } else {
             None
@@ -2739,7 +2739,7 @@ impl Tokenizer<'_, '_> {
         let mut after = at.clone();
         let c = after.next()?;
         let before_letter = after.peek().is_some_and(|n| n.is_alphabetic());
-        if c.is_uppercase() {
+        if ucd_lower::is_upper(c) {
             Some((c, after))
         } else if reads_as_apostrophe(c) && before_letter {
             Some(('\'', after))
@@ -2755,9 +2755,9 @@ impl Tokenizer<'_, '_> {
     fn splits_before_last_capital(&self, word: &str, ahead: &CountedChars) -> bool {
         let mut after = ahead.clone();
         let mut last_two = word.chars().rev().take(2);
-        last_two.all(char::is_uppercase)
+        last_two.all(ucd_lower::is_upper)
             && word.chars().nth(1).is_some()
-            && after.next().is_some_and(char::is_lowercase)
+            && after.next().is_some_and(ucd_lower::is_lower)
             && after.peek().is_some_and(|c| c.is_alphabetic())
             && !(self.grammar.dutch_ij && word == "IJ")
     }
@@ -3208,7 +3208,7 @@ impl Tokenizer<'_, '_> {
         // Lojban (`caps_mark_stress`): a capital marks the stressed syllable,
         // so the first capital — even a leading one — gets a `ˈ` before it
         // and the letter is kept (lowercased downstream at lookup).
-        if self.grammar.caps_mark_stress && first.is_uppercase() {
+        if self.grammar.caps_mark_stress && ucd_lower::is_upper(first) {
             word.text.push('\u{02c8}');
             word.stress_marked = true;
         }
@@ -3234,7 +3234,7 @@ impl Tokenizer<'_, '_> {
         let grammar = self.grammar;
         if is_cjk_ideograph(next) && (grammar.ideographs || !word.prev.is_alphabetic()) {
             Some(WordEnd::Here)
-        } else if grammar.caps_mark_stress && next.is_uppercase() {
+        } else if grammar.caps_mark_stress && ucd_lower::is_upper(next) {
             self.take_stressed(word, next);
             None
         } else if self.caps_split_before(word, next) {
@@ -3312,14 +3312,14 @@ impl Tokenizer<'_, '_> {
     /// and another letter (`HTMLParser` → "HTML" + "Parser").
     fn caps_split_before(&self, word: &WordRun, next: char) -> bool {
         let grammar = self.grammar;
-        if !grammar.caps_word_split || !next.is_uppercase() {
+        if !grammar.caps_word_split || !ucd_lower::is_upper(next) {
             return false;
         }
-        if word.prev.is_lowercase() {
+        if ucd_lower::is_lower(word.prev) {
             return !(grammar.irish_prefix_capitals
                 && irish_prefix_keeps_capital(word.text.chars(), next));
         }
-        word.prev.is_uppercase()
+        ucd_lower::is_upper(word.prev)
             && caps_run_ends_here(&self.chars, next, &word.text, word.prev, grammar.dutch_ij)
     }
 
@@ -3523,8 +3523,7 @@ where
     la.next(); // skip `next` itself (the cached peek)
     let after = la.next();
     let after2 = la.next();
-    after.map(|c| c.is_lowercase()).unwrap_or(false)
-        && after2.map(|c| c.is_alphabetic()).unwrap_or(false)
+    after.is_some_and(ucd_lower::is_lower) && after2.map(|c| c.is_alphabetic()).unwrap_or(false)
 }
 
 /// A mark that follows a word's apostrophe without a blank stays in the word in C (`σ'(`), and
@@ -7483,8 +7482,9 @@ fn word_to_phonemes_inner(
                     // that do apply (`$u+`, `$strend`, `$unstressend`) are
                     // handled below instead.
                     let part_expect = PosExpect {
-                        first_upper: part.chars().next().is_some_and(char::is_uppercase),
-                        all_upper: !letters.is_empty() && letters.iter().all(|c| c.is_uppercase()),
+                        first_upper: part.chars().next().is_some_and(ucd_lower::is_upper),
+                        all_upper: !letters.is_empty()
+                            && letters.iter().copied().all(ucd_lower::is_upper),
                         ..PosExpect::default()
                     };
                     let wr = word_to_phonemes_inner(
@@ -10344,10 +10344,10 @@ fn takes_left_over_pause(
 fn dict_lists_word(word: &str, dict: &Dictionary, options: &LangOptions) -> bool {
     let letters = || word.chars().filter(|c| c.is_alphabetic());
     let mut word_flags = 0;
-    if word.chars().next().is_some_and(char::is_uppercase) {
+    if word.chars().next().is_some_and(ucd_lower::is_upper) {
         word_flags |= crate::dictionary::FLAG_FIRST_UPPER;
     }
-    if letters().next().is_some() && letters().all(char::is_uppercase) {
+    if letters().next().is_some() && letters().all(ucd_lower::is_upper) {
         word_flags |= crate::dictionary::FLAG_ALL_UPPER;
     }
     let ctx = LookupCtx {
@@ -10402,7 +10402,7 @@ fn replaced_letters(word: &str, dict: &Dictionary, lang: &str) -> Vec<(char, cha
     if replaced.chars().count() != word.chars().count() {
         return lower.chars().zip(word.chars()).collect();
     }
-    let current = |own: char, low: char, new: char| match (low == new, own.is_uppercase()) {
+    let current = |own: char, low: char, new: char| match (low == new, ucd_lower::is_upper(own)) {
         (true, _) => own,
         (false, true) => new.to_uppercase().next().unwrap_or(new),
         (false, false) => new,
@@ -10723,6 +10723,18 @@ fn spell_unpronounceable<'a>(
     Some((out, rest, encoded))
 }
 
+/// The voice a switched translator was switched from (C's `translator`), or `None` when no
+/// switch is active or that language is not loaded.
+fn switched_from_voice(
+    options: &LangOptions,
+    alts: &letters::AltLangs,
+) -> Option<std::sync::Arc<letters::LangCtx>> {
+    options
+        .switched_from
+        .as_ref()
+        .and_then(|(lang, _)| alts.get(lang))
+}
+
 /// What `TranslateLetter` says for a letter with no name of its own ("letter",
 /// then its code point), NUL-terminated; `None` when it needs a language switch.
 fn unnamed_letter_phonemes(
@@ -10733,20 +10745,15 @@ fn unnamed_letter_phonemes(
     options: &LangOptions,
     alts: &letters::AltLangs,
 ) -> Option<Vec<u8>> {
-    let voice = letters::Ctx {
+    let tr = letters::Ctx {
         dict,
         phdata,
         stress: stress_opts,
         options,
     };
-    match letters::translate_letter(
-        &letters::LetterEnv {
-            voice,
-            tr: voice,
-            alts,
-        },
-        c,
-    ) {
+    let from = switched_from_voice(options, alts);
+    let voice = from.as_deref().map_or(tr, letters::LangCtx::ctx);
+    match letters::translate_letter(&letters::LetterEnv { voice, tr, alts }, c) {
         letters::LetterOut::Items(items) if !items.is_empty() => {
             let mut bytes = letters::encode(&items);
             bytes.push(0);
@@ -10804,7 +10811,7 @@ fn spelled_character_word(
     voice: letters::Ctx,
     alts: &letters::AltLangs,
 ) -> Option<(String, Vec<u8>)> {
-    let announce = mode > 2 && c.is_uppercase();
+    let announce = mode > 2 && ucd_lower::is_upper(c);
     let env = letters::LetterEnv {
         voice,
         tr: voice,
@@ -11298,7 +11305,7 @@ fn spell_characters(
     }
     let mut buf: Vec<u8> = Vec::new();
     for (ix, &c) in chars.iter().enumerate() {
-        let announce = mode > 2 && c.is_uppercase();
+        let announce = mode > 2 && ucd_lower::is_upper(c);
         let named = character_name(c, ix + 1 < chars.len(), dict, phdata, stress_opts, options)
             .filter(|name| name.first() != Some(&crate::phoneme::PHON_SWITCH))
             .map(|name| {
@@ -11481,6 +11488,19 @@ fn letter_name(
     stress_opts: &StressOpts,
     options: &LangOptions,
 ) -> Vec<u8> {
+    lookup_letter(letter, dict, phdata, stress_opts, options, 0)
+}
+
+/// C's `LookupLetter`: the name of `letter`. `control` bit 0 says the letter does not start its
+/// word, so the name gets no break before a leading vowel.
+fn lookup_letter(
+    letter: char,
+    dict: &Dictionary,
+    phdata: &PhonemeData,
+    stress_opts: &StressOpts,
+    options: &LangOptions,
+    control: i32,
+) -> Vec<u8> {
     let key = letter.to_string();
     let spoken = |wr: &WordResult| wr.phonemes.iter().any(|&b| b != 0);
     // C stresses a letter name afresh (`SetWordStress` with no flags), so a
@@ -11504,7 +11524,7 @@ fn letter_name(
             if name.last() != Some(&0) {
                 name.push(0);
             }
-            set_word_stress(&mut name, phdata, stress_opts, Some(0), -1, 0);
+            set_word_stress(&mut name, phdata, stress_opts, Some(0), -1, control);
         }
         name.retain(|&b| b != 0);
         return name;
@@ -11514,7 +11534,7 @@ fn letter_name(
         return accented;
     }
     accented.push(0);
-    set_word_stress(&mut accented, phdata, stress_opts, Some(0), -1, 0);
+    set_word_stress(&mut accented, phdata, stress_opts, Some(0), -1, control);
     accented.retain(|&b| b != 0);
     accented
 }
@@ -12677,7 +12697,7 @@ fn combine_flag(
     let sylimit = combine_words_param(&voice.options.lang);
     let (next_ix, next) = combine_partner(tokens, token_ix)?;
     // `-k2` puts the spoken "capital" before the next word as phoneme input.
-    if voice.options.capitals == 2 && next.chars().next().is_some_and(char::is_uppercase) {
+    if voice.options.capitals == 2 && next.chars().next().is_some_and(ucd_lower::is_upper) {
         return None;
     }
     let next = lowercase_for_lang(next, &voice.options.lang);
@@ -13415,7 +13435,7 @@ pub(crate) fn build_translate_entries(
             for t in clause {
                 if let Token::Word(w) = t {
                     l += w.chars().filter(|c| c.is_lowercase()).count();
-                    u += w.chars().filter(|c| c.is_uppercase()).count();
+                    u += w.chars().filter(|&c| ucd_lower::is_upper(c)).count();
                 }
             }
             lower.extend(std::iter::repeat_n(l, clause.len()));
@@ -13633,9 +13653,9 @@ pub(crate) fn build_translate_entries(
                     at_clause_end: at_end.get(token_ix) == Some(&true)
                         && spelled.get(token_ix).is_none_or(Option::is_none),
                     at_clause_start: at_start.get(token_ix) == Some(&true),
-                    first_upper: word.chars().next().is_some_and(char::is_uppercase),
+                    first_upper: word.chars().next().is_some_and(ucd_lower::is_upper),
                     all_upper: letters.clone().next().is_some()
-                        && letters.clone().all(char::is_uppercase),
+                        && letters.clone().all(ucd_lower::is_upper),
                     next_word,
                     follow: follow_text(tokens, token_ix + 1, &options.lang),
                     emphasized_words: word_emphasis_mask(tokens, emphasized, token_ix),
@@ -13706,8 +13726,9 @@ pub(crate) fn build_translate_entries(
                         stress: stress_opts,
                         options,
                     };
+                    let from = switched_from_voice(options, alts);
                     let env = letters::LetterEnv {
-                        voice,
+                        voice: from.as_deref().map_or(voice, letters::LangCtx::ctx),
                         tr: voice,
                         alts,
                     };
@@ -17094,7 +17115,7 @@ impl<'a> CodeBuilder<'a> {
             return 0;
         };
         let capital =
-            matches!(token, Token::Word(w) if w.chars().next().is_some_and(char::is_uppercase));
+            matches!(token, Token::Word(w) if w.chars().next().is_some_and(ucd_lower::is_upper));
         if capital && !self.cap_codes.is_empty() {
             self.close_switch_and_word();
         }
@@ -17719,7 +17740,7 @@ impl<'a> CodeBuilder<'a> {
     /// Returns the pitch raise to undo after the word.
     fn announce_capital(&mut self, token: &Token) -> i32 {
         let Token::Word(w) = token else { return 0 };
-        if !w.chars().next().is_some_and(char::is_uppercase) {
+        if !w.chars().next().is_some_and(ucd_lower::is_upper) {
             return 0;
         }
         let capitals = self.tr.options.capitals;
@@ -17744,7 +17765,7 @@ impl<'a> CodeBuilder<'a> {
 
     fn push_capital_codes(&mut self, w: &str) {
         let alpha = w.chars().filter(|c| c.is_alphabetic());
-        let all_upper = alpha.clone().count() > 1 && alpha.clone().all(|c| c.is_uppercase());
+        let all_upper = alpha.clone().count() > 1 && alpha.clone().all(ucd_lower::is_upper);
         let repeats = if self.tr.options.capitals == 1 && all_upper {
             2
         } else {
@@ -19640,7 +19661,7 @@ fn caps_emphasized_words(
                 && w.chars().next().is_some_and(char::is_alphabetic)
                 && w.chars()
                     .filter(|c| c.is_alphabetic())
-                    .all(char::is_uppercase)
+                    .all(ucd_lower::is_upper)
         })
         .collect()
 }

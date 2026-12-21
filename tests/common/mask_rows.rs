@@ -1,7 +1,7 @@
 // Table rows that name the fields to compare with C in a bit mask.
 
 #[path = "c_fields.rs"]
-mod c_fields;
+pub mod c_fields;
 
 use c_fields::{differing_fields, Expected};
 
