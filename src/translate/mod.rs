@@ -8658,6 +8658,21 @@ fn bracket_word_follows(tokens: &[Token], ix: usize) -> bool {
             if (is_bracket(*p) || is_fullwidth_bracket(*p)) && !is_apostrophe(*p))
 }
 
+/// Whether the C word after the one holding `ix` holds a bracket other than an apostrophe.
+/// C's `TranslateWord2` gives that silent word the pause.
+fn later_word_has_bracket(tokens: &[Token], ix: usize) -> bool {
+    let blank = |t: &&Token| matches!(t, Token::Space);
+    let rest = tokens.get(ix + 1..).unwrap_or_default();
+    rest.iter()
+        .skip_while(|t| !blank(t))
+        .skip_while(blank)
+        .take_while(|t| !blank(t))
+        .any(|t| {
+            matches!(t, Token::Punctuation(p) | Token::Operator(p)
+                if is_bracket(*p) && !is_apostrophe(*p) || is_fullwidth_bracket(*p))
+        })
+}
+
 /// Whether the bracket at `ix`, glued after an apostrophe, pauses beside the apostrophe's own
 /// pause.  It does not when a spoken symbol is glued after it, or when an unspoken mark and
 /// then another bracket are.
@@ -17537,8 +17552,12 @@ impl<'a> CodeBuilder<'a> {
     fn pauses_at_bracket(&self, token_ix: usize, c: char) -> bool {
         let clause = self.clause;
         let tokens = &clause.tokens;
-        let word_follows = self.spoken_after.get(token_ix) == Some(&true)
-            || is_apostrophe(c) && bracket_word_follows(tokens, token_ix);
+        let silent_word_follows = if is_apostrophe(c) {
+            bracket_word_follows(tokens, token_ix)
+        } else {
+            later_word_has_bracket(tokens, token_ix)
+        };
+        let word_follows = self.spoken_after.get(token_ix) == Some(&true) || silent_word_follows;
         let spoken_before = self.spoken_before_clause.get(token_ix) == Some(&true);
         // C's `words[0].pre_pause = 0` discards an apostrophe's `pre_pause_add` at clause
         // start, so `'hello` has no pause while the curly `‘hello`, a real bracket, keeps its own.

@@ -58,6 +58,40 @@ const SWITCHED: &[Case] = &[
     ("ar", "\"\\ w 10", "(en)b'akslaS(ar)_:_: (en)d'Vb@Lj,u:(ar) 'A-'aSar,a\n", (85728, 0x1066_7245_02c1_2dda)),
 ];
 
+// C's `TranslateWord2` gives a bracket's pause to the next word even when that word is a silent
+// bracket. A lone apostrophe or underscore is a blank, not a word, so it takes no pause.
+#[rustfmt::skip]
+const SILENT_BRACKET_WORD: &[Case] = &[
+    ("en", "[ [", "_:_:\n", (18122, 0x1498_f3e9_9b16_0e8d)),
+    ("en", "a ( )", "'a#_:_:\n", (26308, 0xc0c4_77a6_c52c_0763)),
+    ("en", "a (b) (", "a#_:_: b'i:_:_:\n", (38672, 0x765a_1b07_af9e_8e34)),
+    ("en", "a - (", "'a#_:_:\n", (26308, 0xc0c4_77a6_c52c_0763)),
+    ("en", "a \" (", "'a#_:_:\n", (26308, 0xc0c4_77a6_c52c_0763)),
+    ("en", "a ( ( (", "'a#_:_:_:_:\n", (31156, 0xa44f_db7b_f681_7aa3)),
+    ("en", "( ( a ( (", "_:_:_:_:'a#_:_:\n", (36004, 0x5be4_a23e_35c1_dde3)),
+    ("en", "a ( \u{ab}", "'a#_:_:\n", (26308, 0xc0c4_77a6_c52c_0763)),
+    ("en", "a ( -(", "'a#_:_:\n", (26308, 0xc0c4_77a6_c52c_0763)),
+    ("en", "a ((", "'a#\n", (21460, 0x0472_95be_f0f3_0246)),
+    ("en", "a ( '", "'a#\n", (21460, 0x0472_95be_f0f3_0246)),
+    ("en", "a ( _", "'a#\n", (21460, 0x0472_95be_f0f3_0246)),
+];
+
+#[test]
+fn a_brackets_pause_goes_to_a_silent_bracket_word_after_it() {
+    assert_cases(SILENT_BRACKET_WORD);
+}
+
+// C's `espeak_Synth` audio with `espeakENDPAUSE` and without `espeakPHONEMES`, where `[[` is text.
+#[test]
+fn a_bracket_word_after_a_bracket_pauses_without_phoneme_input() {
+    assert_reader_rows(&[Row {
+        voice: "en",
+        input: ".[ [[[,",
+        wav: Some((18122, 0x1498_f3e9_9b16_0e8d)),
+        ..Row::default()
+    }]);
+}
+
 #[test]
 fn a_brackets_pause_follows_the_switch_back_of_a_glued_symbol() {
     assert_cases(SWITCHED);
