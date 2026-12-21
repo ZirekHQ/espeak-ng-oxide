@@ -17,8 +17,8 @@
   "ca-nw": 18,
   "ca-va": 17,
   "chr": 14,
-  "cmn": 15,
-  "cmn-latn-pinyin": 13,
+  "cmn": 14,
+  "cmn-latn-pinyin": 12,
   "crh": 13,
   "cs": 1,
   "cv": 14,
@@ -53,7 +53,7 @@
   "gn": 8,
   "grc": 15,
   "gu": 4,
-  "hak": 11,
+  "hak": 10,
   "haw": 8,
   "he": 1,
   "hi": 1,
@@ -148,6 +148,6 @@
   "vi-vn-x-central": 16,
   "vi-vn-x-south": 17,
   "xex": 9,
-  "yue": 6,
-  "yue-latn-jyutping": 5
+  "yue": 5,
+  "yue-latn-jyutping": 4
 }

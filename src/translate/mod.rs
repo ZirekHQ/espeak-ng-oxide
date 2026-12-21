@@ -768,7 +768,8 @@ impl NumberGrammar {
                 // `NUM_OMIT_1_HUNDRED` nor `NUM_OMIT_1_THOUSAND`).
             }
             // Chinese / Cantonese / Hakka: dictionary readings are pinyin with a
-            // trailing tone digit, so digits glued to letters stay in the word.
+            // trailing tone digit, so a digit glued to letters stays in the word
+            // unless another digit follows it.
             lang if crate::dictionary::rules::tone_numbers(lang) => {
                 grammar.tone_numbers = true;
                 grammar.ideographs = true;
@@ -3253,8 +3254,8 @@ impl Tokenizer<'_, '_> {
             // A `Space` follows, so the boundary is identical to a literal
             // space (espeak sets `c = ' '`), spacing every output surface.
             Some(WordEnd::Space)
-        } else if (grammar.tone_numbers || grammar.listed_symbols.contains(&next))
-            && next.is_ascii_digit()
+        } else if next.is_ascii_digit()
+            && (grammar.listed_symbols.contains(&next) || self.next_is_tone_digit())
         {
             // Tone digit belongs to the syllable (`ni3`), not to a number.
             self.take(word, next)
@@ -3354,6 +3355,17 @@ impl Tokenizer<'_, '_> {
     fn apostrophe_stays(&self) -> bool {
         self.grammar.apostrophe & 2 != 0
             || self.chars.clone().nth(1).is_some_and(char::is_alphanumeric)
+    }
+
+    /// Whether the next digit is a tone: only in a tone-number language, and, as in C's
+    /// `TranslateClause`, only when no digit follows it.
+    fn next_is_tone_digit(&self) -> bool {
+        let digit_after = self
+            .chars
+            .clone()
+            .nth(1)
+            .is_some_and(|c| c.is_ascii_digit());
+        self.grammar.tone_numbers && !digit_after
     }
 
     fn word_dot(&mut self, word: &mut WordRun) -> Option<WordEnd> {
