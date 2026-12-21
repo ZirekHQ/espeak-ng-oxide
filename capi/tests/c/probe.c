@@ -256,8 +256,8 @@ static int scenario_multi(int argc, char **argv) {
 	/* multi <voice> <flags> <arg>...: one espeak_Synth call per text argument in one
 	 * process, printing the samples, FNV and SAMPLERATE events of each call, since C
 	 * keeps phoneme_list and the wave generator between calls.  "@name" switches the
-	 * voice, "!N" makes the next call's callback stop after N samples, "+P=N" and "+R=N"
-	 * set the pitch and rate parameters, "#" is espeak_Cancel. */
+	 * voice, "!N" makes the next call's callback stop after N samples, "+P=N", "+R=N"
+	 * and "+I=N" set the pitch, rate and intonation parameters, "#" is espeak_Cancel. */
 	init(AUDIO_OUTPUT_SYNCHRONOUS, 0);
 	espeak_SetVoiceByName(argv[0]);
 	unsigned flags = (unsigned)strtoul(argv[1], NULL, 0) | espeakCHARS_UTF8;
@@ -268,7 +268,8 @@ static int scenario_multi(int argc, char **argv) {
 		} else if (a[0] == '!') {
 			stop_after = atol(a + 1);
 		} else if (a[0] == '+') {
-			espeak_SetParameter(a[1] == 'P' ? espeakPITCH : espeakRATE, atoi(a + 3), 0);
+			espeak_PARAMETER p = a[1] == 'P' ? espeakPITCH : a[1] == 'I' ? espeakINTONATION : espeakRATE;
+			espeak_SetParameter(p, atoi(a + 3), 0);
 		} else if (a[0] == '#') {
 			printf("cancel=%d\n", (int)espeak_Cancel());
 		} else {

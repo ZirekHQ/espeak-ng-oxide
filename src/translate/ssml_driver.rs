@@ -337,6 +337,8 @@ pub struct Entering {
 /// The clauses of a markup text and the voices that translated them; voice 0 is the base.
 pub struct SsmlDocument<'a> {
     base: &'a Translator,
+    /// The base with the capitals emphasis of the entering tone flags, when that differs.
+    carried_base: Option<Translator>,
     others: Vec<(String, Translator)>,
     pub clauses: Vec<TranslatedClause>,
     names: NameData,
@@ -416,7 +418,11 @@ impl SsmlDocument<'_> {
         voice
             .checked_sub(1)
             .and_then(|ix| self.others.get(ix))
-            .map_or(self.base, |(_, translator)| translator)
+            .map_or(self.base_translator(), |(_, translator)| translator)
+    }
+
+    fn base_translator(&self) -> &Translator {
+        self.carried_base.as_ref().unwrap_or(self.base)
     }
 
     /// The voice ids in the order of [`TranslatedClause::voice`]; the base voice is `None`.
@@ -877,6 +883,7 @@ impl<'a> SsmlDocument<'a> {
     fn empty(base: &'a Translator) -> SsmlDocument<'a> {
         SsmlDocument {
             base,
+            carried_base: None,
             others: Vec::new(),
             clauses: Vec::new(),
             names: NameData::default(),
@@ -901,18 +908,11 @@ impl<'a> SsmlDocument<'a> {
         entering: &Entering,
     ) -> Result<()> {
         let mut carry = ClauseCarry::default();
-        self.tone_flags = entering.tone_flags;
-        let mut caps = entering
-            .tone_flags
-            .map_or(self.base.options.emphasize_allcaps, |f| f & 0x100 != 0);
-        let mut voice = match entering.voice.as_deref() {
-            Some(id) => self.select_voice(reader, id, catalogs, &mut caps),
-            None => 0,
-        };
+        let mut voice = self.restore(reader, entering, catalogs);
         while !reader.at_end() {
             let translated = self.next_clause(reader, start, voice, &mut carry)?;
             if let Some(id) = &translated.voice_after {
-                voice = self.select_voice(reader, id, catalogs, &mut caps);
+                voice = self.select_voice(reader, id, catalogs);
             }
             self.clauses.push(translated);
             self.clause_tone_flags.push(self.tone_flags);
@@ -924,21 +924,50 @@ impl<'a> SsmlDocument<'a> {
         Ok(())
     }
 
-    /// C's voice change: the translator, tone flags and reader state move to the voice `id`,
-    /// which the document records as switched to and as its ending voice.
+    /// Continues from the state an earlier call left. Carried tone flags win over the
+    /// `intonation` keyword of the carried voice; without them the voice's flags apply.
+    fn restore(
+        &mut self,
+        reader: &mut ClauseReader<SsmlTags<'_>>,
+        entering: &Entering,
+        catalogs: (&[VoiceEntry], &[VoiceEntry]),
+    ) -> usize {
+        self.tone_flags = entering.tone_flags;
+        match entering.voice.as_deref() {
+            Some(id) if entering.tone_flags.is_some() => self.enter_voice(reader, id, catalogs),
+            Some(id) => self.select_voice(reader, id, catalogs),
+            None => {
+                let caps = self.emphasizes_caps();
+                self.carried_base = (caps != self.base.options.emphasize_allcaps)
+                    .then(|| self.base.with_emphasize_allcaps(caps));
+                0
+            }
+        }
+    }
+
+    /// C's voice change: the translator and reader state move to the voice `id`. Its files'
+    /// `intonation` keyword replaces the tone flags; without one the flags stay.
     fn select_voice(
         &mut self,
         reader: &mut ClauseReader<SsmlTags<'_>>,
         id: &str,
+        catalogs: (&[VoiceEntry], &[VoiceEntry]),
+    ) -> usize {
+        let flags = self.voice_tone_flags(id, catalogs.1);
+        self.tone_flags = flags.or(self.tone_flags);
+        self.enter_voice(reader, id, catalogs)
+    }
+
+    /// Moves the translator and reader state to the voice `id`, which the document records as
+    /// switched to and as its ending voice. The tone flags stay.
+    fn enter_voice(
+        &mut self,
+        reader: &mut ClauseReader<SsmlTags<'_>>,
+        id: &str,
         (voices, all_voices): (&[VoiceEntry], &[VoiceEntry]),
-        caps: &mut bool,
     ) -> usize {
         self.voice_switched = true;
         self.ending_voice = Some(id.to_string());
-        if let Some(flags) = self.voice_tone_flags(id, all_voices) {
-            *caps = flags & 0x100 != 0;
-            self.tone_flags = Some(flags);
-        }
         if let Some(entry) = voice_file_entry(all_voices, id) {
             reader
                 .tags_mut()
@@ -946,7 +975,13 @@ impl<'a> SsmlDocument<'a> {
                 .voice
                 .voice_loaded(language_names(entry), id);
         }
-        self.voice_for(id, voices, *caps)
+        self.voice_for(id, voices, self.emphasizes_caps())
+    }
+
+    /// Whether capitals get emphasis: from the tone flags when known, otherwise from the base.
+    fn emphasizes_caps(&self) -> bool {
+        self.tone_flags
+            .map_or(self.base.options.emphasize_allcaps, |f| f & 0x100 != 0)
     }
 
     fn next_clause(
@@ -1011,7 +1046,7 @@ impl<'a> SsmlDocument<'a> {
                 tr.options.emphasize_allcaps = caps;
                 tr
             }
-            None if self.base.options.emphasize_allcaps == caps => return 0,
+            None if self.base_translator().options.emphasize_allcaps == caps => return 0,
             None => self.base.with_emphasize_allcaps(caps),
         };
         self.others.push((id.to_string(), tr));

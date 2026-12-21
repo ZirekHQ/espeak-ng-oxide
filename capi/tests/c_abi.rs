@@ -328,6 +328,8 @@ const LONG_THRICE: &str =
     "Hello world. How are you? Hello world. How are you? Hello world. How are you?";
 const SSML_FR: &str = r#"<speak><voice name="fr">Bonjour.</voice></speak>"#;
 const SSML_DE: &str = r#"<speak><voice name="de">Guten Tag.</voice></speak>"#;
+const SSML_PL: &str = r#"<speak><voice name="pl">tak.</voice></speak>"#;
+const SSML_CAPS: &str = "<speak>HELLO there now.</speak>";
 
 fn scenarios() -> Vec<Scenario> {
     let mut list = vec![
@@ -390,6 +392,16 @@ fn scenarios() -> Vec<Scenario> {
         Scenario {
             fixture: "expected/multi_stop_ssml_de.txt",
             args: args(&["multi", "en", "0x10", "!1", SSML_DE, "Das ist ein Test."]),
+        },
+        Scenario {
+            fixture: "expected/multi_ssml_caps_flag.txt",
+            args: args(&["multi", "en", "0x10", SSML_CAPS, "+I=256", SSML_CAPS]),
+        },
+        Scenario {
+            fixture: "expected/multi_ssml_caps_flag_after_voice.txt",
+            args: args(&[
+                "multi", "en", "0x10", SSML_PL, "+I=256", SSML_CAPS, SSML_PL, SSML_CAPS,
+            ]),
         },
     ];
     for (i, (lang, text)) in WAV_CASES.iter().enumerate() {
@@ -486,6 +498,17 @@ fn a_call_after_a_stop_in_an_ssml_voice_renders_like_c() {
     for fixture in [
         "expected/multi_stop_ssml_fr.txt",
         "expected/multi_stop_ssml_de.txt",
+    ] {
+        assert_scenario(fixture);
+    }
+}
+
+/// `pl` has `intonation 2`, which clears the caps flag when its `<voice>` loads.
+#[test]
+fn the_caps_emphasis_flag_reaches_ssml_calls_like_c() {
+    for fixture in [
+        "expected/multi_ssml_caps_flag.txt",
+        "expected/multi_ssml_caps_flag_after_voice.txt",
     ] {
         assert_scenario(fixture);
     }
