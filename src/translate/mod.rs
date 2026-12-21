@@ -14547,12 +14547,15 @@ pub(crate) fn build_translate_entries(
 /// tone-language clause: C runs `CalcPitches_Tone` over every syllable of the
 /// clause, so an English word in Shan text gets the default tone `1` on each
 /// vowel, and a tone the table wrote after the coda moves onto its vowel.
+/// `switched` picks the stretches it tones: those in another language's table, or
+/// the voice's own; the others pass unchanged.
 fn tone_every_table(
     codes: Vec<PhonemeCode>,
     flags: Vec<bool>,
     voice: &str,
     voice_phdata: &PhonemeData,
     alts: &letters::AltLangs,
+    switched: bool,
 ) -> (Vec<PhonemeCode>, Vec<bool>) {
     const PHON_DEFAULT_TONE: u8 = 17;
     if voice_phdata
@@ -14581,7 +14584,7 @@ fn tone_every_table(
             };
         }
         let phdata = table.as_ref().map_or(voice_phdata, |t| &t.phdata);
-        if c.is_boundary || c.marker.is_some() {
+        if c.is_boundary || c.marker.is_some() || table.is_some() != switched {
             (last_vowel, pending) = (None, None);
             out.push(c);
             out_flags.push(flag);
@@ -15974,13 +15977,23 @@ impl Translator {
         switched: &ClauseTables,
         no_tonic: bool,
     ) -> Vec<PhonemeCode> {
-        let toned_voice = crate::dictionary::rules::default_tone_language(&self.options.lang);
-        let (codes, from_dict) = if toned_voice {
-            tone_every_table(codes, from_dict, &self.options.lang, &loaded.phdata, alts)
-        } else {
-            (codes, from_dict)
+        let tone = |codes, flags, in_switched| {
+            tone_every_table(
+                codes,
+                flags,
+                &self.options.lang,
+                &loaded.phdata,
+                alts,
+                in_switched,
+            )
         };
+        if !crate::dictionary::rules::default_tone_language(&self.options.lang) {
+            let out = self.finish_voice_runs(loaded, codes, &from_dict, switched);
+            return self.finish_clause(loaded, alts, out, switched, no_tonic);
+        }
+        let (codes, from_dict) = tone(codes, from_dict, false);
         let out = self.finish_voice_runs(loaded, codes, &from_dict, switched);
+        let (out, _) = tone(out, Vec::new(), true);
         self.finish_clause(loaded, alts, out, switched, no_tonic)
     }
 
