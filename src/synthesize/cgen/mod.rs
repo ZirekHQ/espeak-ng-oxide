@@ -1179,21 +1179,32 @@ impl<'a> ClauseSession<'a> {
     }
 }
 
-/// Synthesize a whole code stream; `sink` is that of [`render_clauses`].
+/// Synthesize a whole code stream; `sink` is that of [`render_clauses`].  The `carried` clauses
+/// yield empty audio; see [`Resumed`].
 pub fn render(
     codes: &[PhonemeCode],
     phdata: &PhonemeData,
     data_dir: &Path,
     params: &VoiceParams,
     globals: &SynthGlobals,
+    carried: Resumed,
     sink: &mut dyn FnMut(&[i16], bool) -> bool,
 ) -> (Vec<usize>, Vec<usize>) {
     let clauses = phlist::split_clauses(codes);
-    let mut r = Renderer::new(phdata, data_dir, params).with_globals(globals);
+    let mut r = Renderer::new(phdata, data_dir, params).with_restart(globals, carried.restart());
+    r.emitted = carried.samples;
     r.switched = switched_tables(codes, data_dir, &params.lang);
     let mut start_sentence = true;
     for (ix, c) in clauses.iter().enumerate() {
-        let pcm = r.clause(c, start_sentence);
+        let pcm = if ix < carried.clauses {
+            r.replay_clause(c, start_sentence, false, None);
+            if ix + 1 == carried.clauses {
+                r.end_replay();
+            }
+            Vec::new()
+        } else {
+            r.clause(c, start_sentence)
+        };
         start_sentence = c.terminator.is_sentence();
         if sink(&pcm, ix + 1 == clauses.len()) {
             break;

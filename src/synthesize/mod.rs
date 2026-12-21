@@ -443,10 +443,9 @@ impl Synthesizer {
     }
 
     /// Skip the leading clauses that an earlier render with other settings spoke; see
-    /// [`cgen::Resumed`].  The globals must hold the state that render left.  Only the
-    /// clause-list and session renders of a voice with a data directory honour it;
-    /// `synthesize_codes`, its streaming counterpart, and a voice without one render every
-    /// clause.
+    /// [`cgen::Resumed`].  The globals must hold the state that render left.  A voice without
+    /// a data directory has no such state: it renders the clauses after the skipped ones from
+    /// scratch.
     #[must_use]
     pub fn with_carried(mut self, carried: cgen::Resumed) -> Self {
         self.carried = carried;
@@ -575,12 +574,9 @@ impl Synthesizer {
         icons: &[Vec<i16>],
     ) -> Result<(PcmBuffer, Vec<cgen::RawEvent>)> {
         let Some(dir) = self.voice.data_dir.clone() else {
-            let codes: Vec<_> = clauses
-                .iter()
-                .flat_map(|c| c.codes.iter().cloned())
-                .collect();
+            let codes = self.uncarried_codes(clauses);
             return self
-                .synthesize_codes(&codes, phdata)
+                .render_harmonic(&codes, phdata, &mut Vec::new(), &mut Vec::new(), &mut None)
                 .map(|pcm| (pcm, Vec::new()));
         };
         let mut out = Vec::new();
@@ -609,11 +605,10 @@ impl Synthesizer {
         sink: &mut dyn FnMut(&[i16], bool) -> bool,
     ) -> Result<(PcmBuffer, Vec<cgen::RawEvent>)> {
         let Some(dir) = self.voice.data_dir.clone() else {
-            let codes: Vec<_> = clauses
-                .iter()
-                .flat_map(|c| c.codes.iter().cloned())
-                .collect();
-            let (tail, _, _) = self.synthesize_codes_streaming_with_marks(&codes, phdata, sink)?;
+            let codes = self.uncarried_codes(clauses);
+            let mut sink = Some(sink);
+            let tail =
+                self.render_harmonic(&codes, phdata, &mut Vec::new(), &mut Vec::new(), &mut sink)?;
             return Ok((tail, Vec::new()));
         };
         let mut held: Vec<i16> = Vec::new();
@@ -628,6 +623,17 @@ impl Synthesizer {
             &mut emit,
         );
         Ok((held, events))
+    }
+
+    fn uncarried_codes(
+        &self,
+        clauses: &[cgen::phlist::ClauseCodes],
+    ) -> Vec<crate::translate::PhonemeCode> {
+        clauses
+            .iter()
+            .skip(self.carried.clauses)
+            .flat_map(|c| c.codes.iter().cloned())
+            .collect()
     }
 
     /// A session that renders batches of clauses on this synthesizer's voice and carried state,
@@ -874,7 +880,9 @@ impl Synthesizer {
     /// **sentence** (clause) begins — the timing needed for `EventKind::Word` and
     /// `EventKind::Sentence` events.  Element `[i]` is the first sample of the
     /// `i`-th word / sentence (word/sentence 0 starts at 0, so `sentence_marks`
-    /// holds only the *subsequent* sentence starts).
+    /// holds only the *subsequent* sentence starts).  For a voice with a data
+    /// directory and carried clauses (see [`with_carried`](Self::with_carried)),
+    /// the offsets go on from the carried `samples`, where word 0 then starts.
     pub fn synthesize_codes_with_marks(
         &self,
         codes: &[crate::translate::PhonemeCode],
@@ -973,6 +981,20 @@ impl Synthesizer {
         if let Some(dir) = self.voice.data_dir.clone() {
             return Ok(self.render_c(codes, phdata, &dir, word_marks, sentence_marks, sink));
         }
+        let codes = cgen::phlist::after_clauses(codes, self.carried.clauses);
+        self.render_harmonic(codes, phdata, word_marks, sentence_marks, sink)
+    }
+
+    /// The harmonic back end for a voice without a data directory.  It renders every code it
+    /// receives; callers drop the carried clauses first.
+    fn render_harmonic(
+        &self,
+        codes: &[crate::translate::PhonemeCode],
+        phdata: &crate::phoneme::PhonemeData,
+        word_marks: &mut Vec<usize>,
+        sentence_marks: &mut Vec<usize>,
+        sink: &mut PcmSink<'_>,
+    ) -> Result<PcmBuffer> {
         if codes.is_empty() {
             return Ok(Vec::new());
         }
@@ -1374,11 +1396,19 @@ impl Synthesizer {
                 false
             }
         };
-        let (words, sentences) =
-            cgen::render(codes, phdata, dir, &self.voice, &self.globals, &mut emit);
-        *word_marks = if words.is_empty() { vec![0] } else { words };
+        let (words, sentences) = cgen::render(
+            codes,
+            phdata,
+            dir,
+            &self.voice,
+            &self.globals,
+            self.carried,
+            &mut emit,
+        );
+        let start = self.carried.samples;
+        *word_marks = if words.is_empty() { vec![start] } else { words };
         if let Some(first) = word_marks.first_mut() {
-            *first = 0;
+            *first = start;
         }
         *sentence_marks = sentences.into_iter().skip(1).collect();
         held

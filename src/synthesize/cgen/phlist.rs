@@ -191,12 +191,31 @@ fn silent_tail(codes: &[PhonemeCode]) -> bool {
         })
 }
 
+fn ends_clause(c: &PhonemeCode) -> bool {
+    c.code == 0 && c.is_boundary && c.marker.is_none()
+}
+
+/// The codes after the `clauses`-th clause boundary of [`split_clauses`], that boundary
+/// excluded; empty when the stream has fewer boundaries.
+pub fn after_clauses(codes: &[PhonemeCode], clauses: usize) -> &[PhonemeCode] {
+    if clauses == 0 {
+        return codes;
+    }
+    codes
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| ends_clause(c))
+        .nth(clauses - 1)
+        .and_then(|(ix, _)| codes.get(ix + 1..))
+        .unwrap_or_default()
+}
+
 /// Split the code stream into clauses.
 pub fn split_clauses(codes: &[PhonemeCode]) -> Vec<ClauseCodes> {
     let mut out = Vec::new();
     let mut cur: Vec<PhonemeCode> = Vec::new();
     for c in codes {
-        if c.code == 0 && c.is_boundary && c.marker.is_none() {
+        if ends_clause(c) {
             let abbreviated = cur
                 .iter()
                 .any(|k| matches!(k.marker, Some(CodeMarker::AbbreviationDot)));

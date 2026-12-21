@@ -1190,7 +1190,8 @@ impl EspeakNg {
         let head = self.pending_rate_event(rate);
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
-            .with_icon_budget(&budget);
+            .with_icon_budget(&budget)
+            .with_carried(self.carried);
         let mut held: Vec<i16> = Vec::new();
         let mut stopped = false;
         let mut delivered = 0usize;
@@ -1863,8 +1864,9 @@ impl EspeakNg {
             clauses.extend(doc.clause_codes());
         }
         let head = self.pending_rate_event(rate);
-        let synth =
-            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
+        let synth = Synthesizer::new(self.make_voice_params(&installed))
+            .with_globals(&self.call_globals())
+            .with_carried(self.carried);
         let mut stopped = false;
         let (tail, raw) = {
             let mut sink = |chunk: &[i16], _final: bool| -> bool {
@@ -1913,7 +1915,8 @@ impl EspeakNg {
         let budget = IconBudget::default();
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
-            .with_icon_budget(&budget);
+            .with_icon_budget(&budget)
+            .with_carried(self.carried);
         let Some(mut session) = synth.clause_session(&phdata) else {
             self.speak_inputs_alone(&mut next_text, rate, &mut callback)?;
             return Ok(rate);
