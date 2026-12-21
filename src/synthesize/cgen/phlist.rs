@@ -329,7 +329,9 @@ impl<'a> ListBuilder<'a> {
             return;
         }
         if c.code == PHON_END_WORD || (c.is_boundary && c.code == 0) {
-            self.start_word();
+            if !c.ends_word_before_sourceless(self.codes.get(idx + 1..).unwrap_or_default()) {
+                self.start_word();
+            }
             return;
         }
         let table = if c.voice_table {

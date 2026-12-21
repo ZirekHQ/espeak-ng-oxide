@@ -1,0 +1,145 @@
+// Issue #245: punctuation names from `AnnouncePunctuation` and `LookupCharName` have no
+// `sourceix`, so `MakePhonemeList`, `isWordEnd`, `nextPhW` and `TranslateWord2` start no word
+// at them. Expected values come from C at f0fb11a8: `-x`, `--ipa`, and `-w` PCM bytes and hash.
+
+mod repo_data;
+
+#[path = "common/mask_rows.rs"]
+mod mask_rows;
+
+use mask_rows::c_fields::{differing_fields, Expected};
+use mask_rows::{assert_rows, Row, IPA, WAV, X};
+
+/// (voice, input, `-x`, `--ipa`, PCM bytes and hash)
+type PunctRow = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    (usize, u64),
+);
+
+const PUNCT: &[PunctRow] = &[
+    (
+        "cmn",
+        "-|",
+        "(en)_| h,aI55f@55n_| (cmn)_|_|",
+        "(en) hˌaɪ5fə5n (cmn)",
+        (32252, 0xb0f10b0f20a05b4e),
+    ),
+    (
+        "sw",
+        "(+",
+        "(en) l'Eftpa#r,En (sw)_:",
+        "(en) lˈɛftpɐɹˌɛn (sw)",
+        (44782, 0xb6908c77a748c982),
+    ),
+    (
+        "cmn",
+        "(+",
+        "(en)_| l'E55ftpa#55r,E55n_| (cmn)_:_|",
+        "(en) lˈɛ5ftpɐɐɹˌɛ5n (cmn)",
+        (41738, 0x3354aca268846169),
+    ),
+    (
+        "en",
+        "_&",
+        "'Vnd3sk,o@r'amp@s,and",
+        "ˈʌndəskˌɔːɹˈampəsˌand",
+        (62802, 0xaf1a7b202b20ae76),
+    ),
+    (
+        "es",
+        "$#",
+        "d'ola**,almoaD'iJ^a",
+        "dˈolaɾˌalmoaðˈiʝa",
+        (55070, 0xa7bb9be82db733fe),
+    ),
+    (
+        "sw",
+        "-$",
+        "(en) h,aIf@n (sw)d'ola",
+        "(en) hˌaɪfən (sw)dˈola",
+        (48456, 0x0499d4a35a49cb22),
+    ),
+    (
+        "sw",
+        "(-$",
+        "(en) l'Eftpa#r,En _: h,aIf@n (sw)d'ola",
+        "(en) lˈɛftpɐɹˌɛn  hˌaɪfən (sw)dˈola",
+        (76942, 0x85b902634bd128c1),
+    ),
+    (
+        "en",
+        "100%",
+        "w'0nh'VndrI2dp3s'Ent",
+        "wˈɒnhˈʌndɹɪdpəsˈɛnt",
+        (62488, 0xd639c1c93ccea275),
+    ),
+    (
+        "de",
+        "5%",
+        "f'ynfpro:ts'Ent",
+        "fˈʏnfpɾoːtsˈɛnt",
+        (51238, 0xba9c5407a9deb7fb),
+    ),
+];
+
+const ROWS: &[Row] = &[(
+    "el",
+    "[[_^_en a _^_el]] மி",
+    "(en) a (ta) m'i(el)",
+    "(en) a (ta) mˈi(el)",
+    28210,
+    0x62d528122e8563f8,
+    0,
+    X | IPA | WAV,
+)];
+
+fn differing(args: &[&str], voice: &str, input: &str, want: &Expected<'_>) -> Vec<String> {
+    let args = [&["-v", voice][..], args].concat();
+    differing_fields(&args, voice, input, want)
+        .into_iter()
+        .map(|field| format!("{voice} {field} {input:?}"))
+        .collect()
+}
+
+/// Punctuation names glue into one word where C gives them no `sourceix`, and a word starts
+/// at a `_^_` switch word or at a word with its own source.
+#[test]
+fn punct_names_start_words_where_c_does() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
+        return;
+    }
+    let differs: Vec<String> = PUNCT
+        .iter()
+        .flat_map(|&(voice, input, x, ipa, wav)| {
+            let want = Expected {
+                x: Some(x),
+                ipa: Some(ipa),
+                wav: Some(wav),
+                events: None,
+            };
+            differing(&["--punct"], voice, input, &want)
+        })
+        .collect();
+    assert!(differs.is_empty(), "differs from C: {differs:?}");
+}
+
+/// A Greek voice announces `:` as English `colon`, then reads `மி` in Tamil. The `_^_` switch
+/// closing the English name is retargeted to Tamil and keeps its word start.
+#[test]
+fn retargeted_switch_word_keeps_its_word_start() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
+        return;
+    }
+    let want = Expected {
+        x: Some("(en) k'oUl@n (ta) m'i(el)"),
+        ipa: Some("(en) kˈəʊlən (ta) mˈi(el)"),
+        wav: Some((42108, 0xc61205ed6af4d8be)),
+        events: None,
+    };
+    let differs = differing(&["--punct=;:"], "el", ":மி", &want);
+    assert!(differs.is_empty(), "differs from C: {differs:?}");
+    assert_rows(ROWS, |row| row.7);
+}

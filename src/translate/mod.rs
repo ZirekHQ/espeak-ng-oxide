@@ -9570,6 +9570,7 @@ fn clause_spoken_flags(
             .is_some_and(|e| e.phonemes.iter().any(|&b| b != 0))
     };
     let word_before = |i: usize| spoken(i) || silent.get(i) == Some(&true);
+    let unencodable_name = |i: usize| matches!(tokens.get(i), Some(Token::InlinePhonemes(p, true)) if !p.trim().is_empty());
     let boundary = |i: usize| matches!(tokens.get(i), Some(Token::ClauseBoundary(_)));
     let mut before = Vec::with_capacity(tokens.len());
     let mut seen = false;
@@ -9581,7 +9582,7 @@ fn clause_spoken_flags(
     let mut ahead = false;
     for (i, slot) in after.iter_mut().enumerate().rev() {
         *slot = ahead;
-        ahead = !boundary(i) && (ahead || spoken(i));
+        ahead = !boundary(i) && (ahead || spoken(i) || unencodable_name(i));
     }
     (before, after)
 }
@@ -17067,13 +17068,14 @@ impl<'a> CodeBuilder<'a> {
         true
     }
 
-    /// `MakePhonemeList` drops a switch that another switch follows: here the one back to the
-    /// voice that ends the codes.
-    fn drop_closing_switch(&mut self) {
+    /// Removes the switch back to the voice that ends the codes, as `MakePhonemeList` drops a
+    /// switch that another switch follows. Returns the removed switch.
+    fn drop_closing_switch(&mut self) -> Option<PhonemeCode> {
         let lang = &self.tr.options.lang;
-        if let Some(tail) = letters::closing_marker(&self.codes, lang) {
-            self.remove_switch(tail.at());
-        }
+        let at = letters::closing_marker(&self.codes, lang)?.at();
+        let dropped = self.codes.get(at).cloned();
+        self.remove_switch(at);
+        dropped
     }
 
     /// Removes the switch at `at` and the `-g` gap of its word.
@@ -17398,11 +17400,12 @@ impl<'a> CodeBuilder<'a> {
 
     /// `joined`: no word break goes in front of the group.
     fn open_switch_group(&mut self, token_ix: usize, target: &str, name: &[u8], joined: bool) {
+        let mut reused = None;
         if self.open_switch.is_none() {
             if self.take_back_switch(target) {
                 self.open_switch = Some(target.to_string());
             } else if name.is_empty() {
-                self.drop_closing_switch();
+                reused = self.drop_closing_switch().filter(|c| c.own_word);
             }
         }
         let word_open = self
@@ -17418,7 +17421,18 @@ impl<'a> CodeBuilder<'a> {
             self.codes.push(end_word_code());
         }
         self.codes.extend(name.iter().map(|&b| plain_code(b)));
-        if self.open_switch.as_deref() != Some(target) {
+        // C's `TranslateWord2` retargets a `_^_` word's `phonSWITCH` in place, so the switch
+        // keeps that word's `sourceix` and this word starts after it.
+        if let Some(word) = reused {
+            self.codes.extend([
+                PhonemeCode {
+                    marker: switch_marker(target).marker,
+                    ..word
+                },
+                end_word_code(),
+            ]);
+            self.open_switch = Some(target.to_string());
+        } else if self.open_switch.as_deref() != Some(target) {
             self.codes.push(switch_marker(target));
             self.open_switch = Some(target.to_string());
         }
@@ -18916,10 +18930,30 @@ fn insert_word_gaps(
             typ(prev) == PH_PAUSE
                 && following.is_some_and(|k| {
                     let gap = codes.get(last + 1..k).unwrap_or_default();
-                    has_silent_mark(gap) && (has_switch(gap) || typ(code_at(codes, k)) != PH_PAUSE)
+                    let next_sourceless = codes
+                        .get(last + 1..=k)
+                        .unwrap_or_default()
+                        .iter()
+                        .any(PhonemeCode::is_sourceless);
+                    !next_sourceless
+                        && has_silent_mark(gap)
+                        && (has_switch(gap) || typ(code_at(codes, k)) != PH_PAUSE)
                 })
         };
-        if !at_clause_end && starts.get(n) != Some(&true) && !after_silent_mark() {
+        let switch_word_follows = || {
+            following.is_some_and(|k| {
+                codes
+                    .get(last + 1..k)
+                    .unwrap_or_default()
+                    .iter()
+                    .any(starts_switch_word)
+            })
+        };
+        if !at_clause_end
+            && starts.get(n) != Some(&true)
+            && !after_silent_mark()
+            && !switch_word_follows()
+        {
             continue; // not a word boundary
         }
         let next = following
@@ -18971,6 +19005,10 @@ fn gap_placements(
     let mut placed = Vec::new();
     if own_word {
         placed.push((at, insert, 0));
+        let after_switch = codes.get(at + boundaries + 1..).unwrap_or_default();
+        if opens_with_pre_pause(after_switch) || opens_sourceless_word(after_switch) {
+            return placed;
+        }
         moved = 0;
     }
     if hoist {
@@ -18978,6 +19016,29 @@ fn gap_placements(
     }
     placed.push((at, insert, moved));
     placed
+}
+
+/// Whether `after_switch` opens with a pre-pause code.
+fn opens_with_pre_pause(after_switch: &[PhonemeCode]) -> bool {
+    after_switch
+        .first()
+        .is_some_and(|c| c.marker.is_none() && !c.is_boundary && is_pre_pause_code(c.code))
+}
+
+/// Whether the first sounded code in `after_switch` has no `sourceix`.
+fn opens_sourceless_word(after_switch: &[PhonemeCode]) -> bool {
+    after_switch
+        .iter()
+        .find(|c| c.marker.is_none() && !c.is_boundary)
+        .is_some_and(PhonemeCode::is_sourceless)
+}
+
+/// Whether `c` is a `_^_` switch word read from the text, which starts a word.
+fn starts_switch_word(c: &PhonemeCode) -> bool {
+    matches!(c.marker, Some(CodeMarker::LangSwitch(_)))
+        && c.own_word
+        && c.source.is_some()
+        && !c.is_sourceless()
 }
 
 /// Applies `inserts` from the last to the first, so `inserts` must ascend by position.
@@ -20219,12 +20280,7 @@ fn apply_list_editing_instructions(
         let prev = real_code(item_before(&real, n));
         let next = real_code(real.get(n + 1));
         let next2 = real_code(real.get(n + 2));
-        let next_wordstart = real.get(n + 1).is_some_and(|&k| {
-            codes.get(i + 1..k).is_some_and(|span| {
-                span.iter()
-                    .any(|c| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD)
-            })
-        });
+        let next_wordstart = real.get(n + 1).is_some_and(|&k| crosses_word(codes, i, k));
         let next_stressed = real
             .get(n + 1)
             .is_some_and(|&k| level.get(k).is_some_and(|&l| l >= 4));
@@ -20381,12 +20437,7 @@ fn change_inserted_phonemes(codes: &mut [PhonemeCode], inserted: &[bool], phdata
             continue;
         };
         let at = |k: usize| real.get(k).map_or(0, |&j| code_at(codes, j));
-        let next_wordstart = real.get(n + 1).is_some_and(|&k| {
-            codes.get(i + 1..k).is_some_and(|span| {
-                span.iter()
-                    .any(|c| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD)
-            })
-        });
+        let next_wordstart = real.get(n + 1).is_some_and(|&k| crosses_word(codes, i, k));
         let nb = crate::synthesize::bytecode::Neighbours {
             prev: n.checked_sub(1).map_or(0, at),
             this: code_at(codes, i),
@@ -20552,13 +20603,18 @@ fn clause_break(codes: &[PhonemeCode], a: usize, b: usize) -> bool {
         .is_some_and(|span| span.iter().any(is_clause_end))
 }
 
-/// A boundary *or* an `END_WORD` between two codes means the later one
-/// starts a word, so `nextPhW` must not see through it.  Composed numbers join
-/// their parts with `END_WORD` alone.
+/// Whether a word starts between the sounds at `a` and `b`, so `nextPhW` must not see
+/// through. A boundary or an `END_WORD` starts one (composed numbers join their parts with
+/// `END_WORD` alone), unless a sourceless code follows the last break before `b`.
 fn crosses_word(codes: &[PhonemeCode], a: usize, b: usize) -> bool {
-    codes.get(a + 1..b).is_some_and(|span| {
-        span.iter()
-            .any(|c| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD)
+    let is_break = |c: &PhonemeCode| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD;
+    let span = codes.get(a + 1..b).unwrap_or_default();
+    span.iter().rposition(is_break).is_some_and(|last| {
+        !codes
+            .get(a + 1 + last..=b)
+            .unwrap_or_default()
+            .iter()
+            .any(PhonemeCode::is_sourceless)
     })
 }
 
@@ -20794,6 +20850,18 @@ impl PhonemeCode {
     /// C's `sourceix` of 0: the phoneme starts no word in the phoneme list.
     fn is_sourceless(&self) -> bool {
         self.source == Some(SourceIx::default())
+    }
+
+    /// Whether this is a `||` inside a word that starts no word: the first code in `rest` that
+    /// is not a stress mark has no `sourceix`, as `TranslateWord2` drops such a `||`.
+    pub(crate) fn ends_word_before_sourceless(&self, rest: &[PhonemeCode]) -> bool {
+        let is_stress = |c: &PhonemeCode| (PHON_STRESS_U..=PHON_STRESS_PREV).contains(&c.code);
+        self.code == PHON_END_WORD
+            && !self.is_boundary
+            && rest
+                .iter()
+                .find(|c| c.source.is_some() || !is_stress(c))
+                .is_some_and(PhonemeCode::is_sourceless)
     }
 }
 

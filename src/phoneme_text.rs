@@ -229,7 +229,10 @@ pub(crate) fn format_mnemonics_with(
     // The table the codes that follow belong to; `None` = the clause's own.
     let mut switched: Option<String> = None;
 
-    for pc in codes {
+    for (i, pc) in codes.iter().enumerate() {
+        if pc.ends_word_before_sourceless(codes.get(i + 1..).unwrap_or_default()) {
+            continue;
+        }
         if let Some(crate::translate::CodeMarker::LangSwitch(target)) = &pc.marker {
             writer.lang_switch(phdata, target, lang, pc.own_word);
             switched = (target != lang).then(|| target.to_string());

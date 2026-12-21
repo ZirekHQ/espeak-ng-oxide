@@ -204,6 +204,9 @@ pub(super) fn codes_to_ipa_with(
     // The table the codes that follow belong to; `None` = the clause's own.
     let mut switched: Option<String> = None;
     for (i, pc) in codes.iter().enumerate() {
+        if pc.ends_word_before_sourceless(codes.get(i + 1..).unwrap_or_default()) {
+            continue;
+        }
         match &pc.marker {
             Some(CodeMarker::Punctuation(c)) => writer.punctuation(*c),
             Some(CodeMarker::LangSwitch(target)) => {

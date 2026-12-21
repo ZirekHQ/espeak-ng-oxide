@@ -229,6 +229,7 @@ fn without_sourceless_gaps(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
     let sourceless = Some(super::SourceIx::default());
     let mut gap = vec![false; codes.len()];
     let is_gap = |k: &PhonemeCode| k.is_boundary && k.code == super::PHON_END_WORD;
+    let starts_word = |k: &PhonemeCode| k.own_word && k.source.is_some() && k.source != sourceless;
     if let Some(flag) = first_break_after_sourceless_opening(codes).and_then(|i| gap.get_mut(i)) {
         *flag = true;
     }
@@ -237,7 +238,7 @@ fn without_sourceless_gaps(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
             .iter()
             .take(at)
             .rev()
-            .take_while(|k| k.marker.is_some() || is_gap(k))
+            .take_while(|k| (k.marker.is_some() && !starts_word(k)) || is_gap(k))
             .count();
         let start = at - run;
         for (flag, k) in gap.iter_mut().zip(codes).skip(start).take(run) {
