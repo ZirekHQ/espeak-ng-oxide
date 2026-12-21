@@ -37,3 +37,25 @@ declarations (cbindgen cannot reproduce upstream's typedef and union layout).
 - `espeak_ng_SetOutputHooks`, `SetConstF0`, `SetRandSeed` and every
   `espeak_ng_Compile*` function except `CompileDictionary` return `ENS_NOT_SUPPORTED`.
 - Invalid pointers are not detected; null pointers return error codes.
+
+## Recording the C fixtures
+
+`capi/tests/fixtures/expected/` holds the output of `capi/tests/c/probe.c`
+linked against C `f0fb11a8` built with `USE_ASYNC=ON`, the C default where
+pthreads are available.  The C build that `tests/parity/parity.py` caches has it
+off: retrieval-mode calls then have the uid 0 and send no `MSG_TERMINATED`
+event, so the recorder refuses that build.
+
+From the repository root, with `<c>` a tree from `git archive f0fb11a8` and
+`<b>` an empty build directory, both as absolute paths:
+
+```sh
+cmake -S <c> -B <b> -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+  -DUSE_ASYNC=ON -DUSE_MBROLA=OFF -DUSE_LIBSONIC=OFF -DUSE_LIBPCAUDIO=OFF
+cmake --build <b> --target espeak-ng
+CAPI_C_BUILD=<b> CAPI_C_INCLUDE=<c>/src/include cargo test --locked --release \
+  -p espeak-ng-oxide-capi --test c_abi record_fixtures_from_c -- --ignored
+```
+
+This overwrites the tracked fixtures and the transcripts in
+`tests/fixtures/c_events/`.

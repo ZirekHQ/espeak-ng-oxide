@@ -636,9 +636,25 @@ const KEEP_RECORDED: &[&str] = &[
     "expected/events_sync_de.txt",
 ];
 
+/// Whether an `events 1` transcript comes from a C library built with `USE_ASYNC=ON`.
+///
+/// Without it, retrieval-mode calls have the uid 0 and send no `MSG_TERMINATED` event.
+fn is_async_transcript(transcript: &str) -> bool {
+    transcript.contains(" ev type=6 uid=1 ")
+}
+
+#[test]
+fn only_an_async_transcript_is_accepted_for_recording() {
+    let recorded = fixture("expected/events_retrieval.txt");
+    assert!(is_async_transcript(&recorded));
+    assert!(!is_async_transcript(&recorded.replace("uid=1", "uid=0")));
+    assert!(!is_async_transcript(&recorded.replace("type=6", "type=5")));
+}
+
 /// Records the expectations from the reference C library.  Needs
 /// `CAPI_C_BUILD` (the C build directory) and `CAPI_C_INCLUDE` (its include
-/// directory); run with `--ignored`.
+/// directory); run with `--ignored`.  `capi/README.md` has the C build
+/// commands.  Panics before it writes a fixture when C lacks `USE_ASYNC`.
 #[test]
 #[ignore]
 fn record_fixtures_from_c() {
@@ -658,6 +674,11 @@ fn record_fixtures_from_c() {
     extra.extend(libs.iter().map(String::as_str));
     extra.extend(["-lm", "-lpthread", "-lstdc++"]);
     compile_c(&manifest_dir().join("tests/c/probe.c"), &out, &extra);
+    let transcript = run_probe_with(&out, &["events", "1", "en", "0x1000", "Hi."]);
+    assert!(
+        is_async_transcript(&transcript),
+        "build C with -DUSE_ASYNC=ON to record the fixtures (see capi/README.md)"
+    );
     let recorded = scenarios().into_iter().chain(replace_trace_scenarios());
     for s in recorded.filter(|s| !KEEP_RECORDED.contains(&s.fixture)) {
         let text = run_scenario(&out, &s);

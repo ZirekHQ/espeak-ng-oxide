@@ -65,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The C API fixture recorder refuses a C library built with `USE_ASYNC=OFF`, which gives retrieval-mode events the uid 0 and sends no `MSG_TERMINATED` event. `capi/README.md` gives the C build and record commands (#261).
 - In the C API, an SSML `<voice>` that is in effect when the synth callback stops `espeak_Synth`, or that the text leaves open, stays in effect for the next calls, as in C. `espeak_GetCurrentVoice` reports it, a closing tag in a later call goes back to the voice `espeak_SetVoiceByName` selected, and the next successful `espeak_SetVoiceByName` ends it (#260).
 - `Translator::translate_ssml_continuing` keeps the tone flags in `Entering`, as C keeps `option_tone_flags` between calls: flags without a voice turn the capitals emphasis on or off, and the `intonation` keyword of the entering voice no longer replaces them (#255).
 - A word that switches language inside an SSML `<voice>` reads the phoneme table its `phonSWITCH` names, as C does, even when that table is the base voice's. Before, `-v en` with `<voice name="fr">week</voice>` read the English phonemes from the French table and rendered 3309 samples where C renders 7029. A switch back to the voice's own table counts as a switch back even when its language code differs, such as `(fr)` in the `fr-fr` voice (#246).
