@@ -8270,6 +8270,33 @@ fn abbreviation_flags(entries: &[TranslateEntry], lang: &str, dot_after_last_wor
         })
 }
 
+/// The target language and text of the word that ends the clause at `boundary`, or `None` when
+/// that word is not spoken in another language.
+fn switched_last_word<'a>(
+    tokens: &[Token],
+    entries: &'a [TranslateEntry],
+    boundary: usize,
+) -> Option<(String, &'a str)> {
+    let before = tokens.get(..boundary)?;
+    let word_last = before
+        .iter()
+        .rev()
+        .find(|t| !matches!(t, Token::Space))
+        .is_some_and(|t| matches!(t, Token::Word(_)));
+    let last = entries
+        .get(..boundary)?
+        .iter()
+        .rev()
+        .find(|e| e.kind != TranslateEntryKind::Other)
+        .filter(|e| {
+            word_last
+                && e.kind == TranslateEntryKind::LangSwitch
+                && e.switched_word.is_none()
+                && e.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH)
+        })?;
+    Some((switch_target(&last.phonemes), last.word_lower.as_deref()?))
+}
+
 pub(crate) struct TranslateEntry {
     pub(crate) phonemes: Vec<u8>,
     pub(crate) dict_flags: u32,
@@ -15772,6 +15799,9 @@ impl Translator {
             &spelled,
             &emphasized,
         );
+        if dot_after_last_word {
+            self.mark_switched_abbreviations(&tokens, &mut entries);
+        }
         let outer_continues = self.options.switched && !self.options.switched_last;
         if let Some(c) = carry {
             c.emphasis = end_emphasis;
@@ -15806,6 +15836,46 @@ impl Translator {
             start_emphasis,
             caps_emphasized,
         }
+    }
+
+    /// Gives each `.` boundary that ends on a switched word the dot flags of the language it
+    /// switched to, as C `TranslateWord2` does, so `-v ru "Mr."` takes the abbreviation pause.
+    fn mark_switched_abbreviations(&self, tokens: &[Token], entries: &mut [TranslateEntry]) {
+        for ix in 0..entries.len() {
+            let boundary = matches!(
+                tokens.get(ix),
+                Some(Token::ClauseBoundary('.' | ssml_driver::TAG_CLAUSE_END))
+            );
+            if !boundary || entries.get(ix).is_none_or(|e| e.dict_flags != 0) {
+                continue;
+            }
+            let flags = switched_last_word(tokens, entries, ix)
+                .map_or(0, |(target, word)| self.switched_dot_flags(&target, word));
+            if let Some(e) = entries.get_mut(ix) {
+                e.dict_flags = flags;
+            }
+        }
+    }
+
+    fn switched_dot_flags(&self, target: &str, word: &str) -> u32 {
+        // C `TranslateWord3` spells a one-letter switched word before a non-letter and returns 0.
+        if word.chars().nth(1).is_none() {
+            return 0;
+        }
+        let Some(tr) = self.switch_translator(target) else {
+            return 0;
+        };
+        let Ok(loaded) = tr.loaded_data() else {
+            return 0;
+        };
+        let wr = word_to_phonemes(
+            word,
+            &loaded.dict,
+            &loaded.phdata,
+            &loaded.stress_opts,
+            &tr.options,
+        );
+        wr.dict_flags & (crate::dictionary::FLAG_ALLOW_DOT | crate::dictionary::FLAG_NEEDS_DOT)
     }
 
     fn tokenize_clause_text(
@@ -16900,21 +16970,43 @@ impl<'a> CodeBuilder<'a> {
     }
 
     fn push_phoneme_input_codes(&mut self, codes: Vec<PhonemeCode>) {
+        self.close_switch_and_word();
+        self.from_dict.resize(self.codes.len(), false);
+        self.codes.extend(codes);
+        self.from_dict.resize(self.codes.len(), true);
+    }
+
+    fn close_switch_and_word(&mut self) {
         let word_open = self
             .codes
             .iter()
             .rfind(|k| k.marker.is_none())
             .is_some_and(|c| !c.is_boundary)
             && !only_pauses_since_clause_start(&self.codes);
-        if self.open_switch.take().is_some() {
-            self.codes.push(switch_marker(&self.tr.options.lang));
-        }
+        self.close_open_switch();
         if word_open {
             self.codes.push(end_word_code());
         }
-        self.from_dict.resize(self.codes.len(), false);
-        self.codes.extend(codes);
-        self.from_dict.resize(self.codes.len(), true);
+    }
+
+    fn close_open_switch(&mut self) {
+        if self.open_switch.take().is_some() {
+            self.codes.push(switch_marker(&self.tr.options.lang));
+        }
+    }
+
+    /// Announces the capital of the switched word at `token_ix` and returns the raised pitch.
+    /// A `-k1` capital sound closes the open switch and word first, as in C `TranslateWord2`.
+    fn announce_switched_capital(&mut self, token_ix: usize) -> i32 {
+        let Some(token) = self.clause.tokens.get(token_ix) else {
+            return 0;
+        };
+        let capital =
+            matches!(token, Token::Word(w) if w.chars().next().is_some_and(char::is_uppercase));
+        if capital && !self.cap_codes.is_empty() {
+            self.close_switch_and_word();
+        }
+        self.announce_capital(token)
     }
 
     /// Returns whether the word was spoken in the target language, so the token is done.
@@ -16942,7 +17034,8 @@ impl<'a> CodeBuilder<'a> {
         }
         let Some(codes) = codes else { return false };
         self.taken_by_switched_word = symbols.map_or(0, |(end, _)| end);
-        self.push_switched(token_ix, &target, codes);
+        let capital_pitch = self.announce_switched_capital(token_ix);
+        self.push_switched(token_ix, &target, codes, capital_pitch);
         true
     }
 
@@ -17069,8 +17162,18 @@ impl<'a> CodeBuilder<'a> {
         }
     }
 
-    fn push_switched(&mut self, token_ix: usize, target: &str, sw: Vec<PhonemeCode>) {
+    fn push_switched(
+        &mut self,
+        token_ix: usize,
+        target: &str,
+        sw: Vec<PhonemeCode>,
+        capital_pitch: i32,
+    ) {
         let clause = self.clause;
+        let after_capital = self
+            .codes
+            .last()
+            .is_some_and(|c| c.marker.is_none() && c.code == crate::phoneme::PHON_CAPITAL);
         let hyphen_joined = matches!(item_before(&clause.tokens, token_ix), Some(Token::WordJoin));
         if hyphen_joined
             && self
@@ -17090,14 +17193,19 @@ impl<'a> CodeBuilder<'a> {
             .and_then(|z| phonemes.get(z + 1..))
             .unwrap_or_default();
         let switches_back = !name.is_empty() || self.option_emphasis >= 3;
-        if switches_back && self.open_switch.take().is_some() {
-            self.codes.push(switch_marker(&self.tr.options.lang));
+        if switches_back {
+            self.close_open_switch();
         }
         let pause_opens_clause = self.option_emphasis >= 3 && self.pre_pause(token_ix);
-        self.open_switch_group(token_ix, target, name, hyphen_joined || pause_opens_clause);
+        let joined = hyphen_joined || pause_opens_clause || after_capital;
+        self.open_switch_group(token_ix, target, name, joined);
         // Drop the inner clause boundary; this is one word inside the outer clause.
         self.codes
             .extend(sw.into_iter().filter(|c| !(c.is_boundary && c.code == 0)));
+        if capital_pitch > 0 {
+            self.close_open_switch();
+            self.lower_capital_pitch(capital_pitch);
+        }
         let before_stream = clause
             .tokens
             .iter()
@@ -17763,22 +17871,26 @@ impl<'a> CodeBuilder<'a> {
         // carried — as in C — on a `phonPAUSE_SHORT`, which is why
         // `-k 20 "Hello World"` prints `h@l'oU_ w'3:ld_`.
         if capital_pitch > 0 {
-            self.codes.push(PhonemeCode {
-                marker: Some(CodeMarker::Embedded(EmbeddedCmd {
-                    letter: 'P',
-                    value: capital_pitch,
-                    relative: -1,
-                })),
-                ..Default::default()
-            });
-            self.codes
-                .push(plain_code(crate::phoneme::PHON_PAUSE_SHORT));
+            self.lower_capital_pitch(capital_pitch);
         }
         if !entry.phonemes.is_empty() {
             self.codes.extend(self.word_gap_codes());
         }
         // (The language's own inter-word gap is inserted later, by
         // `insert_word_gaps`, which needs the finished code list.)
+    }
+
+    fn lower_capital_pitch(&mut self, capital_pitch: i32) {
+        self.codes.push(PhonemeCode {
+            marker: Some(CodeMarker::Embedded(EmbeddedCmd {
+                letter: 'P',
+                value: capital_pitch,
+                relative: -1,
+            })),
+            ..Default::default()
+        });
+        self.codes
+            .push(plain_code(crate::phoneme::PHON_PAUSE_SHORT));
     }
 
     /// `-g` word gap: a pause phoneme (`_`) after a word.
