@@ -45,7 +45,7 @@ pub fn punct(c: u32) -> bool {
 }
 
 /// Whether `c` has Unicode general category `Cf`.
-fn format(c: char) -> bool {
+pub(crate) fn format(c: char) -> bool {
     matches!(
         c,
         '\u{ad}'

@@ -2861,7 +2861,7 @@ impl Tokenizer<'_, '_> {
                 || is_bracket(p)
                 || is_fullwidth_bracket(p)
         });
-        if self.mark_stays_text(c, apart) {
+        if self.mark_stays_text(c, previous, apart) {
             self.tokens.push(Token::Punctuation(c));
             return;
         }
@@ -2883,7 +2883,7 @@ impl Tokenizer<'_, '_> {
     }
 
     /// Whether a `.` or `:` is read as part of the clause rather than ending it.
-    fn mark_stays_text(&mut self, c: char, apart: bool) -> bool {
+    fn mark_stays_text(&mut self, c: char, previous: Option<char>, apart: bool) -> bool {
         // A ':' immediately followed by a digit is a time or ratio separator,
         // not a clause break: `apply_time_reading` makes it a word the rules
         // read in context.
@@ -2893,11 +2893,23 @@ impl Tokenizer<'_, '_> {
         // One case: a '.' immediately followed by a letter or digit is not a
         // sentence end — espeak reads it as the "dot"/"point"/"punkt" symbol
         // ("cat.Dog" → "cat dot dog", "5.and" → "five dot and").
+        let next = self.chars.peek().copied();
         c == '.'
-            && (self.chars.peek().is_some_and(|&n| dot_stays_before(n))
+            && (next.is_some_and(|n| dot_stays_before(n) && !self.dot_dropped_before(previous, n))
                 || apostrophe_s_follows(self.chars.clone())
                 || self.dot_stays_apart(apart)
                 || self.dot_after_spoken_dot())
+    }
+
+    /// C's `TranslateClause` drops a dot between a letter and a character its `IsSpace` knows,
+    /// such as U+FFF9 or a box-drawing line, unless `FLAG_NOSPACE` glues the word to punctuation
+    /// before it.
+    fn dot_dropped_before(&self, previous: Option<char>, next: char) -> bool {
+        let glued = matches!(
+            self.tokens.as_slice(),
+            [.., Token::Punctuation(p), Token::Word(_)] if !is_bracket(*p) && !is_fullwidth_bracket(*p)
+        );
+        !glued && previous.is_some_and(ucd_alpha::is_alpha) && c_words::is_space(u32::from(next))
     }
 
     fn dot_stays_apart(&self, apart: bool) -> bool {
@@ -9260,6 +9272,18 @@ fn hyphen_before_spoken_symbol(tokens: &[Token], entries: &[TranslateEntry], ix:
         && entries.get(ix + 1).is_some_and(|e| !e.phonemes.is_empty())
 }
 
+/// Whether the hyphen at `ix` is glued between a word or number and a `[[ ]]` span. C's phoneme mode
+/// starts inside the word, so the hyphen stays in it. C's spelling rules then end the word with the
+/// `-` phoneme; a word that the dictionary list pronounces drops the hyphen.
+fn hyphen_before_phoneme_span(tokens: &[Token], ix: usize) -> bool {
+    matches!(tokens.get(ix), Some(Token::Punctuation('-')))
+        && matches!(tokens.get(ix + 1), Some(Token::InlinePhonemes(..)))
+        && ix
+            .checked_sub(1)
+            .and_then(|k| tokens.get(k))
+            .is_some_and(|t| matches!(t, Token::Word(_) | Token::Number(_)))
+}
+
 /// Marks the silent words C sees: glued silent marks form one word, so only the first counts.
 fn opening_silent_words(
     tokens: &[Token],
@@ -9269,6 +9293,7 @@ fn opening_silent_words(
     let silent = |ix: usize| {
         stays_a_word(tokens, ix)
             && !hyphen_before_spoken_symbol(tokens, entries, ix)
+            && !hyphen_before_phoneme_span(tokens, ix)
             && entries.get(ix).is_some_and(|e| e.phonemes.is_empty())
             && !swallowed.get(ix).copied().unwrap_or(false)
     };
@@ -9287,8 +9312,9 @@ fn opening_silent_words(
 
 /// C gives a word with no phonemes a very short pause when an embedded command is attached to
 /// it (translate.c:649); the pause already in an emphasized word's phonemes serves instead.
-/// A bracket keeps its empty entry, whose pause the renderer builds. The returned mask marks
-/// every word carrying such a pause.
+/// A bracket keeps its empty entry, whose pause the renderer builds. A `[[ ]]` span that
+/// encodes to nothing takes the pause as its phonemes. The returned mask marks every other word
+/// carrying such a pause.
 fn carry_embedded_in_silent_words(
     tokens: &[Token],
     entries: &mut [TranslateEntry],
@@ -9317,6 +9343,12 @@ fn carry_embedded_in_silent_words(
             && !joined.get(ix).copied().unwrap_or(false)
             && entry.phonemes.is_empty()
             && !swallowed.get(ix).copied().unwrap_or(false);
+        let empty_phoneme_word = matches!(tokens.get(ix), Some(Token::InlinePhonemes(p, _)) if !p.trim().is_empty())
+            && entry.phonemes.is_empty();
+        if empty_phoneme_word && carries(ix) {
+            entry.phonemes = vec![crate::phoneme::PHON_PAUSE_VSHORT];
+            continue;
+        }
         if silent_word && !emphasized.get(ix).copied().unwrap_or(false) && carries(ix) {
             let ascii_bracket =
                 matches!(tokens.get(ix), Some(Token::Punctuation(c)) if is_bracket(*c));
@@ -12931,7 +12963,7 @@ fn is_symbol_run_char(c: char) -> bool {
     if c.is_ascii() {
         return c.is_ascii_punctuation() && !matches!(c, '.' | '-' | '\'' | '_') && !is_bracket(c);
     }
-    is_non_ascii_symbol(c) && !is_bracket(c)
+    (is_non_ascii_symbol(c) || readclause::ctype::format(c)) && !is_bracket(c)
 }
 
 /// The non-ASCII symbols (Unicode categories Sm, Sc, Sk and So outside the emoji) that C leaves
@@ -12980,13 +13012,15 @@ fn symbol_run_end(tokens: &[Token], at: usize) -> Option<usize> {
     )
 }
 
-/// A `.` that starts the clause or follows a blank, with a symbol next, opens that symbol's word:
-/// `TranslateClause` keeps it in the word buffer there (translate.c).
+/// A `.` that starts the clause or follows a blank, a word or an embedded command, with a symbol
+/// next, opens that symbol's word: `TranslateClause` keeps it in the word buffer there (translate.c).
 fn dot_opens_run(tokens: &[Token], at: usize) -> bool {
     matches!(tokens.get(at), Some(Token::Punctuation('.')))
         && matches!(
             at.checked_sub(1).and_then(|p| tokens.get(p)),
-            None | Some(Token::Space | Token::ClauseBoundary(_) | Token::Embedded(_))
+            None | Some(
+                Token::Space | Token::ClauseBoundary(_) | Token::Embedded(_) | Token::Word(_)
+            )
         )
         && tokens.get(at + 1).and_then(symbol_char).is_some()
 }
@@ -13364,7 +13398,11 @@ pub(crate) fn build_translate_entries(
     // Clause position per token, for the `$atend` / `$atstart` dictionary
     // entries: a word is "at the clause end" when no further word follows before
     // the next clause boundary (C: `word_end < translator->clause_end`).
-    let is_word = |t: &Token| matches!(t, Token::Word(_) | Token::Number(_));
+    let is_word = |t: &Token| match t {
+        Token::Word(_) | Token::Number(_) => true,
+        Token::InlinePhonemes(p, _) => !p.trim().is_empty(),
+        _ => false,
+    };
     let mut at_end = vec![false; tokens.len()];
     let mut at_start = vec![false; tokens.len()];
     let mut seen_word_in_clause = false;
@@ -13512,7 +13550,7 @@ pub(crate) fn build_translate_entries(
             }
         }
         let in_swallowed_run = token_ix < swallowed_run_end;
-        let mut run_word = (!in_swallowed_run)
+        let mut run_word = (!in_swallowed_run && dot_removed_at != Some(token_ix))
             .then(|| symbol_run_end(tokens, token_ix))
             .flatten()
             .filter(|&end| end - token_ix > 1)
@@ -16540,9 +16578,11 @@ fn is_word_token(t: &Token) -> bool {
 }
 
 /// Dotted initials are one token here but several words in C
-/// (`a . b . c .`), so `two_words_before` counts them as two.
+/// (`a . b . c .`), so `two_words_before` counts them as two. Each blank-separated word of a
+/// `[[ ]]` span is a word in C.
 fn c_word_count(t: &Token) -> usize {
     match t {
+        Token::InlinePhonemes(p, _) => p.split_whitespace().count(),
         Token::Word(w) if is_dotted_letters(w.trim_end_matches('.')) => 2,
         Token::Number(NumberToken::Ordinal(OrdinalNumber {
             marker: OrdinalMarker::Suffix(_),
@@ -17470,6 +17510,22 @@ impl<'a> CodeBuilder<'a> {
         let Some(token) = clause.tokens.get(token_ix) else {
             return;
         };
+        let after_number = matches!(
+            token_ix.checked_sub(1).and_then(|ix| clause.tokens.get(ix)),
+            Some(Token::Number(_))
+        );
+        if hyphen_before_phoneme_span(&clause.tokens, token_ix)
+            && (after_number || self.from_dict.last() != Some(&true))
+        {
+            if let Ok(loaded) = self.tr.loaded_data() {
+                self.codes
+                    .pop_if(|k| k.code == crate::phoneme::PHON_END_WORD && k.marker.is_none());
+                let hyphen = parse_inline_phonemes("-", &loaded.phdata);
+                self.codes.extend(hyphen.into_iter().map(plain_code));
+            }
+            self.from_dict.resize(self.codes.len(), false);
+            return;
+        }
         // A silent word's emphasis pause comes before the pause its bracket adds for the next one.
         let silent =
             self.option_emphasis >= 3 && self.clause.silent_words.get(token_ix) == Some(&true);
@@ -17627,17 +17683,18 @@ impl<'a> CodeBuilder<'a> {
     fn pause_at_bracket(&mut self, token_ix: usize, c: char, word_end: usize) {
         let clause = self.clause;
         let tokens = &clause.tokens;
-        // The pause joins the open run of phonemes: take back every trailing boundary
-        // (markers and a switched word's own boundary can follow the separator's) and
-        // put a single one back after the pause.
+        // The pause joins the open run of phonemes: take back every trailing boundary and put
+        // one back after the pause. Markers can follow the separator, but a `_^_` switch word
+        // of phoneme input keeps the boundary before it.
         let mut closed = false;
         while let Some(i) = self
             .codes
             .iter()
-            .rposition(|k| k.marker.is_none())
+            .rposition(|k| k.marker.is_none() || k.own_word)
             .filter(|&i| {
                 self.codes.get(i).is_some_and(|k| {
-                    (k.is_boundary || k.code == crate::phoneme::PHON_END_WORD)
+                    k.marker.is_none()
+                        && (k.is_boundary || k.code == crate::phoneme::PHON_END_WORD)
                         && k.clause_char.is_none()
                 })
             })
@@ -17912,12 +17969,15 @@ impl<'a> CodeBuilder<'a> {
 
     fn insert_pre_pause(&mut self, token_ix: usize, pre_pause: i32) -> bool {
         // The pause goes *before* the word separator, so it
-        // reads as part of the previous word (`hab'aRi_! za`).
+        // reads as part of the previous word (`hab'aRi_! za`). That word can be a `_^_` switch.
         let at = self
             .codes
             .iter()
             .rposition(|c| {
-                !c.is_boundary && c.marker.is_none() && c.code != crate::phoneme::PHON_END_WORD
+                c.own_word
+                    || (!c.is_boundary
+                        && c.marker.is_none()
+                        && c.code != crate::phoneme::PHON_END_WORD)
             })
             .map_or(0, |i| i + 1);
         let at = at + self.codes.get_mut(at..).map_or(0, lift_switch_markers);
