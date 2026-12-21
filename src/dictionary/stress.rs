@@ -328,10 +328,10 @@ impl StressOpts {
         opts.stress_flags = stress_flags_for(primary);
         // `LOPT_REDUCE`.  Italian is the only language that sets bit 0
         // ("reduce vowels even if phonemes are specified in it_list");
-        // Bulgarian, Icelandic and Russian set bit 1.
+        // Bulgarian, Icelandic and `Translator_Russian` (Russian, Ukrainian) set bit 1.
         opts.reduce = match primary {
             "it" => 1,
-            "bg" | "is" | "ru" => 2,
+            "bg" | "is" | "ru" | "uk" => 2,
             _ => 0,
         };
 
@@ -432,7 +432,7 @@ impl StressOpts {
             "pl" => opts.regressive_voicing = 0x09, // propagates through liquids/nasals
             "ru" | "uk" => {
                 // `Translator_Russian`: `LOPT_REGRESSIVE_VOICING = 0x03`, and
-                // Russian additionally sets `LOPT_REDUCE = 2`.
+                // `LOPT_REDUCE = 2` (set above).
                 opts.regressive_voicing = 0x03;
             }
             // (Turkish used to get an invented "upgrade e→E, o→O under primary

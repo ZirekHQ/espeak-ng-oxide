@@ -2,10 +2,11 @@
 //
 // C's `MakePhonemeList` runs the phoneme programs of a switched word with the clause's
 // translator, so `StressCondition` (`synthdata.c`) reads the first language's `LOPT_REDUCE`.
-// Russian sets bit 1, which treats the most stressed syllable of an unstressed word as stressed:
-// English `a#` then takes its `ChangePhoneme(a)` branch.  Expected values are what C espeak-ng
-// master (f0fb11a8) produces: `-q -x`, `-q --ipa`, the PCM of `-w` (byte count and FNV-1a 64
-// hash) and the word/sentence/end events (FNV-1a 64 hash of the transcript lines).
+// Russian and Ukrainian (`Translator_Russian`) set bit 1, which treats the most stressed
+// syllable of an unstressed word as stressed: English `a#` then takes its `ChangePhoneme(a)`
+// branch.  Expected values are what C espeak-ng master (f0fb11a8) produces: `-q -x`,
+// `-q --ipa`, the PCM of `-w` (byte count and FNV-1a 64 hash) and the word/sentence/end events
+// (FNV-1a 64 hash of the transcript lines).
 
 mod repo_data;
 
@@ -46,6 +47,26 @@ const ROWS: &[Row] = &[
         30834,
         0x447518be8cad124a,
         0x0a523904bf3660ec,
+        ALL,
+    ),
+    (
+        "uk",
+        "a b c",
+        "(en)a b'i: s'i:(uk)",
+        "(en)a bˈiː sˈiː(uk)",
+        51608,
+        0x7b7a39e51e4b5607,
+        0xe24d23e9e90908bf,
+        ALL,
+    ),
+    (
+        "uk",
+        "a foo",
+        "(en)a f'u:(uk)",
+        "(en)a fˈuː(uk)",
+        42968,
+        0x27e07aba4d30a5b5,
+        0x5647542c7a258fd5,
         ALL,
     ),
 ];
