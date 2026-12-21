@@ -387,6 +387,8 @@ pub enum OutputMode {
 pub struct EspeakNg {
     /// Active voice specification.
     voice_spec: VoiceSpec,
+    /// The voice closing tags go back to, while `voice_spec` is one an earlier call's markup left.
+    selected_voice: Option<crate::translate::ssml_driver::SelectedVoice>,
     /// Speech rate in words-per-minute.
     rate: u32,
     /// The rate was set after the current voice was selected.
@@ -506,6 +508,7 @@ impl EspeakNg {
         }
         let mut engine = EspeakNg {
             voice_spec: VoiceSpec::by_name(lang),
+            selected_voice: None,
             rate: 175,
             rate_after_voice: false,
             volume: 100,
@@ -628,6 +631,7 @@ impl EspeakNg {
     /// flags a call's markup voices left stay when they have none.
     fn voice_selected(&mut self) {
         self.globals.mark_voice_changed();
+        self.selected_voice = None;
         self.rate_after_voice = false;
         if let Some(flags) = self.globals.take_tone_flags() {
             self.tone_flags = flags;
@@ -689,6 +693,19 @@ impl EspeakNg {
         // A file passed to `set_voice_file` belonged to the previous selection.
         self.voice_file = None;
         self.voice_selected();
+    }
+
+    /// Record that this engine's voice, already selected as `in_effect` (a voice id), is one that
+    /// a `<voice>` in an earlier call left. Closing tags then go back to `selected`, the voice
+    /// selected before it, as in C. Selecting a voice ends this. The streaming calls that take
+    /// several texts ignore it.
+    pub fn set_voice_left_by_markup(&mut self, selected: &str, in_effect: &str) {
+        let spec = VoiceSpec::by_name(selected);
+        self.selected_voice = Some(crate::translate::ssml_driver::SelectedVoice {
+            lang: spec.effective_lang().to_string(),
+            variant: spec.variant.unwrap_or_default(),
+            in_effect: in_effect.to_string(),
+        });
     }
 
     /// Select a voice by detailed criteria.
@@ -1370,6 +1387,8 @@ impl EspeakNg {
             clause_tone_flags: parts.clause_tone_flags,
             voice_switched: parts.voice_switched,
             clause_voice_switched: parts.clause_voice_switched,
+            ending_voice: parts.ending_voice,
+            clause_voices: parts.clause_voices,
         })
     }
 
@@ -1491,7 +1510,11 @@ impl EspeakNg {
         let base = self.soundicon_base_dir();
         let load = soundicon_loader(&table, &base);
         let uri_hook = self.uri_hook();
-        let translate = || translator.translate_message(text, settings, reading, &load, uri_hook);
+        let selected = self.selected_voice.as_ref();
+        let translate = || {
+            translator
+                .translate_message_in_effect(text, settings, reading, &load, uri_hook, selected)
+        };
         let doc = match trace {
             Some(_) => crate::translate::replace_trace::tracing(translate)?,
             None => crate::translate::replace_trace::untraced(translate)?,
@@ -1536,6 +1559,9 @@ impl EspeakNg {
         let clause_voice_switched = (0..doc.clauses.len())
             .map(|k| doc.voice_switched_through(k))
             .collect();
+        let clause_voices = (0..doc.clauses.len())
+            .map(|k| doc.voice_through(k).map(str::to_string))
+            .collect();
         let voice_switched = doc.has_voice_switch();
         let named = raw.into_iter().map(|e| {
             use crate::synthesize::cgen::MarkerKind;
@@ -1562,6 +1588,8 @@ impl EspeakNg {
             clause_tone_flags,
             voice_switched,
             clause_voice_switched,
+            ending_voice: doc.ending_voice().map(str::to_string),
+            clause_voices,
         })
     }
 
@@ -2553,6 +2581,11 @@ pub struct MarkupSynthesis {
     pub voice_switched: bool,
     /// `voice_switched` once the reader had read each clause.
     pub clause_voice_switched: Vec<bool>,
+    /// The id of the voice the last `<voice>` or closing tag selected, which C keeps in effect
+    /// for the next call; `None` when the text selected none.
+    pub ending_voice: Option<String>,
+    /// `ending_voice` once the reader had read each clause.
+    pub clause_voices: Vec<Option<String>>,
 }
 
 struct MarkupParts {
@@ -2566,6 +2599,8 @@ struct MarkupParts {
     clause_tone_flags: Vec<Option<i32>>,
     voice_switched: bool,
     clause_voice_switched: Vec<bool>,
+    ending_voice: Option<String>,
+    clause_voices: Vec<Option<String>>,
 }
 
 const WHOLE_MARKUP: Reading<'static> = Reading {

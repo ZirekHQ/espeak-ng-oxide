@@ -55,6 +55,36 @@ impl Snapshot {
     }
 }
 
+/// The write sequences as a call starts: a callback that advances one made the later write.
+#[derive(Clone, Copy)]
+struct Written {
+    intonation: u64,
+    voice: u64,
+}
+
+impl Written {
+    fn read(settings: &Settings) -> Self {
+        Written {
+            intonation: settings.intonation_seq,
+            voice: settings.voice_seq,
+        }
+    }
+
+    /// Keeps what the markup of a call left, except where a callback wrote the setting.
+    /// `stopped` is the clause the synth callback stopped the call in.
+    fn keep_markup_state(self, s: &mut Settings, rendered: &Rendered, stopped: Option<usize>) {
+        if self.intonation == s.intonation_seq {
+            match stopped {
+                Some(clause) => ops::keep_tone_flags_through(s, rendered, clause),
+                None => ops::keep_tone_flags(s, rendered),
+            }
+        }
+        if self.voice == s.voice_seq {
+            ops::keep_markup_voice(s, rendered, stopped);
+        }
+    }
+}
+
 struct Session {
     job: Job,
     callbacks: Callbacks,
@@ -172,31 +202,26 @@ impl Session {
 
     /// One pass from the state `base`; where to restart, or `None` when done.
     ///
-    /// `intonation_before` is the sequence from before the first pass: every pass compares against
-    /// it, so a callback write in an earlier pass still counts after a [`Flow::Restart`].
+    /// `before` holds the sequences from before the first pass: every pass compares against them,
+    /// so a callback write in an earlier pass still counts after a [`Flow::Restart`].
     fn step(
         &self,
         target: Option<&Target>,
         base: &SynthGlobals,
-        intonation_before: Option<u64>,
+        before: Option<Written>,
         known: &mut Vec<i32>,
         from: usize,
     ) -> espeak_ng::Result<Option<Restart>> {
         let globals = process_globals();
         globals.restore(base);
         let (rendered, flow) = self.pass(target, known, from)?;
-        // C keeps the flags a call's markup left, unless a callback wrote `espeakINTONATION`
-        // while the call delivered audio: that later write stands as `Settings::set_param`
-        // stored it, and nothing from the rendering is kept.
+        let keep = |stopped| {
+            with_state(|s| before.map(|b| b.keep_markup_state(&mut s.settings, &rendered, stopped)))
+        };
         match flow {
             Flow::Done => {
-                with_state(|s| {
-                    // A callback that wrote the setting is the later write; the final callback
-                    // runs after the call's voice changes are undone, as C's does.
-                    if intonation_before == Some(s.settings.intonation_seq) {
-                        ops::keep_tone_flags(&mut s.settings, &rendered);
-                    }
-                });
+                // The final callback runs after the call's voice changes are undone, as in C.
+                keep(None);
                 Ok(None)
             }
             Flow::Restart(k) => Ok(Some(Restart {
@@ -206,11 +231,7 @@ impl Session {
             Flow::Stopped { clause, samples } => {
                 globals.restore(base);
                 self.settle(&rendered, known, clause, samples)?;
-                with_state(|s| {
-                    if intonation_before == Some(s.settings.intonation_seq) {
-                        ops::keep_tone_flags_through(&mut s.settings, &rendered, clause);
-                    }
-                });
+                keep(Some(clause));
                 Ok(None)
             }
         }
@@ -218,12 +239,10 @@ impl Session {
 
     fn run(&mut self, target: Option<&Target>) -> c_int {
         let mut base = process_globals().snapshot();
-        // Read once per call: a callback write during any pass is later than the intonation
-        // the call started with, including in the passes after a restart.
-        let intonation_before = with_state(|s| s.settings.intonation_seq);
+        let before = with_state(|s| Written::read(&s.settings));
         let (mut known, mut from) = (Vec::new(), 0);
         loop {
-            match self.step(target, &base, intonation_before, &mut known, from) {
+            match self.step(target, &base, before, &mut known, from) {
                 Ok(Some(at)) => {
                     from = at.clause;
                     if let Err(e) = self.resume(at, &mut base, &known) {

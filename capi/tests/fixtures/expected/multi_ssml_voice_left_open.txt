@@ -1,0 +1,24 @@
+call=1 samples=16393 fnv=1bc7ba9421651c34 rate_events=2
+current=French (France)|roa/fr
+call=3 samples=17228 fnv=4363a67e09f4be44 rate_events=0
+setvoice=2
+current=French (France)|roa/fr
+call=6 samples=17234 fnv=c79b0b69889cde33 rate_events=0
+call=7 samples=39675 fnv=2efd34824e74cd69 rate_events=1
+current=English (Great Britain)|gmw/en
+call=9 samples=19039 fnv=c416c7b6215d1f39 rate_events=0
+call=10 samples=16389 fnv=39355ad465765d07 rate_events=1
+call=11 samples=38424 fnv=7325f722139c9018 rate_events=2
+call=12 samples=33739 fnv=9dfb25ade9a22c6e rate_events=2
+call=13 samples=26779 fnv=35cae88c102509f2 rate_events=0
+current=English (Great Britain)|gmw/en
+call=15 samples=16396 fnv=a9ef598c192a244c rate_events=1
+call=17 samples=11748 fnv=efc2b4e6e772561f rate_events=1
+current=English (Great Britain)|gmw/en
+setvoice=0
+call=20 samples=11443 fnv=89c96e35665ece54 rate_events=2
+call=21 samples=14838 fnv=e258ab514cbac4b6 rate_events=1
+current=German|gmw/de
+call=24 samples=11452 fnv=f78d3cf1263b9c93 rate_events=1
+current=English (Great Britain)|gmw/en
+call=26 samples=14792 fnv=1579dbc75ed99e9b rate_events=1

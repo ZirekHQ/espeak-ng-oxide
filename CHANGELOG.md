@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The workflows pin `dtolnay/rust-toolchain` to `v1`; the previous commit had left the action's history and could be garbage-collected.
 - `set_phoneme_input` on `EspeakNg`, `AsyncSynth` and `Translator` makes translation take `[[ ]]` as phoneme input (#104).
 - `EspeakNg::synth_streaming_inputs_with_events` speaks inputs taken one at a time from an iterator, as successive `espeak_Synth` calls do: embedded commands and the synthesizer state run on from one input into the next, SSML state does not, and each input's audio reaches the callback before the next input is taken. `Synthesizer::clause_session` and `synthesize::cgen::ClauseSession` render successive batches of clauses on one carried state (#24).
+- `EspeakNg::set_voice_left_by_markup` and `Translator::translate_message_in_effect` render a call in the voice that an earlier call's `<voice>` left in effect (#260).
 - The command-line page documents `--compile`, `-X` and how to edit and test pronunciation rules (#94).
 
 ### Changed
@@ -39,6 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Breaking:** `translate::NumberGrammar` gains the public field `ideographs`, so a struct literal of it needs the field (`..NumberGrammar::default()` keeps the rest). `tokenize` and the default grammar no longer split ideographs into words; pass `NumberGrammar { ideographs: true, ..NumberGrammar::default() }` to `tokenize_opts` for that (#3).
 - **Breaking:** `translate::NumberGrammar` gains the public fields `dotless_i` and `caps_plural`, so a struct literal of it needs them (`..NumberGrammar::default()` keeps the rest) (#259).
 - **Breaking:** `translate::WordResult` gains the public field `switched_word` and `dictionary::rules::RulesResult` gains `buffer`, so struct literals of them need the field (#8).
+- **Breaking:** `MarkupSynthesis` gains the public fields `ending_voice` and `clause_voices`, so a struct literal of it needs them (#260).
 - **Breaking:** the public `STRESSPOSN_*` and `S_*` constants in `dictionary` are removed; nothing read them and their values did not match C (#152).
 - Workflows install the Rust toolchain with `rustup` instead of the `dtolnay/rust-toolchain` action, whose moving `v1` tag failed the `Zizmor` pin check.
 - `async_synth`, `dictionary::transpose`, `engine`, `phoneme::{feature,table}`, `synthesize::setlengths` and `translate::{compat,ipa_table}` deny `clippy::indexing_slicing` and `clippy::unwrap_used` again, and `dictionary::transpose` and `phoneme::table` deny `clippy::cast_possible_truncation`. A new `clippy.toml` allows both lints in tests. Output does not change (#37).
@@ -63,6 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- In the C API, an SSML `<voice>` that is in effect when the synth callback stops `espeak_Synth`, or that the text leaves open, stays in effect for the next calls, as in C. `espeak_GetCurrentVoice` reports it, a closing tag in a later call goes back to the voice `espeak_SetVoiceByName` selected, and the next successful `espeak_SetVoiceByName` ends it (#260).
 - `Translator::translate_ssml_continuing` keeps the tone flags in `Entering`, as C keeps `option_tone_flags` between calls: flags without a voice turn the capitals emphasis on or off, and the `intonation` keyword of the entering voice no longer replaces them (#255).
 - A word that switches language inside an SSML `<voice>` reads the phoneme table its `phonSWITCH` names, as C does, even when that table is the base voice's. Before, `-v en` with `<voice name="fr">week</voice>` read the English phonemes from the French table and rendered 3309 samples where C renders 7029. A switch back to the voice's own table counts as a switch back even when its language code differs, such as `(fr)` in the `fr-fr` voice (#246).
 - `--punct` names start words where C's `MakePhonemeList` does: a name has no source index, so it joins the word before it. A name after a number joins it (`100%` reads `w'0nh'VndrI2dp3s'Ent`), linking sounds see through to the next name (`_&` reads `'Vnd3sk,o@r'amp@s,and`, `-v es $#` reads `d'ola**,almoaD'iJ^a`), and a bracket's pause stays with a name that cannot be spoken in the voice (`-v sw (+`). A `_^_` switch word keeps its word start when the next word switches again, as C's `TranslateWord2` reuses its slot (`-v el '[[_^_en a _^_el]] மி'` reads `(en) a (ta) m'i(el)`) (#245).

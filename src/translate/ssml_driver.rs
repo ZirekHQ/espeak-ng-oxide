@@ -334,6 +334,25 @@ pub struct Entering {
     pub tone_flags: Option<i32>,
 }
 
+/// The voice C's `espeak_SetVoiceByName` selected, for a translator on the voice that a `<voice>`
+/// in an earlier call left in effect. C's `InitText2` keeps the selected voice as the bottom of
+/// the markup stack, so closing tags go back to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SelectedVoice {
+    pub lang: String,
+    /// The variant's name without the `+`; empty for none.
+    pub variant: String,
+    /// The id (`file` or `file+variant`) of the voice in effect.
+    pub in_effect: String,
+}
+
+/// What an earlier call left for the one that starts.
+#[derive(Clone, Copy, Default)]
+struct Opening<'a> {
+    entering: Option<&'a Entering>,
+    selected: Option<&'a SelectedVoice>,
+}
+
 /// The clauses of a markup text and the voices that translated them; voice 0 is the base.
 pub struct SsmlDocument<'a> {
     base: &'a Translator,
@@ -355,6 +374,8 @@ pub struct SsmlDocument<'a> {
     clause_voice_switched: Vec<bool>,
     /// The last voice selected by the entering voice or a `<voice>`; `None` when neither did.
     ending_voice: Option<String>,
+    /// `ending_voice` once the reader had read each clause.
+    clause_voices: Vec<Option<String>>,
     /// C's `embedded_value[EMBED_S]` after the clauses read so far.
     embedded_speed: i32,
 }
@@ -370,6 +391,15 @@ impl SsmlDocument<'_> {
     /// `espeak_Synth` starts in; `None` when no voice was ever selected.
     pub fn ending_voice(&self) -> Option<&str> {
         self.ending_voice.as_deref()
+    }
+
+    /// [`ending_voice`](Self::ending_voice) once the reader has read clause `clause`: the voice
+    /// a call that the synth callback stops in that clause leaves. Past the last clause it is the
+    /// ending voice.
+    pub fn voice_through(&self, clause: usize) -> Option<&str> {
+        self.clause_voices
+            .get(clause)
+            .map_or(self.ending_voice(), Option::as_deref)
     }
 
     /// The voice and tone flags the next call starts with.
@@ -612,7 +642,11 @@ impl Translator {
             ssml: true,
             start: None,
         };
-        self.translate_message_from(text, settings, reading, load_sound, uri_callback, entering)
+        let opening = Opening {
+            entering: Some(entering),
+            selected: None,
+        };
+        self.translate_message_from(text, settings, reading, load_sound, uri_callback, opening)
     }
 
     /// As [`translate_ssml_with_hooks`](Self::translate_ssml_with_hooks), for markup or
@@ -632,8 +666,26 @@ impl Translator {
             reading,
             load_sound,
             uri_callback,
-            &Entering::default(),
+            Opening::default(),
         )
+    }
+
+    /// As [`translate_message`](Self::translate_message), where `self` is the translator of the
+    /// voice an earlier call left in effect and closing tags go back to the `selected` voice.
+    pub fn translate_message_in_effect(
+        &self,
+        text: &str,
+        settings: SsmlSettings,
+        reading: Reading<'_>,
+        load_sound: &dyn Fn(&str) -> Option<i32>,
+        uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
+        selected: Option<&SelectedVoice>,
+    ) -> Result<SsmlDocument<'_>> {
+        let opening = Opening {
+            entering: None,
+            selected,
+        };
+        self.translate_message_from(text, settings, reading, load_sound, uri_callback, opening)
     }
 
     fn translate_message_from(
@@ -643,7 +695,7 @@ impl Translator {
         reading: Reading<'_>,
         load_sound: &dyn Fn(&str) -> Option<i32>,
         uri_callback: Option<&super::readclause::ssml_tag::UriCallback>,
-        entering: &Entering,
+        opening: Opening<'_>,
     ) -> Result<SsmlDocument<'_>> {
         // Only markup selects voices, and listing them reads every voice file.
         let (voices, all_voices) = if reading.ssml {
@@ -653,7 +705,7 @@ impl Translator {
         };
         let catalog = EntryCatalog(&all_voices);
         let env = self.ssml_env(&catalog, load_sound, uri_callback);
-        let mut state = self.opening_state(&voices, &catalog, &settings);
+        let mut state = self.opening_state(&voices, &catalog, &settings, opening.selected);
         state.skip_marker = start::skip_marker(reading.start);
         let options = ReaderOptions {
             ssml: reading.ssml,
@@ -664,7 +716,9 @@ impl Translator {
         start::arm(reading.start, &mut reader);
         let mut doc = SsmlDocument::empty(self);
         doc.embedded_speed = settings.embedded_speed.unwrap_or(settings.rate_wpm);
-        doc.read(&mut reader, reading.start, (&voices, &all_voices), entering)?;
+        let entering = opening.entering.cloned().unwrap_or_default();
+        let catalogs = (voices.as_slice(), all_voices.as_slice());
+        doc.read(&mut reader, reading.start, catalogs, &entering)?;
         Ok(doc)
     }
 
@@ -690,11 +744,21 @@ impl Translator {
         voices: &[VoiceEntry],
         catalog: &EntryCatalog<'_>,
         settings: &SsmlSettings,
+        selected: Option<&SelectedVoice>,
     ) -> SsmlState {
-        let variant = crate::voices::variant_file_name(&settings.base_variant);
-        let base = self.base_voice(voices, &settings.base_variant);
+        let (lang, variant) = selected.map_or(
+            (self.options.lang.as_str(), settings.base_variant.as_str()),
+            |s| (s.lang.as_str(), s.variant.as_str()),
+        );
+        let base = self.base_voice(voices, lang, variant);
+        let variant = crate::voices::variant_file_name(variant);
         let mut state = SsmlState::new(self.speech_defaults(settings), base, &variant);
         state.voice.current_voice_id = state.voice.voice_from_stack(catalog, 1);
+        if let Some(id) = selected.map(|s| s.in_effect.as_str()) {
+            if let Some(entry) = voice_file_entry(catalog.0, id) {
+                state.voice.voice_loaded(language_names(entry), id);
+            }
+        }
         state
     }
 
@@ -757,21 +821,17 @@ impl Translator {
     }
 
     fn own_voice_entry<'v>(&self, voices: &'v [VoiceEntry]) -> Option<&'v VoiceEntry> {
-        select_voice_by_name(voices, &self.options.lang).or_else(|| {
-            voices
-                .iter()
-                .find(|v| v.language.eq_ignore_ascii_case(&self.options.lang))
-        })
+        voice_entry_for(voices, &self.options.lang)
     }
 
     /// `SetVoiceStack` after `espeak_ng_SetVoiceByName`: the name as given, the identifier of the
     /// voice file that `LoadVoice` loaded and its language. The variant file's `gender` line sets
     /// the gender `espeak_GetCurrentVoice` reports.
-    fn base_voice(&self, voices: &[VoiceEntry], variant: &str) -> BaseVoice {
-        let entry = self.own_voice_entry(voices);
+    fn base_voice(&self, voices: &[VoiceEntry], lang: &str, variant: &str) -> BaseVoice {
+        let entry = voice_entry_for(voices, lang);
         let languages = entry
             .map(|v| v.languages.iter().map(|(l, _)| l.clone()).collect())
-            .unwrap_or_else(|| vec![self.options.lang.clone()]);
+            .unwrap_or_else(|| vec![lang.to_string()]);
         let with_variant = |stem: &str, v: &str| {
             if variant.is_empty() {
                 stem.to_string()
@@ -784,7 +844,7 @@ impl Translator {
         BaseVoice {
             identifier: entry
                 .map(|v| with_variant(&v.file, &crate::voices::variant_file_name(variant))),
-            name: with_variant(&self.options.lang, variant),
+            name: with_variant(lang, variant),
             languages,
             current_gender: file.map(|v| variant_gender(v.gender)),
             ..BaseVoice::default()
@@ -894,6 +954,7 @@ impl<'a> SsmlDocument<'a> {
             voice_switched: false,
             clause_voice_switched: Vec::new(),
             ending_voice: None,
+            clause_voices: Vec::new(),
             embedded_speed: SsmlSettings::default().rate_wpm,
         }
     }
@@ -917,6 +978,7 @@ impl<'a> SsmlDocument<'a> {
             self.clauses.push(translated);
             self.clause_tone_flags.push(self.tone_flags);
             self.clause_voice_switched.push(self.voice_switched);
+            self.clause_voices.push(self.ending_voice.clone());
             crate::dictionary::rules::trace_clause_end();
         }
         self.names = reader.tags_mut().state.names.clone();
@@ -1058,6 +1120,14 @@ impl<'a> SsmlDocument<'a> {
             .own_voice_entry(voices)
             .is_some_and(|v| v.file == file)
     }
+}
+
+fn voice_entry_for<'v>(voices: &'v [VoiceEntry], lang: &str) -> Option<&'v VoiceEntry> {
+    select_voice_by_name(voices, lang).or_else(|| {
+        voices
+            .iter()
+            .find(|v| v.language.eq_ignore_ascii_case(lang))
+    })
 }
 
 /// The voice file a voice id (`file` or `file+variant`) names.

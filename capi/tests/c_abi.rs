@@ -330,6 +330,72 @@ const SSML_FR: &str = r#"<speak><voice name="fr">Bonjour.</voice></speak>"#;
 const SSML_DE: &str = r#"<speak><voice name="de">Guten Tag.</voice></speak>"#;
 const SSML_PL: &str = r#"<speak><voice name="pl">tak.</voice></speak>"#;
 const SSML_CAPS: &str = "<speak>HELLO there now.</speak>";
+const SSML_FR_OPEN: &str = r#"<speak><voice name="fr">Hello. Again."#;
+const DE_TEXT: &str = "Das ist ein Test.";
+
+fn markup_voice_scenarios() -> Vec<Scenario> {
+    vec![
+        Scenario {
+            fixture: "expected/multi_ssml_voice_after_stop.txt",
+            args: args(&[
+                "multi",
+                "en",
+                "0x10",
+                "!0",
+                SSML_FR,
+                "?",
+                DE_TEXT,
+                "~0",
+                DE_TEXT,
+                "~0x10",
+                "<speak>Das ist ein Test.</speak>",
+                "?",
+                "@en",
+                "?",
+                DE_TEXT,
+                "!20000",
+                r#"<speak><voice name="fr">Bonjour. Encore une fois. Et encore.</voice> Hello. There.</speak>"#,
+                "?",
+                DE_TEXT,
+            ]),
+        },
+        Scenario {
+            fixture: "expected/multi_ssml_voice_left_open.txt",
+            args: args(&[
+                "multi",
+                "en",
+                "0x10",
+                "+R=200",
+                SSML_FR_OPEN,
+                "?",
+                DE_TEXT,
+                "@nosuch",
+                "?",
+                DE_TEXT,
+                "<speak>One two.</voice> Three four. Five.</speak>",
+                "?",
+                DE_TEXT,
+                SSML_FR_OPEN,
+                r#"<speak>One two. <voice name="de">Guten Tag.</voice> Three four.</speak>"#,
+                r#"<speak>One two. <voice name="fr">Bonjour.</voice> Three four.</speak>"#,
+                r#"<speak xml:lang="en">One two. Three.</speak>"#,
+                "?",
+                SSML_FR_OPEN,
+                "+R=250",
+                "<speak>One two.</speak>",
+                "?",
+                "@de",
+                SSML_FR_OPEN,
+                "<speak>Eins.</voice> Zwei.</speak>",
+                "?",
+                "^en",
+                SSML_FR_OPEN,
+                "?",
+                DE_TEXT,
+            ]),
+        },
+    ]
+}
 
 fn scenarios() -> Vec<Scenario> {
     let mut list = vec![
@@ -411,6 +477,7 @@ fn scenarios() -> Vec<Scenario> {
             args: args(&["wav", lang, "0x1000", text]),
         });
     }
+    list.extend(markup_voice_scenarios());
     list.extend(final_pause_scenarios());
     list.extend(closing_quote_scenarios());
     list.extend(event_scenarios());
@@ -501,6 +568,16 @@ fn a_call_after_a_stop_in_an_ssml_voice_renders_like_c() {
     ] {
         assert_scenario(fixture);
     }
+}
+
+#[test]
+fn an_ssml_voice_at_a_stop_point_stays_in_effect_like_c() {
+    assert_scenario("expected/multi_ssml_voice_after_stop.txt");
+}
+
+#[test]
+fn an_ssml_voice_left_open_stays_in_effect_like_c() {
+    assert_scenario("expected/multi_ssml_voice_left_open.txt");
 }
 
 /// `pl` has `intonation 2`, which clears the caps flag when its `<voice>` loads.

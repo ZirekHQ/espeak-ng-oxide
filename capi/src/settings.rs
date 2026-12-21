@@ -31,6 +31,11 @@ pub struct Settings {
     pub data_dir: PathBuf,
     pub voice: String,
     pub voice_file: Option<VoiceEntry>,
+    /// Set while `voice` is one a `<voice>` in an earlier call's text left in effect.
+    pub markup_voice: Option<MarkupVoice>,
+    /// Bumped on every voice selection, so a call can tell whether a callback selected one while
+    /// it delivered audio.
+    pub voice_seq: u64,
     /// What `espeak_GetCurrentVoice` reports once a voice has been selected.
     pub current: Option<VoiceEntry>,
     pub params: [i32; N_SPEECH_PARAM],
@@ -57,6 +62,15 @@ pub struct Settings {
     pub rate_after_voice: bool,
 }
 
+/// The voice C's `LoadVoiceVariant` loaded for a `<voice>` and that stays in effect after the call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarkupVoice {
+    /// The voice selected through the API, to which closing tags in later calls go back.
+    pub selected: String,
+    /// The voice file, with any `+variant`.
+    pub id: String,
+}
+
 /// What the engine must replay to reach C's state after `espeak_SetParameter(espeakINTONATION)`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Intonation {
@@ -77,6 +91,8 @@ impl Settings {
             data_dir,
             voice: "en".to_string(),
             voice_file: None,
+            markup_voice: None,
+            voice_seq: 0,
             current: None,
             params: PARAM_DEFAULTS,
             punct_list: Vec::new(),
@@ -203,6 +219,8 @@ impl Settings {
             (None, None) => {}
         }
         self.intonation_seq = self.intonation_seq.wrapping_add(1);
+        self.voice_seq = self.voice_seq.wrapping_add(1);
+        self.markup_voice = None;
         self.rate_after_voice = false;
         true
     }
@@ -228,6 +246,9 @@ impl Settings {
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
         let mut engine = EspeakNg::with_data_dir(&self.voice, &self.data_dir)?;
         engine.set_voice_file(self.voice_file.clone());
+        if let Some(left) = &self.markup_voice {
+            engine.set_voice_left_by_markup(&left.selected, &left.id);
+        }
         // Before the shared state: a rate set here would count as a new `espeak_SetParameter`
         // and drop the speed the last call carried.
         self.set_speech_params(&mut engine);
@@ -307,6 +328,8 @@ mod tests {
                 clause_tone_flags: vec![None; switched.len()],
                 voice_switched: switched.iter().any(|&s| s),
                 clause_voice_switched: switched,
+                ending_voice: None,
+                clause_voices: Vec::new(),
             }),
         }
     }
