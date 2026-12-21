@@ -16,7 +16,7 @@ mod repo_data;
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 
-use mask_rows::{assert_rows, Row, ALL, EVENTS, WAV, X};
+use mask_rows::{assert_rows, Row, ALL, EVENTS, X};
 
 const ROWS: &[Row] = &[
     (
@@ -2302,21 +2302,17 @@ const ROWS: &[Row] = &[
 ];
 
 /// Fields this port does not reproduce, for causes outside the embedded command:
-/// - `a` and `b` in ru, uk and cmn read differently from C with or without the command
+/// - `a` and `b` in uk and cmn read differently from C with or without the command
 ///   (the `(en)` switch markers).
 /// - ja, ru and uk differ when a command sits between two words of another language (the
 ///   switch back to the first language) and in the word event that follows a command.
 /// - en `a` before a number: C stresses it after a command (`,eI`), the port does not.
 const UNMATCHED: &[(&str, &str, u8)] = &[
     ("en", "a \u{1}S5 b", ALL),
-    ("ru", "a \u{1}B0 b", ALL),
-    ("ru", "a \u{1}B. b", ALL),
-    ("ru", "\u{1}T7 b a", X | WAV | EVENTS),
     ("ru", "a \u{1}R b", ALL),
     ("ru", "\u{1}B1 \u{1}P a", EVENTS),
     ("uk", "a \u{1}B0 b", ALL),
     ("uk", "a \u{1}B. b", ALL),
-    ("uk", "\u{1}T7 b a", X | WAV | EVENTS),
     ("uk", "a \u{1}R b", ALL),
     ("uk", "\u{1}B1 \u{1}P a", EVENTS),
     ("ja", "ab \u{1}B0cd", ALL),

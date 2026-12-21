@@ -15511,14 +15511,8 @@ impl Translator {
         .is_some_and(|r| r.skipwords == 1 && !r.phonemes.is_empty())
     }
 
-    /// Run the phoneme programs over a letter name taken straight from the list:
-    /// English `f` is stored as `E2f`, and only the program turns `E2` into `E`.
-    fn resolve_programs(&self, codes: &mut Vec<PhonemeCode>) {
-        self.resolve_programs_marked(codes, false);
-    }
-
-    /// Seeds every mark with `from_dict`. Pass `true` for phoneme input, where C sets
-    /// `SFLAG_DICTIONARY` and keeps a vowel unreduced.
+    /// Runs the phoneme programs over `codes`, every mark seeded with `from_dict`. Pass
+    /// `true` for phoneme input, where C sets `SFLAG_DICTIONARY` and keeps a vowel unreduced.
     fn resolve_programs_marked(&self, codes: &mut Vec<PhonemeCode>, from_dict: bool) {
         if let Ok(loaded) = self.loaded_data() {
             let marks = vec![from_dict; codes.len()];
@@ -15680,10 +15674,17 @@ impl Translator {
         Ok(self.plain_document(text)?.ipa_lines(false)?.join("\n"))
     }
 
-    /// A word reached through `phonSWITCH`, in this voice. It may not switch again, and
-    /// it ends no clause.
-    pub(crate) fn translate_switched_word(&self, text: &str) -> Result<Vec<PhonemeCode>> {
-        self.translate_one_clause(text, false, false, None, None, None)
+    /// A word reached through `phonSWITCH`, in this voice, with its dictionary marks. It may
+    /// not switch again, and `finish_clause` does not run on it. `finish_switched_words` runs
+    /// its passes with the rest of its region.
+    fn build_switched_word(&self, text: &str) -> Result<(Vec<PhonemeCode>, Vec<bool>)> {
+        let loaded = self.loaded_data()?;
+        let clause = self.prepare_clause(&loaded, text, None);
+        let built = CodeBuilder::new(self, &loaded, &clause, self.capital_codes(), false, false)
+            .build(false);
+        let mut from_dict = built.from_dict;
+        from_dict.resize(built.codes.len(), false);
+        Ok((built.codes, from_dict))
     }
 
     /// One clause as the clause reader ended it (C `TranslateClause` on `source[]`):
@@ -15731,7 +15732,7 @@ impl Translator {
             &loaded,
             &self.shared.alts,
             (built.codes, built.from_dict),
-            &built.switched,
+            (&built.switched, &built.words),
             no_tonic,
         );
         marks.apply(&out, track);
@@ -15974,7 +15975,7 @@ impl Translator {
         loaded: &LoadedData,
         alts: &letters::AltLangs,
         (codes, from_dict): (Vec<PhonemeCode>, Vec<bool>),
-        switched: &ClauseTables,
+        (switched, words): (&ClauseTables, &SwitchedWords),
         no_tonic: bool,
     ) -> Vec<PhonemeCode> {
         let tone = |codes, flags, in_switched| {
@@ -15988,43 +15989,52 @@ impl Translator {
             )
         };
         if !crate::dictionary::rules::default_tone_language(&self.options.lang) {
-            let out = self.finish_voice_runs(loaded, codes, &from_dict, switched);
+            let out = self.finish_voice_runs(loaded, codes, &from_dict, (switched, words));
             return self.finish_clause(loaded, alts, out, switched, no_tonic);
         }
         let (codes, from_dict) = tone(codes, from_dict, false);
-        let out = self.finish_voice_runs(loaded, codes, &from_dict, switched);
+        let out = self.finish_voice_runs(loaded, codes, &from_dict, (switched, words));
         let (out, _) = tone(out, Vec::new(), true);
         self.finish_clause(loaded, alts, out, switched, no_tonic)
     }
 
     /// The post-passes resolve codes against *this* clause's phoneme table, so
     /// they skip anything inside a `phonSWITCH` region: those codes belong to the
-    /// switched language's table. A region that phoneme input switched gets that table's
-    /// passes in `finish_switched_run`.
+    /// switched language's table. `finish_switched_run` gives a switched region that
+    /// table's passes.
     fn finish_voice_runs(
         &self,
         loaded: &LoadedData,
         codes: Vec<PhonemeCode>,
         from_dict: &[bool],
-        switched: &ClauseTables,
+        (switched, words): (&ClauseTables, &SwitchedWords),
     ) -> Vec<PhonemeCode> {
         let mut out: Vec<PhonemeCode> = Vec::with_capacity(codes.len());
         let mut own: Vec<PhonemeCode> = Vec::new();
         let mut own_flags: Vec<bool> = Vec::new();
         let mut region: Vec<PhonemeCode> = Vec::new();
         let mut region_flags: Vec<bool> = Vec::new();
-        let mut region_table: Option<&LoadedData> = None;
+        let mut region_pass: Option<RegionPass> = None;
         let mut in_switch = false;
+        let reduce = loaded.stress_opts.reduce;
+        let last_opening = last_switch_to_each_target(&codes);
+        let word_by_word = self.options.word_gap > 0
+            || (self.inserts_word_gaps(loaded) && loaded.stress_opts.word_gap & 7 != 0);
         for (ix, c) in codes.into_iter().enumerate() {
             if let Some(CodeMarker::LangSwitch(target)) = &c.marker {
                 self.finish_own_run(loaded, &mut own, &mut own_flags, &mut out);
-                self.finish_switched_run(region_table, (&mut region, &mut region_flags), &mut out);
+                let run = (&mut region, &mut region_flags);
+                self.finish_switched_run(region_pass, reduce, run, &mut out);
                 in_switch = *target != self.options.lang;
-                let by_phonemes = in_switch && c.own_word;
-                region_table = switched
-                    .get(target)
-                    .filter(|_| by_phonemes)
-                    .map(|t| t.as_ref());
+                let run = SwitchedRun {
+                    last: last_opening.get(target) == Some(&ix),
+                    word_by_word,
+                };
+                region_pass = match (in_switch, c.own_word) {
+                    (false, _) => None,
+                    (true, true) => switched.get(target).map(|t| RegionPass::Table(t)),
+                    (true, false) => words.get(target).map(|tr| RegionPass::Words(tr, run)),
+                };
                 out.push(c);
                 continue;
             }
@@ -16038,24 +16048,81 @@ impl Translator {
             }
         }
         self.finish_own_run(loaded, &mut own, &mut own_flags, &mut out);
-        self.finish_switched_run(region_table, (&mut region, &mut region_flags), &mut out);
+        self.finish_switched_run(
+            region_pass,
+            reduce,
+            (&mut region, &mut region_flags),
+            &mut out,
+        );
         out
     }
 
-    /// Moves a switched region to `out`. A region that phoneme input switched to `table` takes
-    /// that table's passes over all its words, text words included, as C's `MakePhonemeList`
-    /// reads the whole list with the table selected; another region is already finished.
+    /// Moves a switched region to `out` after the passes of its language, which C's
+    /// `MakePhonemeList` runs over the whole list with this clause's `LOPT_REDUCE`.
     fn finish_switched_run(
         &self,
-        table: Option<&LoadedData>,
+        pass: Option<RegionPass>,
+        reduce: u32,
         (region, flags): (&mut Vec<PhonemeCode>, &mut Vec<bool>),
         out: &mut Vec<PhonemeCode>,
     ) {
-        if let Some(loaded) = table {
-            self.run_own_passes(loaded, region, flags);
+        match pass {
+            Some(RegionPass::Table(loaded)) => {
+                self.run_own_passes(loaded, region, flags, reduce);
+                out.append(region);
+            }
+            Some(RegionPass::Words(tr, run)) => {
+                let (words, marks) = (std::mem::take(region), std::mem::take(flags));
+                let runs = if run.word_by_word {
+                    split_into_words(words, marks)
+                } else {
+                    vec![(words, marks)]
+                };
+                let count = runs.len();
+                for (k, (words, marks)) in runs.into_iter().enumerate() {
+                    let last = run.last && k + 1 == count;
+                    out.extend(tr.finish_switched_words(words, marks, (reduce, last)));
+                }
+            }
+            None => out.append(region),
         }
-        out.append(region);
         flags.clear();
+    }
+
+    /// The passes C's `MakePhonemeList` gives the words this switched translator read for
+    /// another language's clause, as one run. `reduce` is that clause language's
+    /// `LOPT_REDUCE`; `last` says no later run in the clause switches to this language.
+    fn finish_switched_words(
+        &self,
+        codes: Vec<PhonemeCode>,
+        flags: Vec<bool>,
+        (reduce, last): (u32, bool),
+    ) -> Vec<PhonemeCode> {
+        let Ok(loaded) = self.loaded_data() else {
+            return codes;
+        };
+        let alts = &self.shared.alts;
+        let (mut codes, mut flags) =
+            if crate::dictionary::rules::default_tone_language(&self.options.lang) {
+                tone_every_table(
+                    codes,
+                    flags,
+                    &self.options.lang,
+                    &loaded.phdata,
+                    alts,
+                    false,
+                )
+            } else {
+                (codes, flags)
+            };
+        flags.resize(codes.len(), false);
+        codes.insert(0, plain_code(crate::phoneme::PHON_SWITCH));
+        flags.insert(0, false);
+        self.run_own_passes(&loaded, &mut codes, &mut flags, reduce);
+        if codes.first().map(|c| c.code) == Some(crate::phoneme::PHON_SWITCH) {
+            codes.remove(0);
+        }
+        self.finish_clause(&loaded, alts, codes, &ClauseTables::new(), !last)
     }
 
     /// The voice's own `replace` substitutions match the phonemes the rules
@@ -16077,7 +16144,7 @@ impl Translator {
             own.insert(0, plain_code(crate::phoneme::PHON_SWITCH));
             own_flags.insert(0, false);
         }
-        self.run_own_passes(loaded, own, own_flags);
+        self.run_own_passes(loaded, own, own_flags, loaded.stress_opts.reduce);
         if opens_switch && own.first().map(|c| c.code) == Some(crate::phoneme::PHON_SWITCH) {
             own.remove(0);
         }
@@ -16090,19 +16157,29 @@ impl Translator {
         loaded: &LoadedData,
         own: &mut Vec<PhonemeCode>,
         own_flags: &mut Vec<bool>,
+        reduce: u32,
     ) {
         let (phdata, stress_opts) = (&loaded.phdata, &loaded.stress_opts);
         collapse_repeated_lengthen(own, own_flags);
         apply_voice_replacements(own, phdata, &loaded.replacements);
         own_flags.resize(own.len(), false);
         double_lengthened_consonants(own, own_flags, phdata);
-        resolve_virtual_phonemes_in_codes(own, phdata, own_flags, stress_opts.reduce);
+        resolve_virtual_phonemes_in_codes(own, phdata, own_flags, reduce);
         drop_default_tone_of_lost_vowel(own, own_flags, phdata);
         apply_list_editing_instructions(own, phdata, stress_opts.vowel_pause, stress_opts.word_gap);
         drop_syllabic_after_vowel(own, phdata);
         if primary_bcp47_subtag(&loaded.lang) == "fr" {
             drop_unsurfaced_liaison(own, phdata);
         }
+    }
+
+    /// Whether `finish_clause` puts pauses between this clause's words. C's
+    /// `MakePhonemeList` places them before a word's programs read the next word.
+    fn inserts_word_gaps(&self, loaded: &LoadedData) -> bool {
+        let opts = &loaded.stress_opts;
+        self.options.word_gap == 0
+            && !self.options.switched
+            && (opts.vowel_pause != 0 || opts.word_gap & 7 != 0)
     }
 
     fn finish_clause(
@@ -16129,7 +16206,7 @@ impl Translator {
             );
         }
         // The inter-word pause insertion runs over the finished list.
-        if self.options.word_gap == 0 && !self.options.switched {
+        if self.inserts_word_gaps(loaded) {
             insert_word_gaps(
                 &mut out,
                 phdata,
@@ -16250,6 +16327,7 @@ struct BuiltCodes {
     /// The pauses the word-level `pre_pause` put in front of each token's own phonemes.
     pre_pauses: std::collections::HashMap<usize, PrePause>,
     switched: ClauseTables,
+    words: SwitchedWords,
 }
 
 /// The pauses in front of a word: they carry no word start (`plist2` points past them).
@@ -16514,19 +16592,19 @@ fn spells_lone_letter(letter: char, next: Option<char>) -> bool {
     next.is_none_or(|n| !n.is_alphabetic() || alphabet(letter) != alphabet(n))
 }
 
-fn named_codes(tr: &Translator, ph: &[u8]) -> Vec<PhonemeCode> {
-    let mut named = ph
+fn named_codes(ph: &[u8]) -> (Vec<PhonemeCode>, Vec<bool>) {
+    let named = ph
         .iter()
         .filter(|&&b| b != 0)
         .map(|&b| plain_code(b))
         .collect::<Vec<_>>();
-    tr.resolve_programs(&mut named);
-    named
+    (named, Vec::new())
 }
 
-/// The words of a `phonSWITCH` entry as the target language translated them.
+/// The words of a `phonSWITCH` entry as the target language translated them, with their
+/// dictionary marks.
 struct Switched {
-    codes: Option<Vec<PhonemeCode>>,
+    codes: Option<(Vec<PhonemeCode>, Vec<bool>)>,
     said_nothing: bool,
     symbols: Option<(usize, String)>,
 }
@@ -16657,6 +16735,7 @@ impl<'a> CodeBuilder<'a> {
             from_dict: self.from_dict,
             owners: self.owners,
             pre_pauses: self.pre_pauses,
+            words: self.switch_cache,
         }
     }
 
@@ -17141,10 +17220,10 @@ impl<'a> CodeBuilder<'a> {
             (None, Some(raw)) => self
                 .switch_cache
                 .get(target)
-                .and_then(|tr| tr.switched_raw_word(raw).map(|ph| named_codes(tr, &ph))),
+                .and_then(|tr| tr.switched_raw_word(raw).map(|ph| named_codes(&ph))),
             (None, None) if kept_apostrophe => self.switch_cache.get(target).and_then(|tr| {
                 tr.kept_apostrophe_word(cased_word)
-                    .map(|ph| named_codes(tr, &ph))
+                    .map(|ph| named_codes(&ph))
             }),
             (Some(c), _) => self.switch_cache.get(target).and_then(|tr| {
                 let mut ph = self
@@ -17155,19 +17234,20 @@ impl<'a> CodeBuilder<'a> {
                 if tr.switched_emphasized && !tokens.get(token_ix).is_some_and(is_word_token) {
                     emphasize_word(&mut ph, &tr.loaded_data().ok()?.phdata);
                 }
-                Some(named_codes(tr, &ph))
+                Some(named_codes(&ph))
             }),
             // Switching is off here: a switched word may not switch again.
             (None, None) => self
                 .switch_cache
                 .get(target)
-                .and_then(|tr| tr.translate_switched_word(&switched_text).ok()),
+                .and_then(|tr| tr.build_switched_word(&switched_text).ok()),
         };
         // A switch whose target says nothing leaves no markers:
         // they would print as an empty `(en)(ru)` pair.
-        let speaks =
-            |codes: &Vec<PhonemeCode>| codes.iter().any(|c| !c.is_boundary && c.marker.is_none());
-        let said_nothing = char_name.is_none() && sw.as_ref().is_some_and(|codes| !speaks(codes));
+        let speaks = |(codes, _): &(Vec<PhonemeCode>, Vec<bool>)| {
+            codes.iter().any(|c| !c.is_boundary && c.marker.is_none())
+        };
+        let said_nothing = char_name.is_none() && sw.as_ref().is_some_and(|sw| !speaks(sw));
         Switched {
             codes: sw.filter(speaks),
             said_nothing,
@@ -17179,7 +17259,7 @@ impl<'a> CodeBuilder<'a> {
         &mut self,
         token_ix: usize,
         target: &str,
-        sw: Vec<PhonemeCode>,
+        (sw, marks): (Vec<PhonemeCode>, Vec<bool>),
         capital_pitch: i32,
     ) {
         let clause = self.clause;
@@ -17213,8 +17293,14 @@ impl<'a> CodeBuilder<'a> {
         let joined = hyphen_joined || pause_opens_clause || after_capital;
         self.open_switch_group(token_ix, target, name, joined);
         // Drop the inner clause boundary; this is one word inside the outer clause.
-        self.codes
-            .extend(sw.into_iter().filter(|c| !(c.is_boundary && c.code == 0)));
+        self.from_dict.resize(self.codes.len(), false);
+        let marked = sw
+            .into_iter()
+            .zip(marks.into_iter().chain(std::iter::repeat(false)));
+        for (c, mark) in marked.filter(|(c, _)| !(c.is_boundary && c.code == 0)) {
+            self.codes.push(c);
+            self.from_dict.push(mark);
+        }
         if capital_pitch > 0 {
             self.close_open_switch();
             self.lower_capital_pitch(capital_pitch);
@@ -19348,38 +19434,61 @@ fn stress_levels_by(
 
     // The word's maximum, broadcast back over the word.
     let mut wordstress = vec![0u8; codes.len()];
+    for (words, max) in word_stress_groups(codes, &level) {
+        for range in words {
+            if let Some(word) = wordstress.get_mut(range) {
+                word.fill(max.unwrap_or(4));
+            }
+        }
+    }
+    (level, wordstress)
+}
+
+type WordStressGroup = (Vec<std::ops::Range<usize>>, Option<u8>);
+
+/// The words that share one `wordstress`, with their highest level. C's `MakePhonemeList`
+/// groups them by `sourceix`, so a sourceless word after the first word with a source joins
+/// the word before it; a sourceless word before that takes level 0.
+fn word_stress_groups(codes: &[PhonemeCode], level: &[u8]) -> Vec<WordStressGroup> {
     let word_ends = codes
         .iter()
         .enumerate()
         .filter(|(_, c)| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD)
         .map(|(i, _)| i)
         .chain([codes.len()]);
+    let mut groups: Vec<WordStressGroup> = Vec::new();
     let mut start = 0usize;
     let mut before_first_word = true;
     for end in word_ends {
+        let range = start..end;
+        start = end + 1;
+        if range.is_empty() {
+            continue;
+        }
         let max = level
-            .get(start..end)
+            .get(range.clone())
             .unwrap_or_default()
             .iter()
             .filter(|&&l| l != NO_STRESS_LEVEL)
             .copied()
             .max();
         let sourceless = codes
-            .get(start..end)
+            .get(range.clone())
             .unwrap_or_default()
             .iter()
             .any(PhonemeCode::is_sourceless);
         before_first_word &= sourceless || max.is_none();
-        if let Some(word) = wordstress.get_mut(start..end) {
-            word.fill(if before_first_word && sourceless {
-                0
-            } else {
-                max.unwrap_or(4)
-            });
+        let joined = groups
+            .last_mut()
+            .filter(|_| sourceless && !before_first_word);
+        if let Some((words, group_max)) = joined {
+            words.push(range);
+            *group_max = (*group_max).max(max);
+        } else {
+            groups.push((vec![range], if sourceless { Some(0) } else { max }));
         }
-        start = end + 1;
     }
-    (level, wordstress)
+    groups
 }
 
 /// C `CalcPitches`: an emphasized syllable (stress 6) lowers the nearest primary stress among
@@ -19655,6 +19764,59 @@ fn own_language_mask(codes: &[PhonemeCode], lang: &str) -> Vec<bool> {
 
 /// The loaded data of each table a clause switches to, by the name its switch markers carry.
 type ClauseTables = std::collections::HashMap<String, std::sync::Arc<LoadedData>>;
+
+/// The translators that read a clause's switched text words, by switch target.
+type SwitchedWords = std::collections::HashMap<String, Translator>;
+
+/// What finishes a switched region: the table phoneme input switched to, or the translator
+/// that read its text words.
+#[derive(Clone, Copy)]
+enum RegionPass<'a> {
+    Table(&'a LoadedData),
+    Words(&'a Translator, SwitchedRun),
+}
+
+#[derive(Clone, Copy)]
+struct SwitchedRun {
+    /// No later region of the clause switches to the same translator.
+    last: bool,
+    /// The clause puts a pause at every word boundary (`-g`, or the language's own
+    /// `word_gap`), so each word takes its passes alone.
+    word_by_word: bool,
+}
+
+/// Splits `codes` after each word end, keeping each code's mark with it.
+fn split_into_words(
+    codes: Vec<PhonemeCode>,
+    marks: Vec<bool>,
+) -> Vec<(Vec<PhonemeCode>, Vec<bool>)> {
+    let mut words: Vec<(Vec<PhonemeCode>, Vec<bool>)> = vec![(Vec::new(), Vec::new())];
+    let mut ended = false;
+    let marks = marks.into_iter().chain(std::iter::repeat(false));
+    for (c, mark) in codes.into_iter().zip(marks) {
+        let ends = c.is_boundary || c.code == crate::phoneme::PHON_END_WORD;
+        if ended && !ends {
+            words.push((Vec::new(), Vec::new()));
+        }
+        ended = ends;
+        if let Some((codes, marks)) = words.last_mut() {
+            codes.push(c);
+            marks.push(mark);
+        }
+    }
+    words
+}
+
+fn last_switch_to_each_target(codes: &[PhonemeCode]) -> std::collections::HashMap<String, usize> {
+    codes
+        .iter()
+        .enumerate()
+        .filter_map(|(ix, c)| match &c.marker {
+            Some(CodeMarker::LangSwitch(target)) => Some((target.clone(), ix)),
+            _ => None,
+        })
+        .collect()
+}
 
 /// The table each code is read with, as C's `MakePhonemeList` reads them: the one the last
 /// switch at or before it selected, or `own` where no switch did, the switch names `lang`, or
