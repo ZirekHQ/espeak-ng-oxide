@@ -607,6 +607,9 @@ pub struct NumberGrammar {
     /// leaves them for the dictionary lookup.  Filled per translation by
     /// [`with_dict_ordinal_suffixes`].
     pub listed_symbols: Vec<char>,
+    /// Whether the voice's `.replace` table reads a backtick as an apostrophe, as
+    /// `tr` does.  Filled per translation by [`with_dict_ordinal_suffixes`].
+    pub backtick_is_apostrophe: bool,
 }
 
 /// Slavic scale-word (thousand/million/…) declension.  The scale word takes a
@@ -1069,6 +1072,7 @@ impl Default for NumberGrammar {
             c_numbers: 1,
             c_numbers2: 0,
             listed_symbols: Vec::new(),
+            backtick_is_apostrophe: false,
         }
     }
 }
@@ -1589,6 +1593,7 @@ fn with_dict_ordinal_suffixes(
     unread.sort_unstable();
     unread.dedup();
     extended.listed_symbols.extend(unread);
+    extended.backtick_is_apostrophe = dict.apply_replacements("`").as_deref() == Some("'");
     extended.ordinals.dict_suffixes = glued_number_suffixes(text)
         .into_iter()
         .filter(|suffix| !lookup_num_phonemes(dict, &format!("_#{suffix}")).is_empty())
@@ -2599,23 +2604,17 @@ impl Tokenizer<'_, '_> {
     }
 
     /// Whether a mark stands before and a non-alphanumeric after: C keeps them in one
-    /// word. An apostrophe on either side, or a word before the mark, separates them.
+    /// word. An apostrophe on either side, or a backtick before that the voice reads as
+    /// one, separates them.
     fn joins_mark_to_next(&mut self) -> bool {
-        let before_marks = self.tokens.iter().rev().find(|t| {
-            !matches!(
-                t,
-                Token::Punctuation(_) | Token::Operator(_) | Token::InlinePhonemes(..)
-            )
-        });
-        !matches!(before_marks, Some(Token::Word(_)))
-            && matches!(
-                self.tokens.last(),
-                Some(&(Token::Punctuation(p) | Token::Operator(p))) if !is_apostrophe(p)
-            )
-            && self
-                .chars
-                .peek()
-                .is_some_and(|&c| !c.is_alphanumeric() && !is_apostrophe(c))
+        matches!(
+            self.tokens.last(),
+            Some(&(Token::Punctuation(p) | Token::Operator(p)))
+                if !is_apostrophe(p) && !(p == '`' && self.grammar.backtick_is_apostrophe)
+        ) && self
+            .chars
+            .peek()
+            .is_some_and(|&c| !c.is_alphanumeric() && !is_apostrophe(c))
     }
 
     /// Whether only blanks, dot clause ends and embedded commands stand between the last clause

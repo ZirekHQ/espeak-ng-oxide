@@ -213,6 +213,30 @@ fn a_no_break_space_before_an_apostrophe_separates_words() {
     );
 }
 
+// C keeps marks around a no-break space in one word after letters too. `tr` reads a backtick
+// as an apostrophe, which separates them.
+#[test]
+fn a_no_break_space_joins_marks_that_follow_a_word() {
+    for (voice, input, want) in [
+        ("en", "a(\u{202f}\u{bb}", "'a#"),
+        ("en", "a`\u{202f}\u{300a}", "'a#"),
+        ("tr", "a(\u{202f}\u{bb}", "'a"),
+        ("tr", "a`\u{202f}\u{300a}", "'a_:_:"),
+    ] {
+        let output = cli::espeak_cli()
+            .args(["-v", voice, "-q", "-x"])
+            .arg(input)
+            .output()
+            .expect("run");
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            want,
+            "{voice} {input:?}"
+        );
+    }
+}
+
 #[test]
 fn a_brackets_pause_follows_the_symbols_glued_to_it() {
     assert_cases(GLUED);
