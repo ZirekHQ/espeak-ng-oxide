@@ -2570,10 +2570,12 @@ impl Tokenizer<'_, '_> {
     /// Collapses a run of whitespace into a single `Space` token.
     fn blank(&mut self, first: char, mut blanks: usize) {
         let mut no_break = is_no_break(first);
+        let mut only_no_break = no_break;
         let mut newlines = usize::from(first == '\n');
         while let Some(next) = self.chars.next_if(|&c| is_gap(c)) {
             self.before = self.before.and_then(|last| char_before_next(last, next));
             no_break |= is_no_break(next);
+            only_no_break &= is_no_break(next);
             blanks += 1;
             newlines += usize::from(next == '\n');
         }
@@ -2583,6 +2585,10 @@ impl Tokenizer<'_, '_> {
             return;
         }
         self.add_blanks(blanks);
+        if only_no_break && self.joins_mark_to_bracket() {
+            self.tokens.push(Token::WordJoin);
+            return;
+        }
         if no_break && (self.opens_clause() || self.follows_command()) {
             self.tokens.push(Token::NoBreakWord);
         } else if no_break && self.no_break_splits_words() {
@@ -2593,6 +2599,20 @@ impl Tokenizer<'_, '_> {
         if !(matches!(self.tokens.last(), Some(Token::Space)) && self.opens_clause()) {
             self.tokens.push(Token::Space);
         }
+    }
+
+    /// Whether a mark alone in its word stands before and a bracket after: C keeps them in one word.
+    fn joins_mark_to_bracket(&mut self) -> bool {
+        let before_mark = match self.tokens.as_slice() {
+            [rest @ .., Token::InlinePhonemes(..), Token::Punctuation(_)]
+            | [rest @ .., Token::Punctuation(_) | Token::Operator(_)] => rest.last(),
+            _ => return false,
+        };
+        matches!(before_mark, None | Some(Token::Space))
+            && self
+                .chars
+                .peek()
+                .is_some_and(|&c| is_bracket(c) || is_fullwidth_bracket(c))
     }
 
     /// Whether only blanks, dot clause ends and embedded commands stand between the last clause
@@ -2929,9 +2949,11 @@ impl Tokenizer<'_, '_> {
         // Unspaced (`a–b`) they are dropped instead, which is C's behaviour too.
         let newline = newline_follows(self.chars.clone());
         let mut blank = false;
-        while self.chars.next_if(|ch| ch.is_whitespace()).is_some() {
+        let mut only_no_break = true;
+        while let Some(space) = self.chars.next_if(|ch| ch.is_whitespace()) {
             self.before = Some(' ');
             blank = true;
+            only_no_break &= is_no_break(space);
         }
         if self.chars.any_alnum() || newline {
             self.tokens.push(Token::ClauseBoundary(c));
@@ -2939,7 +2961,9 @@ impl Tokenizer<'_, '_> {
         } else {
             self.tokens.push(Token::Operator(c));
             // What follows the blank is a word of its own, which takes a held pause.
-            if blank && self.chars.peek().is_some() {
+            if blank && only_no_break && self.joins_mark_to_bracket() {
+                self.tokens.push(Token::WordJoin);
+            } else if blank && self.chars.peek().is_some() {
                 self.tokens.push(Token::Space);
             }
         }

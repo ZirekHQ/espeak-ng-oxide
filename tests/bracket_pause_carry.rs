@@ -165,6 +165,26 @@ fn a_clause_that_is_only_a_carrying_pause_prints_an_empty_ipa_line() {
     assert_reader_rows(&rows);
 }
 
+// C's `TranslateClause` keeps a mark and a bracket in one word across a no-break space.
+#[test]
+fn a_no_break_space_keeps_a_mark_and_a_bracket_in_one_word() {
+    let dir = scratch::Scratch::new();
+    let path = dir.join("out.wav");
+    let status = cli::espeak_cli()
+        .args(["-v", "da", "--punct=()", "-w"])
+        .arg(&path)
+        .arg("\u{2014}\u{202f}\u{ff5b}")
+        .status()
+        .expect("run");
+    assert!(status.success());
+    let wav = std::fs::read(&path).expect("wav");
+    let pcm = &wav[44..];
+    assert_eq!(
+        (pcm.len(), reader_rows::fnv1a(pcm)),
+        (13274, 0xc3bc_f1d6_f6c0_0dcd)
+    );
+}
+
 #[test]
 fn a_brackets_pause_follows_the_symbols_glued_to_it() {
     assert_cases(GLUED);
