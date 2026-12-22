@@ -1,6 +1,6 @@
 = Rust library
 
-NOTE: The code samples on this page are not run in CI. The IPA strings come from the oracle tests; the API reference is on https://docs.rs/espeak-ng-oxide[docs.rs].
+NOTE: The code samples on this page are not run in CI. The IPA strings come from the oracle tests; until the crate is released on crates.io, build the API reference with `cargo doc --open`.
 
 == Text to IPA
 
