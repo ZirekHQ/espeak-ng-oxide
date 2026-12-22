@@ -41,6 +41,15 @@ fn a_letter_before_a_word_of_its_alphabet_is_read_as_a_word() {
 }
 
 #[test]
+fn letters_of_a_split_word_are_spelled() {
+    cases(&[(
+        "he",
+        "ﬁab",
+        "l'et@_|'ef_|b'i:_|'efes_|aX'at_: (en)'eI b'i:(he)",
+    )]);
+}
+
+#[test]
 fn a_letter_before_anything_else_is_spelled() {
     cases(&[
         ("mn", "a", "(en)'eI(mn)_|"),

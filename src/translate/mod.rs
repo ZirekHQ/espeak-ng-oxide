@@ -17401,13 +17401,20 @@ impl<'a> CodeBuilder<'a> {
         // A `_<char>` key is a character name to look up, not text to translate.
         // A lone digit (`_0lang`), or a one-letter Latin word not followed by a word of its
         // alphabet, is named like a spelled letter; other scripts take the language's reading.
+        // C reads no following word for a letter of a word it split (`FLAG_SPELLWORD`).
+        let split_letter = self
+            .clause
+            .entries
+            .get(token_ix)
+            .is_some_and(|e| e.word_group.is_some());
         let char_name = word.strip_prefix('_').and_then(lone_char).or_else(|| {
             lone_char(word)
                 .filter(|c| {
                     c.is_ascii_digit()
                         || (c.is_alphabetic()
                             && (*c as u32) <= 0x241
-                            && spells_lone_letter(*c, next_word_char(tokens, token_ix)))
+                            && (split_letter
+                                || spells_lone_letter(*c, next_word_char(tokens, token_ix))))
                 })
                 .and_then(|c| c.to_lowercase().next())
         });
