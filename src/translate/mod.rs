@@ -18339,14 +18339,20 @@ impl<'a> CodeBuilder<'a> {
         };
         let gap = self.word_gap_codes();
         let mut spoken = false;
-        for &b in plain.iter().skip(dropped) {
-            if b == crate::phoneme::PHON_END_WORD && std::mem::take(&mut spoken) {
+        // `PHON_X1` marks `FLAG_DOUBLING` of the next word's initial consonant;
+        // C keeps it out of the phoneme list.
+        let kept = |b: u8| b != 0 && b != crate::phoneme::PHON_X1;
+        let sounds = |b: u8| kept(b) && b != crate::phoneme::PHON_END_WORD;
+        let last_sound = plain.iter().rposition(|&b| sounds(b));
+        for (ix, &b) in plain.iter().enumerate().skip(dropped) {
+            if b == crate::phoneme::PHON_END_WORD
+                && last_sound.is_some_and(|last| ix < last)
+                && std::mem::take(&mut spoken)
+            {
                 self.codes.extend(gap.iter().cloned());
             }
-            // `PHON_X1` marks `FLAG_DOUBLING` of the next word's initial consonant;
-            // C keeps it out of the phoneme list.
-            if b != 0 && b != crate::phoneme::PHON_X1 {
-                spoken |= b != crate::phoneme::PHON_END_WORD;
+            if kept(b) {
+                spoken |= sounds(b);
                 self.codes.push(plain_code(b));
             }
         }
@@ -19501,7 +19507,14 @@ fn set_regressive_voicing(
     let mut voicing = u8::from(regression & 0x100 != 0);
     let mut stop_propagation = false;
 
-    for (current, &switched_here) in codes.iter_mut().zip(&switched).rev() {
+    // C runs this pass before it inserts the `-g` gaps.
+    let in_gap: Vec<bool> = (0..codes.len())
+        .map(|i| letters::in_inserted_gap(codes, i))
+        .collect();
+    for ((current, &switched_here), &gap) in codes.iter_mut().zip(&switched).zip(&in_gap).rev() {
+        if gap {
+            continue;
+        }
         if switched_here {
             stop_propagation = false;
             voicing = u8::from(regression & 0x100 != 0);
