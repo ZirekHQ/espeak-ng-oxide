@@ -17517,6 +17517,14 @@ impl<'a> CodeBuilder<'a> {
             self.from_dict.push(mark);
         }
         if capital_pitch > 0 {
+            // C ends the word only after the switch back and the pitch restore.
+            if self
+                .codes
+                .last()
+                .is_some_and(|c| c.marker.is_none() && c.code == crate::phoneme::PHON_END_WORD)
+            {
+                self.codes.pop();
+            }
             self.close_open_switch();
             self.lower_capital_pitch(capital_pitch);
         }

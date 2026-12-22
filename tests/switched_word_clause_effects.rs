@@ -43,6 +43,22 @@ fn check(cases: &[(&[&str], &str, usize, u64)]) {
 }
 
 #[test]
+fn capital_pitch_pause_joins_switched_word_as_c_does() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("fa_dict"))).is_none() {
+        return;
+    }
+    let out = cli::espeak_cli()
+        .args(["-q", "-x", "-v", "fa", "-k", "20", "IV ab"])
+        .output()
+        .expect("run");
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim_end(),
+        "(en)r,oUm@n_ f'o@(fa)_ (en)'ab(fa)"
+    );
+}
+
+#[test]
 fn clause_ending_on_switched_abbreviation_matches_c() {
     check(&[
         (&["-v", "ru"], "Mr.", 7911, 0x80ee34229d2ce3b5),
