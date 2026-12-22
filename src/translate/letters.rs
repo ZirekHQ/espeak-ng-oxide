@@ -353,14 +353,18 @@ pub(super) fn in_inserted_gap(codes: &[PhonemeCode], ix: usize) -> bool {
     inserted(ix) || ix.checked_sub(1).is_some_and(inserted)
 }
 
-/// Whether the switch at `at` still ends the codes. One that is a word of its own also ends
-/// them ahead of the breaks of a mark, but of one pause at most (C `MakePhonemeList`).
+/// Whether only word gaps and unspoken marks follow the switch at `at`. Behind one that is a word
+/// of its own, the breaks of a mark may follow too, with one pause at most (C `MakePhonemeList`).
 fn ends_codes(codes: &[PhonemeCode], at: usize) -> bool {
     let own_word = codes.get(at).is_some_and(|c| c.own_word);
     let tail = codes.get(at + 1..).unwrap_or_default();
     let is_pause = |c: &&PhonemeCode| c.marker.is_none() && c.code == PHON_PAUSE;
     let breaks = |(i, c): (usize, &PhonemeCode)| {
-        word_gap(c) || own_word && mark_break(c) || in_inserted_gap(codes, at + 1 + i)
+        let unspoken_mark = matches!(c.marker, Some(CodeMarker::Punctuation(_)));
+        word_gap(c)
+            || unspoken_mark
+            || own_word && mark_break(c)
+            || in_inserted_gap(codes, at + 1 + i)
     };
     tail.iter().enumerate().all(breaks) && (!own_word || tail.iter().filter(is_pause).count() <= 1)
 }

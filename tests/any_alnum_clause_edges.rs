@@ -421,7 +421,7 @@ const ROWS: &[Row] = &[
         34126,
         0x174ba45d22a51ea7,
         0xc10f092ef6b5f1dd,
-        IPA,
+        ALL,
     ),
     (
         "fr",
