@@ -13685,7 +13685,9 @@ pub(crate) fn build_translate_entries(
             }
         }
         let in_swallowed_run = token_ix < swallowed_run_end;
-        let mut run_word = (!in_swallowed_run && dot_removed_at != Some(token_ix))
+        let removed_dot =
+            matches!(token, Token::Punctuation('.')) && dot_removed_at == Some(token_ix);
+        let mut run_word = (!in_swallowed_run && !removed_dot)
             .then(|| symbol_run_end(tokens, token_ix))
             .flatten()
             .filter(|&end| end - token_ix > 1)
