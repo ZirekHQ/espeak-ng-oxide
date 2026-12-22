@@ -17561,7 +17561,9 @@ impl<'a> CodeBuilder<'a> {
             if self.take_back_switch(target) {
                 self.open_switch = Some(target.to_string());
             } else if name.is_empty() {
-                reused = self.drop_closing_switch().filter(|c| c.own_word);
+                let dropped = self.drop_closing_switch().filter(|c| c.own_word);
+                // A pre-pause at the end already starts the next word.
+                reused = dropped.filter(|_| !ends_with_pre_pause(&self.codes));
             }
         }
         let word_open = self
@@ -19185,6 +19187,14 @@ fn gap_placements(
     }
     placed.push((at, insert, moved));
     placed
+}
+
+/// Whether the last sounded code is a pre-pause.
+fn ends_with_pre_pause(codes: &[PhonemeCode]) -> bool {
+    codes
+        .iter()
+        .rfind(|c| c.marker.is_none() && !c.is_boundary && c.code != PHON_END_WORD)
+        .is_some_and(|c| is_pre_pause_code(c.code))
 }
 
 /// Whether `after_switch` opens with a pre-pause code.

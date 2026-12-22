@@ -126,6 +126,22 @@ fn punct_names_start_words_where_c_does() {
     assert!(differs.is_empty(), "differs from C: {differs:?}");
 }
 
+/// A bracket's pause follows an announced name, so the retargeted switch adds no word start.
+#[test]
+fn a_pre_pause_after_an_announced_name_adds_no_second_word_start() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
+        return;
+    }
+    let want = Expected {
+        x: Some("(en) r'aItbrakI2t _: (ar)s'all(si)"),
+        ipa: Some("(en) ɹˈaɪtbɹakɪt  (ar)sˈall(si)"),
+        wav: Some((58348, 0x564b39305b1b9731)),
+        events: None,
+    };
+    let differs = differing(&["--punct"], "si", "]\u{633}\u{644}", &want);
+    assert!(differs.is_empty(), "differs from C: {differs:?}");
+}
+
 /// A Greek voice announces `:` as English `colon`, then reads `மி` in Tamil. The `_^_` switch
 /// closing the English name is retargeted to Tamil and keeps its word start.
 #[test]
