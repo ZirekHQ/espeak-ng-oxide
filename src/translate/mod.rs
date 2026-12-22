@@ -2585,7 +2585,7 @@ impl Tokenizer<'_, '_> {
             return;
         }
         self.add_blanks(blanks);
-        if only_no_break && self.joins_mark_to_bracket() {
+        if only_no_break && self.joins_mark_to_next() {
             self.tokens.push(Token::WordJoin);
             return;
         }
@@ -2598,18 +2598,24 @@ impl Tokenizer<'_, '_> {
         }
     }
 
-    /// Whether a mark alone in its word stands before and a bracket after: C keeps them in one word.
-    fn joins_mark_to_bracket(&mut self) -> bool {
-        let before_mark = match self.tokens.as_slice() {
-            [rest @ .., Token::InlinePhonemes(..), Token::Punctuation(_)]
-            | [rest @ .., Token::Punctuation(_) | Token::Operator(_)] => rest.last(),
-            _ => return false,
-        };
-        matches!(before_mark, None | Some(Token::Space))
+    /// Whether a mark stands before and a non-alphanumeric after: C keeps them in one
+    /// word. An apostrophe on either side, or a word before the mark, separates them.
+    fn joins_mark_to_next(&mut self) -> bool {
+        let before_marks = self.tokens.iter().rev().find(|t| {
+            !matches!(
+                t,
+                Token::Punctuation(_) | Token::Operator(_) | Token::InlinePhonemes(..)
+            )
+        });
+        !matches!(before_marks, Some(Token::Word(_)))
+            && matches!(
+                self.tokens.last(),
+                Some(&(Token::Punctuation(p) | Token::Operator(p))) if !is_apostrophe(p)
+            )
             && self
                 .chars
                 .peek()
-                .is_some_and(|&c| is_bracket(c) || is_fullwidth_bracket(c))
+                .is_some_and(|&c| !c.is_alphanumeric() && !is_apostrophe(c))
     }
 
     /// Whether only blanks, dot clause ends and embedded commands stand between the last clause
@@ -2947,7 +2953,7 @@ impl Tokenizer<'_, '_> {
         } else {
             self.tokens.push(Token::Operator(c));
             // What follows the blank is a word of its own, which takes a held pause.
-            if blank && only_no_break && self.joins_mark_to_bracket() {
+            if blank && only_no_break && self.joins_mark_to_next() {
                 self.tokens.push(Token::WordJoin);
             } else if blank && self.chars.peek().is_some() {
                 self.tokens.push(Token::Space);

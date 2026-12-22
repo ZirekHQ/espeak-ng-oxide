@@ -168,20 +168,48 @@ fn a_clause_that_is_only_a_carrying_pause_prints_an_empty_ipa_line() {
 // C's `TranslateClause` keeps a mark and a bracket in one word across a no-break space.
 #[test]
 fn a_no_break_space_keeps_a_mark_and_a_bracket_in_one_word() {
+    let inputs: [(&str, &str, &[&str]); 6] = [
+        ("da", "\u{2014}\u{202f}\u{ff5b}", &["--punct=()"]),
+        ("da", "\u{2014}\u{202f}\u{200b}\u{ff5b}", &["--punct=()"]),
+        ("en", "\u{201d}\u{3015}\u{202f}>", &[]),
+        ("nb", "\u{201a}(\u{202f}\u{bb}", &[]),
+        ("da", "\u{ff1b}\u{201c}\u{a0}\u{300b}", &[]),
+        ("ur", "]\u{a0}\u{3008}`", &[]),
+    ];
     let dir = scratch::Scratch::new();
     let path = dir.join("out.wav");
-    let status = cli::espeak_cli()
-        .args(["-v", "da", "--punct=()", "-w"])
-        .arg(&path)
-        .arg("\u{2014}\u{202f}\u{ff5b}")
-        .status()
+    for (voice, input, args) in inputs {
+        let status = cli::espeak_cli()
+            .args(["-v", voice])
+            .args(args)
+            .arg("-w")
+            .arg(&path)
+            .arg(input)
+            .status()
+            .expect("run");
+        assert!(status.success());
+        let wav = std::fs::read(&path).expect("wav");
+        let pcm = &wav[44..];
+        assert_eq!(
+            (pcm.len(), reader_rows::fnv1a(pcm)),
+            (13274, 0xc3bc_f1d6_f6c0_0dcd),
+            "{voice} {input:?}"
+        );
+    }
+}
+
+// An apostrophe after a no-break space stays a word of its own, as it does after a blank.
+#[test]
+fn a_no_break_space_before_an_apostrophe_separates_words() {
+    let output = cli::espeak_cli()
+        .args(["-v", "en", "-s", "319", "-q", "-x"])
+        .arg("\u{300a}\u{202f}\u{b4}\u{ba4}")
+        .output()
         .expect("run");
-    assert!(status.success());
-    let wav = std::fs::read(&path).expect("wav");
-    let pcm = &wav[44..];
+    assert!(output.status.success());
     assert_eq!(
-        (pcm.len(), reader_rows::fnv1a(pcm)),
-        (13274, 0xc3bc_f1d6_f6c0_0dcd)
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "_:_:_:t'amI2l(ta)t'V(en)"
     );
 }
 
