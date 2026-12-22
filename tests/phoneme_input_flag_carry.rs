@@ -227,7 +227,39 @@ const ROWS: &[Row] = &[
     ),
 ];
 
+#[rustfmt::skip]
+const SYMBOL_ROWS: &[Row] = &[
+    ("en", "[[ a ]] %5", "a f'aIv", "a fˈaɪv", 35666, 0x3133_28e5_c212_284f, 0, CHECKED),
+    ("en", "[[ a ]] $5", "a f'aIv", "a fˈaɪv", 35666, 0x3133_28e5_c212_284f, 0, CHECKED),
+    ("en", "[[ a ]] %", "'a", "ˈa", 21914, 0xefe8_ef29_d459_6503, 0, CHECKED),
+    ("en", "[[ a ]] @", "a '@", "a ˈə", 23692, 0x42ae_3cac_5e66_e14c, 0, CHECKED),
+    ("en", "[[ a ]] .5", "'a", "ˈa", 21914, 0xefe8_ef29_d459_6503, 0, CHECKED),
+    ("en", "[[ a ]] \"5", "a f'aIv", "a fˈaɪv", 35666, 0x3133_28e5_c212_284f, 0, CHECKED),
+    // With no carry, the phoneme input `[[ a =@]]` already differs from C in length.
+    ("en", "[[ a ]] =@", "a '@", "a ˈə", 24160, 0x37be_2ccf_f252_ec1a, 0, DIGITS),
+    ("en", "[[ h ]]. world", "h w'3:ld", "h wˈɜːld", 34920, 0x2346_8e63_c57c_f1ed, 0, CHECKED),
+    ("en", "[[ _^_de h ]]. world", "(de) h w'oUlt", "(de) h wˈoʊlt", 37218, 0x29e2_d501_ab9b_72fc, 0, CHECKED),
+    ("en", "[[ a ]] %,@", "a '@", "a ˈə", 24160, 0x37be_2ccf_f252_ec1a, 0, CHECKED),
+    // The text `_@` renders a different length from C without any carry.
+    ("en", "[[ a ]] %_@", "a _'at_", "a ˈat", 30116, 0x349e_7850_0ab8_cb5f, 0, DIGITS),
+    ("en", "[[ a ]] % %", "a p3s'Ent", "a pəsˈɛnt", 38284, 0x597f_be62_2c93_43a1, 0, CHECKED),
+    ("en", "[[ a ]] %a", "a p3s'Ent 'eI", "a pəsˈɛnt ˈeɪ", 45864, 0x763f_0ebc_8a48_5b58, 0, CHECKED),
+    // Differs from C (#262): C keeps the apostrophe's pause before a number that reads nothing.
+    ("en", "[[ a ]] '5", "'a_:_:", "ˈa", 26762, 0xc66e_1c41_d7ec_0b2a, 0, IPA),
+    ("en", "[[ a ]] _I", "a 'i", "a ˈi", 24138, 0xdd1d_2735_bbd4_3b73, 0, CHECKED),
+    ("en", "[[ a ]] - I", "a_:_: 'i", "a ˈi", 30860, 0x0769_29b7_b1d1_d178, 0, CHECKED),
+    ("en", "[[ a ]] --I", "a_:_: 'i", "a ˈi", 30860, 0x0769_29b7_b1d1_d178, 0, CHECKED),
+    ("en", "[[ a ]] -5", "a f'aIv", "a fˈaɪv", 35666, 0x3133_28e5_c212_284f, 0, CHECKED),
+    ("en", "[[ a ]] \" I", "a 'aI", "a ˈaɪ", 28412, 0x01a1_9a11_189b_ef52, 0, CHECKED),
+    ("de", "[[ a ]] %5", "a f'ynf", "a fˈʏnf", 31892, 0xc5cf_cb47_404b_0cbd, 0, CHECKED),
+];
+
 #[test]
 fn the_word_after_a_blank_before_close_brackets_keeps_phonemes_like_c() {
     assert_rows(ROWS, |row| row.7);
+}
+
+#[test]
+fn a_symbol_word_after_a_blank_before_close_brackets_keeps_phonemes_like_c() {
+    assert_rows(SYMBOL_ROWS, |row| row.7);
 }

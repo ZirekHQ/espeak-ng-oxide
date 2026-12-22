@@ -2469,9 +2469,13 @@ impl Tokenizer<'_, '_> {
         let Some((c, blanks)) = self.embedded(c, previous) else {
             return;
         };
-        if !is_gap(c) && self.carried_phonemes(c) {
+        if !is_gap(c) && self.carried_phonemes(c, previous, blanks) {
             return;
         }
+        self.read(c, previous, blanks);
+    }
+
+    fn read(&mut self, c: char, previous: Option<char>, blanks: usize) {
         if is_gap(c) {
             self.blank(c, blanks);
         } else if c == '[' && self.opens_phonemes() {
@@ -2645,10 +2649,11 @@ impl Tokenizer<'_, '_> {
         )
     }
 
-    /// Reads a word of digits or capitals as phoneme input when only blanks stand between it and
-    /// phoneme text that ends in a blank, as C `TranslateClause` does. A word that starts with a
-    /// symbol, and a capital in a `caps_mark_stress` language, still read as text.
-    fn carried_phonemes(&mut self, first: char) -> bool {
+    /// Reads a word of digits, capitals or symbols as phoneme input when only blanks stand
+    /// between it and phoneme text that ends in a blank, as C `TranslateClause` does. After a
+    /// character that C drops, the next word can still be phoneme input. A capital in a
+    /// `caps_mark_stress` language still reads as text.
+    fn carried_phonemes(&mut self, first: char, previous: Option<char>, blanks: usize) -> bool {
         let Some(ix) = self.phonemes_carry.take() else {
             return false;
         };
@@ -2658,6 +2663,11 @@ impl Tokenizer<'_, '_> {
             .unwrap_or_default()
             .iter()
             .all(|t| matches!(t, Token::Space | Token::Embedded(_)));
+        if blanks_only && self.dropped_under_carry(first, previous) {
+            self.read(first, previous, blanks);
+            self.phonemes_carry = self.tokens.len().checked_sub(1);
+            return true;
+        }
         let word = if !blanks_only {
             None
         } else if first.is_ascii_digit() {
@@ -2665,7 +2675,7 @@ impl Tokenizer<'_, '_> {
         } else if ucd_lower::is_upper(first) && !self.grammar.caps_mark_stress {
             self.carried_capitals(first)
         } else {
-            None
+            self.carried_symbols(first)
         };
         let Some(word) = word else {
             return false;
@@ -2673,6 +2683,56 @@ impl Tokenizer<'_, '_> {
         self.tokens.push(Token::InlinePhonemes(word, false));
         self.hyphen_join();
         true
+    }
+
+    /// Whether C `TranslateClause` makes a blank of `c`: `_`, an apostrophe, a dash before a
+    /// blank or the end of the text, and both dashes of `--`.
+    fn dropped_under_carry(&mut self, c: char, previous: Option<char>) -> bool {
+        match c {
+            '_' | '\'' => true,
+            '-' => {
+                previous == Some('-') || self.chars.peek().is_none_or(|&n| n == '-' || is_gap(n))
+            }
+            _ => false,
+        }
+    }
+
+    /// The symbol word that `first` starts: punctuation up to a blank, `_`, an apostrophe or a
+    /// clause end, with the digits that follow a decimal separator. `None` when `first` is not a
+    /// symbol, opens `[[` or ends the clause, or a letter follows, so it reads as text.
+    fn carried_symbols(&mut self, first: char) -> Option<String> {
+        let lowercase_sentence = self.grammar.lowercase_sentence;
+        let opener = first == '[' && self.opens_phonemes();
+        if !first.is_ascii_punctuation()
+            || opener
+            || ends_clause_here(first, &self.chars, lowercase_sentence)
+        {
+            return None;
+        }
+        let mut word = String::from(first);
+        let mut ahead = self.chars.clone();
+        while let Some(&next) = ahead.peek() {
+            let joins = if next.is_ascii_digit() {
+                word.ends_with(|c: char| c == self.grammar.decimal_separator || c.is_ascii_digit())
+            } else {
+                let mut after = ahead.clone();
+                after.next();
+                next.is_ascii_punctuation()
+                    && !matches!(next, '_' | '\'')
+                    && !ends_clause_here(next, &after, lowercase_sentence)
+            };
+            if !joins {
+                break;
+            }
+            word.push(next);
+            ahead.next();
+        }
+        if ahead.peek().is_some_and(|c| c.is_alphabetic()) {
+            return None;
+        }
+        self.chars = ahead;
+        // A leading dash adds no phonemes in C `EncodePhonemes`.
+        Some(word.trim_start_matches('-').to_owned())
     }
 
     /// The digit run, plus a `.` or `,` that a non-blank follows. Digits after the decimal
@@ -9636,6 +9696,16 @@ where
     after
         .peek()
         .is_none_or(|&n| n.is_whitespace() || is_bracket(n) || n == '?' || n == CTRL_EMBEDDED)
+}
+
+/// Whether `mark`, followed by `after`, is punctuation that ends the clause.
+fn ends_clause_here<I>(mark: char, after: &I, lowercase_sentence: bool) -> bool
+where
+    I: Iterator<Item = char> + Clone,
+{
+    matches!(mark, '.' | ',' | '!' | '?' | ';' | ':')
+        && ascii_clause_end_follows(mark, after.clone())
+        && !(mark == '.' && dot_stays_in_clause(after.clone(), lowercase_sentence))
 }
 
 /// Whether a newline is among the blanks after a clause mark, the case where C ends the clause
