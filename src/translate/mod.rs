@@ -15264,13 +15264,22 @@ struct Shared {
     alts: letters::AltLangs,
     /// One translator per switch language, copied for each clause that switches to it.
     switches: std::sync::Mutex<std::collections::HashMap<String, Translator>>,
-    /// The data of a voice with a phoneme-input switch's table selected, keyed by voice and
-    /// table; `None` when that table does not load.
+    /// The data of a voice with a phoneme-input switch's table selected; `None` when that
+    /// table does not load.
     tables: std::sync::Mutex<TableSwitchCache>,
 }
 
 type TableSwitchCache =
-    std::collections::HashMap<(String, String), Option<std::sync::Arc<LoadedData>>>;
+    std::collections::HashMap<TableSwitchKey, Option<std::sync::Arc<LoadedData>>>;
+
+/// The voice options that `Translator::loaded_data` checks, and the switched table.
+#[derive(PartialEq, Eq, Hash)]
+struct TableSwitchKey {
+    lang: String,
+    dict_condition: u32,
+    exact_table: bool,
+    table: String,
+}
 
 impl Shared {
     fn new(data_dir: &Path) -> std::sync::Arc<Self> {
@@ -15448,7 +15457,7 @@ impl Translator {
         })
     }
 
-    /// This voice's data with `table` selected, loaded once per voice and table; `None` when
+    /// This voice's data with `table` selected, loaded once per [`TableSwitchKey`]; `None` when
     /// `table` does not load.
     fn table_switch_data(&self, table: &str) -> Option<std::sync::Arc<LoadedData>> {
         let mut cache = self
@@ -15457,7 +15466,12 @@ impl Translator {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         cache
-            .entry((self.options.lang.clone(), table.to_string()))
+            .entry(TableSwitchKey {
+                lang: self.options.lang.clone(),
+                dict_condition: self.options.dict_condition,
+                exact_table: self.options.exact_table,
+                table: table.to_string(),
+            })
             .or_insert_with(|| self.load_data(Some(table)).ok().map(std::sync::Arc::new))
             .clone()
     }

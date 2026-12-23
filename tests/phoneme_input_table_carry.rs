@@ -9,6 +9,7 @@ mod repo_data;
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 
+use espeak_ng::Translator;
 use mask_rows::{assert_rows, Row, IPA, WAV, X};
 
 const CHECKED: u8 = X | IPA | WAV;
@@ -101,6 +102,19 @@ fn word_gap_x(text: &str) -> String {
         .expect("utf8")
         .trim()
         .to_string()
+}
+
+#[test]
+fn a_table_switch_survives_a_change_of_the_dictionary_condition() {
+    const TEXT: &str = "[[ _^_base2 r- ]]";
+    let Some(mut translator) = repo_data::load(|dir| Translator::new("en", Some(dir))) else {
+        return;
+    };
+    translator.set_phoneme_input(true);
+    let before = translator.text_to_ipa(TEXT).expect("ipa");
+    assert_eq!(before, "(base2) ˈr̩");
+    translator.options.dict_condition ^= 1 << 5;
+    assert_eq!(translator.text_to_ipa(TEXT).expect("ipa"), before);
 }
 
 #[test]
