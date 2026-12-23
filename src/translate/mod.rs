@@ -3622,7 +3622,7 @@ where
     la.next(); // skip `next` itself (the cached peek)
     let after = la.next();
     let after2 = la.next();
-    after.is_some_and(ucd_lower::is_lower) && after2.map(|c| c.is_alphabetic()).unwrap_or(false)
+    after.is_some_and(ucd_lower::is_lower) && after2.is_some_and(char::is_alphabetic)
 }
 
 /// A mark that follows a word's apostrophe without a blank stays in the word in C (`σ'(`), and
