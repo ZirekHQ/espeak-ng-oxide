@@ -774,6 +774,10 @@ fn multi_clause_events_keep_the_c_structure() {
 }
 
 #[test]
+#[cfg_attr(
+    target_arch = "x86",
+    ignore = "a 64-bit Python cannot load a 32-bit library"
+)]
 fn python_ctypes_round_trip() {
     if !have_data()
         || std::process::Command::new("python3")

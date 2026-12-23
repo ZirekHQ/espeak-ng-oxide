@@ -30,6 +30,14 @@ fn tmp() -> PathBuf {
     PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
 }
 
+/// The target to name in nested builds when the tests are 32-bit x86 on a 64-bit host, so that
+/// the library and the C programs have the width of the tests.
+const X86_TARGET: Option<&str> = if cfg!(target_arch = "x86") {
+    Some("i686-unknown-linux-gnu")
+} else {
+    None
+};
+
 /// The profile directory holding the library, after building it there.
 ///
 /// `cargo test` does not build a package's cdylib in every profile, so the
@@ -42,14 +50,17 @@ pub fn profile_dir() -> &'static PathBuf {
         // it under `target/<profile>/build/`), so derive both from stable facts.
         let target = tmp().parent().expect("target dir").to_path_buf();
         let release = !cfg!(debug_assertions);
-        let dir = target.join(if release { "release" } else { "debug" });
+        let dir = target
+            .join(X86_TARGET.unwrap_or_default())
+            .join(if release { "release" } else { "debug" });
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
         let mut build = Command::new(cargo);
         build
             .args(["build", "-p", "espeak-ng-oxide-capi", "--target-dir"])
             .arg(target)
             .arg("--manifest-path")
-            .arg(manifest_dir().join("Cargo.toml"));
+            .arg(manifest_dir().join("Cargo.toml"))
+            .args(X86_TARGET.iter().flat_map(|triple| ["--target", triple]));
         if dir.file_name().is_some_and(|n| n == "release") {
             build.arg("--release");
         }
@@ -85,6 +96,7 @@ pub fn dist_dir() -> &'static PathBuf {
 
 pub fn compile_c(source: &Path, out: &Path, extra: &[&str]) {
     let status = Command::new("cc")
+        .args(X86_TARGET.map(|_| "-m32"))
         .arg("-O1")
         .arg("-o")
         .arg(out)
