@@ -1941,6 +1941,7 @@ impl EspeakNg {
         let phdata = self.load_selected_phdata()?;
         let head = self.pending_rate_event(rate);
         let budget = IconBudget::default();
+        let carried_speed = self.call_globals().carried_embedded_speed();
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
             .with_icon_budget(&budget)
@@ -1949,7 +1950,12 @@ impl EspeakNg {
             self.speak_inputs_alone(&mut next_text, rate, &mut callback)?;
             return Ok(rate);
         };
-        let mut inputs = InputStream { head, rate, budget };
+        let mut inputs = InputStream {
+            head,
+            rate,
+            budget,
+            carried_speed,
+        };
         let spoken = self.stream_session_inputs(
             &translator,
             &installed,
@@ -2024,7 +2030,7 @@ impl EspeakNg {
         callback: &mut ChunkSink<'_>,
     ) -> Result<()> {
         let voices = std::collections::HashMap::new();
-        let mut speed = self.starting_embedded_speed();
+        let mut speed = inputs.carried_speed.unwrap_or(self.rate as i32);
         while let Some(text) = next_text() {
             let doc = translator.plain_document_at(text.as_ref(), speed)?;
             speed = doc.embedded_speed();
@@ -2045,6 +2051,7 @@ impl EspeakNg {
         callback: &mut ChunkSink<'_>,
     ) -> Result<()> {
         let mut settings = self.ssml_settings();
+        settings.embedded_speed = inputs.carried_speed;
         let table = std::cell::RefCell::new(self.soundicons.for_render(&inputs.budget));
         let base = self.soundicon_base_dir();
         let load = soundicon_loader(&table, &base);
@@ -2653,10 +2660,13 @@ type ChunkSink<'a> = dyn FnMut(&[i16], bool, &[SynthEvent]) -> bool + 'a;
 
 /// What [`EspeakNg::synth_streaming_inputs_with_events`] carries from one input to the next:
 /// the sample-rate event still due and the sound-icon budget the session plays from.
+/// `carried_speed` is the embedded speed the last render left, `None` once the rate was set
+/// since; opening the session clears that mark, so it is read before.
 struct InputStream {
     head: Vec<SynthEvent>,
     rate: u32,
     budget: IconBudget,
+    carried_speed: Option<i32>,
 }
 
 impl InputStream {

@@ -51,3 +51,41 @@ fn repeated_punctuation_names_read_a_speed_carried_from_the_last_call_as_c_does(
     let second = engine.synth("a ** b").expect("synth").0;
     assert_eq!(second.len() * 2, 30332, "second call");
 }
+
+/// The samples of `speak` after a call that ended at 350 wpm and a rate set back to 175;
+/// `None` without the data directory.
+fn after_a_rate_reset(
+    markup: bool,
+    speak: impl FnOnce(&mut EspeakNg) -> Vec<i16>,
+) -> Option<Vec<i16>> {
+    let mut engine = repo_data::load(|dir| EspeakNg::builder().voice("en").data_dir(dir).build())?;
+    engine.set_parameter(Parameter::Punctuation, 1);
+    assert!(!engine.synth("\u{1}350Sa").expect("synth").0.is_empty());
+    engine.set_parameter(Parameter::Rate, 175);
+    engine.set_markup(markup);
+    Some(speak(&mut engine))
+}
+
+// `param:1:175` after a carried speed is checked against C in `capi/tests/findings.rs`; the
+// streaming entry point has to read the same speed as `synth`.
+#[test]
+fn a_rate_set_between_calls_reaches_the_punctuation_names_of_streamed_inputs() {
+    for markup in [false, true] {
+        let whole = after_a_rate_reset(markup, |e| e.synth("a ** b").expect("synth").0);
+        let streamed = after_a_rate_reset(markup, |e| {
+            let mut pcm = Vec::new();
+            e.synth_streaming_inputs_with_events(["a ** b"], |chunk, _, _| {
+                pcm.extend_from_slice(chunk);
+                false
+            })
+            .expect("stream");
+            pcm
+        });
+        let (Some(whole), Some(streamed)) = (whole, streamed) else {
+            return;
+        };
+        assert!(!whole.is_empty(), "markup={markup}");
+        assert_eq!(streamed.len(), whole.len(), "markup={markup}");
+        assert!(streamed == whole, "markup={markup}: samples differ");
+    }
+}
