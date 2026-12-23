@@ -287,12 +287,14 @@ impl Session {
         if later.params_seq == self.job.settings.params_seq {
             return Ok(());
         }
-        if let Some(last) = at.clause.checked_sub(1) {
-            process_globals().restore(base);
-            ops::settle_after_stop(&self.job, known, last, None)?;
-            *base = process_globals().snapshot();
-        }
         let written = later.written_since(self.job.settings.params_seq);
+        process_globals().restore(base);
+        match at.clause.checked_sub(1) {
+            Some(last) => ops::settle_after_stop(&self.job, known, last, None)?,
+            None if written.rate => self.set_rate_before_speech(),
+            None => {}
+        }
+        *base = process_globals().snapshot();
         self.job.settings.adopt_params(&later);
         self.job.settings.params_seq = later.params_seq;
         self.job.carried = Resumed {
@@ -301,6 +303,12 @@ impl Session {
             written: Some(written),
         };
         Ok(())
+    }
+
+    /// Applies a rate written before the first clause as if the write preceded this synth call.
+    fn set_rate_before_speech(&mut self) {
+        process_globals().mark_rate_set();
+        self.job.settings.rate_after_voice = true;
     }
 }
 

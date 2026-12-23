@@ -831,6 +831,46 @@ fn repeated_punctuation_names_read_the_speed_in_effect() {
 }
 
 #[test]
+fn a_rate_set_in_the_uri_callback_replaces_the_speed_of_an_earlier_call() {
+    let fast = "peak:\u{1}250S One two.";
+    let ukrainian = "peak:<speak><voice xml:lang=\"uk\" variant=\"2\">Один два.";
+    let cases = [
+        (
+            "peak:One",
+            "250",
+            [(7411, 23875), (35959, 28516), (14550, 27616)],
+        ),
+        (fast, "120", [(8212, 27573), (87035, 27485), (36858, 28058)]),
+        (fast, "175", [(8212, 27573), (55860, 26891), (23038, 28343)]),
+        (
+            ukrainian,
+            "250",
+            [(17212, 30212), (39061, 29861), (14540, 27323)],
+        ),
+        (
+            ukrainian,
+            "120",
+            [(17212, 30212), (92131, 29461), (36837, 27166)],
+        ),
+    ];
+    for (first, rate, want) in cases {
+        let want = want.map(|(samples, peak)| format!("samples={samples} peak={peak}\n"));
+        assert_probe(
+            &[
+                "speeds",
+                "en",
+                "param:7:0",
+                first,
+                &format!("uri:param:1:{rate}"),
+                "peak:<speak><audio src=\"a.wav\">alt</audio> One two three. Four five six.</speak>",
+                "peak:<speak>One two three.</speak>",
+            ],
+            &want.concat(),
+        );
+    }
+}
+
+#[test]
 fn a_change_in_the_callback_that_stops_the_call_reaches_the_next_one() {
     let cases = [
         ("en", "", (9268, 27667), (16098, 20869)),

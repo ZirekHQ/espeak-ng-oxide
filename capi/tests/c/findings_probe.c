@@ -204,13 +204,29 @@ static void traceabort(char **argv) {
 	abort();
 }
 
+static const char *uri_change;
+
+static int on_uri(int type, const char *uri, const char *base) {
+	(void)type;
+	(void)uri;
+	(void)base;
+	if (uri_change)
+		change(uri_change);
+	uri_change = NULL;
+	return 1;
+}
+
 /* speeds <step>... : each step is say:<text>, peak:<ssml>, cancel, a change, or
  * stop:<samples>:<change>, which has the callback make the change (none when empty) and stop the
- * next call there, or late:<samples>:<change>, which makes the change and lets the call go on;
+ * next call there, or late:<samples>:<change>, which makes the change and lets the call go on,
+ * or uri:<change>, which has the URI callback make the change once and refuse every later <audio>;
  * say prints events and samples, peak only samples and the loudest one */
 static void speeds(int n, char **steps) {
 	for (int i = 0; i < n; i++) {
-		if (!strncmp(steps[i], "stop:", 5) || !strncmp(steps[i], "late:", 5)) {
+		if (!strncmp(steps[i], "uri:", 4)) {
+			uri_change = steps[i] + 4;
+			espeak_SetUriCallback(on_uri);
+		} else if (!strncmp(steps[i], "stop:", 5) || !strncmp(steps[i], "late:", 5)) {
 			go_on = steps[i][0] == 'l';
 			stop_at = atol(steps[i] + 5);
 			stop_change = strchr(steps[i] + 5, ':') + 1;
