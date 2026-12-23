@@ -486,18 +486,24 @@ pub fn keep_tone_flags_through(settings: &mut Settings, rendered: &Rendered, cla
 }
 
 /// C's `InitText2` keeps the voice a `<voice>` loaded, so the next call starts in it. `stopped`
-/// is the clause the synth callback stopped the call in, `None` for a completed call.
-pub fn keep_markup_voice(settings: &mut Settings, rendered: &Rendered, stopped: Option<usize>) {
+/// is the clause the synth callback stopped the call in, `None` for a completed call. `rate_set`
+/// is true when the callback set the rate after the call was last rendered, or cancelled the call.
+pub fn keep_markup_voice(
+    settings: &mut Settings,
+    rendered: &Rendered,
+    rate_set: bool,
+    stopped: Option<usize>,
+) {
     let left = rendered.markup.as_ref().and_then(|m| match stopped {
         Some(clause) => m.clause_voices.get(clause)?.as_deref(),
         None => m.ending_voice.as_deref(),
     });
     if let Some(id) = left {
-        enter_markup_voice(settings, id);
+        enter_markup_voice(settings, id, rate_set);
     }
 }
 
-fn enter_markup_voice(settings: &mut Settings, id: &str) {
+fn enter_markup_voice(settings: &mut Settings, id: &str, rate_set: bool) {
     let (base, variant) = split_voice_variant(id);
     let entry = voice_file_entry(&settings.data_dir, base);
     let resolved = resolve_voice(id, &settings.data_dir);
@@ -506,7 +512,7 @@ fn enter_markup_voice(settings: &mut Settings, id: &str) {
     };
     let before = std::mem::replace(&mut settings.voice, voice);
     adopt_entry(settings, Some(entry), base, variant);
-    settings.rate_after_voice = false;
+    settings.rate_after_voice = rate_set;
     settings.markup_voice = Some(MarkupVoice {
         selected: settings.markup_voice.take().map_or(before, |m| m.selected),
         id: id.to_string(),

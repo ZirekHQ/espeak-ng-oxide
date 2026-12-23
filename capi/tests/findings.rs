@@ -759,6 +759,27 @@ fn an_embedded_speed_carries_into_the_next_call() {
     }
 }
 
+#[test]
+fn a_rate_the_callback_sets_after_the_markup_voice_carries_into_the_next_call() {
+    let open = "peak:<speak><voice xml:lang=\"uk\" variant=\"2\">Один два три. Чотири.";
+    let next = "peak:<speak>Один.</speak>";
+    let cases = [
+        ("late:40000:param:1:175", [(46668, 30212), (14213, 27391)]),
+        ("late:40000:param:1:250", [(46668, 30212), (8449, 24191)]),
+        ("late:1:param:1:250", [(40048, 30212), (8455, 27639)]),
+        ("stop:1:param:1:250", [(1324, 30212), (8457, 28030)]),
+        ("stop:1:cancel", [(1324, 30212), (14209, 26849)]),
+        ("stop:1:", [(1324, 30212), (18853, 27420)]),
+    ];
+    for (step, calls) in cases {
+        let want: String = calls
+            .iter()
+            .map(|(samples, peak)| format!("samples={samples} peak={peak}\n"))
+            .collect();
+        assert_probe(&["speeds", "en", step, open, next], &want);
+    }
+}
+
 fn repeated_names(names: [u32; 3], end: u32) -> String {
     let [second, third, fourth] = names;
     format!(

@@ -13,6 +13,7 @@ static int quiet = 0;
 static int peak = 0;
 static long stop_at;
 static const char *stop_change;
+static int go_on;
 
 static void change(const char *what);
 
@@ -35,7 +36,7 @@ static int on_synth(short *wav, int n, espeak_EVENT *e) {
 		if (*stop_change)
 			change(stop_change);
 		stop_change = NULL;
-		return 1;
+		return !go_on;
 	}
 	return 0;
 }
@@ -205,10 +206,12 @@ static void traceabort(char **argv) {
 
 /* speeds <step>... : each step is say:<text>, peak:<ssml>, cancel, a change, or
  * stop:<samples>:<change>, which has the callback make the change (none when empty) and stop the
- * next call there; say prints events and samples, peak only samples and the loudest one */
+ * next call there, or late:<samples>:<change>, which makes the change and lets the call go on;
+ * say prints events and samples, peak only samples and the loudest one */
 static void speeds(int n, char **steps) {
 	for (int i = 0; i < n; i++) {
-		if (!strncmp(steps[i], "stop:", 5)) {
+		if (!strncmp(steps[i], "stop:", 5) || !strncmp(steps[i], "late:", 5)) {
+			go_on = steps[i][0] == 'l';
 			stop_at = atol(steps[i] + 5);
 			stop_change = strchr(steps[i] + 5, ':') + 1;
 		} else if (!strncmp(steps[i], "peak:", 5)) {

@@ -71,8 +71,15 @@ impl Written {
     }
 
     /// Keeps what the markup of a call left, except where a callback wrote the setting.
-    /// `stopped` is the clause the synth callback stopped the call in.
-    fn keep_markup_state(self, s: &mut Settings, rendered: &Rendered, stopped: Option<usize>) {
+    /// `rendered_with` is the `params_seq` the last pass was rendered with, and `stopped` is the
+    /// clause the synth callback stopped the call in.
+    fn keep_markup_state(
+        self,
+        s: &mut Settings,
+        rendered: &Rendered,
+        rendered_with: u64,
+        stopped: Option<usize>,
+    ) {
         if self.intonation == s.intonation_seq {
             match stopped {
                 Some(clause) => ops::keep_tone_flags_through(s, rendered, clause),
@@ -80,7 +87,8 @@ impl Written {
             }
         }
         if self.voice == s.voice_seq {
-            ops::keep_markup_voice(s, rendered, stopped);
+            let rate_set = s.written_since(rendered_with).rate || CANCEL.load(Ordering::SeqCst);
+            ops::keep_markup_voice(s, rendered, rate_set, stopped);
         }
     }
 }
@@ -215,8 +223,13 @@ impl Session {
         let globals = process_globals();
         globals.restore(base);
         let (rendered, flow) = self.pass(target, known, from)?;
+        let rendered_with = self.job.settings.params_seq;
         let keep = |stopped| {
-            with_state(|s| before.map(|b| b.keep_markup_state(&mut s.settings, &rendered, stopped)))
+            with_state(|s| {
+                before.map(|b| {
+                    b.keep_markup_state(&mut s.settings, &rendered, rendered_with, stopped)
+                })
+            })
         };
         match flow {
             Flow::Done => {
