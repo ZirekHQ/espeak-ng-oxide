@@ -8989,15 +8989,15 @@ fn spelled_run_start(tokens: &[Token], ix: usize) -> usize {
     start
 }
 
-/// C turns the hyphen after a kept dot into a blank that joins the next word (translate.c:1497),
-/// so `.-b` is a dot word and a join, not a minus.
-fn join_dot_hyphen(tokens: &mut [Token]) {
+/// C `TranslateClause` ends the word before a hyphen that stands between a mark and a letter,
+/// then reads the hyphen as one that joins two words, so `.-b` is a dot word and a join.
+fn join_mark_hyphen(tokens: &mut [Token]) {
     let hyphens: Vec<usize> = tokens
         .windows(3)
         .enumerate()
         .filter(|(_, w)| {
-            matches!(w, [Token::Punctuation('.'), Token::Punctuation('-'), Token::Word(w)]
-                if w.starts_with(char::is_alphabetic))
+            matches!(w, [Token::Punctuation(c) | Token::Operator(c), Token::Punctuation('-') | Token::Operator('-'), Token::Word(w)]
+                if *c != '-' && w.starts_with(char::is_alphabetic))
         })
         .map(|(ix, _)| ix + 1)
         .collect();
@@ -16117,7 +16117,7 @@ impl Translator {
         merge_digit_follow(&mut tokens, dict);
         expand_dotted_phrases(&mut tokens, dict, lang, start_emphasis);
         suppress_abbreviation_periods(&mut tokens);
-        join_dot_hyphen(&mut tokens);
+        join_mark_hyphen(&mut tokens);
         join_odd_dash_run(&mut tokens);
         join_spaced_letter_dots(
             &mut tokens,
@@ -16792,11 +16792,11 @@ fn lone_char(text: &str) -> Option<char> {
     it.next().filter(|_| it.next().is_none())
 }
 
-/// The first character of the word one separator after `token_ix`; `None` when anything
-/// else, a second blank included, comes there.
+/// The first character of the word one blank after `token_ix`; `None` when anything else, a
+/// hyphen or a second blank included, comes there.
 fn next_word_char(tokens: &[Token], token_ix: usize) -> Option<char> {
     match tokens.get(token_ix + 1..token_ix + 3) {
-        Some([Token::Space | Token::WordJoin, Token::Word(w)]) => w.chars().next(),
+        Some([Token::Space, Token::Word(w)]) => w.chars().next(),
         _ => None,
     }
 }

@@ -41,6 +41,16 @@ fn a_letter_before_a_word_of_its_alphabet_is_read_as_a_word() {
 }
 
 #[test]
+fn a_letter_before_a_hyphen_is_spelled() {
+    cases(&[
+        ("ru", "a-bbb", "(en)'eIb,i:b,i:b'i:(ru)"),
+        ("el", "A-Team", "(en)'eIt'i:m(el)"),
+        ("he", "a-b", "(en)'eIb'i:(he)"),
+        ("cmn", "a-the", "(en)'eI55D@55(cmn)_|"),
+    ]);
+}
+
+#[test]
 fn letters_of_a_split_word_are_spelled() {
     cases(&[(
         "he",
