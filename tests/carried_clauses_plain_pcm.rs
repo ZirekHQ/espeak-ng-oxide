@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use espeak_ng::synthesize::cgen::Resumed;
+use espeak_ng::synthesize::cgen::{Resumed, Written};
 use espeak_ng::EspeakNg;
 
 const TEXT: &str = "One. Two.";
@@ -76,6 +76,24 @@ fn a_carried_clause_is_not_rendered_again() {
     assert_eq!(streamed_texts(&engine(1)), events);
     assert_eq!(streamed_inputs(&engine(1)), events);
     assert!(engine(1).synth(TEXT).expect("synth").0.len() < full);
+}
+
+#[test]
+fn a_relative_speed_in_a_carried_clause_applies_once() {
+    let rest = |command: &str, written: Option<Written>| {
+        let mut e = engine(0);
+        let pcm = |e: &EspeakNg, text: &str| e.synth(text).expect("synth").0;
+        assert!(!pcm(&e, &format!("{command}one.")).is_empty());
+        e.set_carried_clauses(Resumed {
+            clauses: 1,
+            samples: 0,
+            written,
+        });
+        pcm(&e, &format!("{command}one. Two."))
+    };
+    let fast = rest("\u{1}+60S", None);
+    assert_eq!(fast, rest("\u{1}+60S", Some(Written::default())));
+    assert!(!fast.is_empty() && fast.len() < rest("", None).len());
 }
 
 #[test]

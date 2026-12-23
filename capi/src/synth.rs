@@ -229,8 +229,12 @@ impl Session {
                 samples: prefix_samples(&rendered, k),
             })),
             Flow::Stopped { clause, samples } => {
+                // Only the callback's changes are pending here, and `restore` overwrites them.
+                let changed = globals.pending_changes();
                 globals.restore(base);
-                self.settle(&rendered, known, clause, samples)?;
+                let settled = self.settle(&rendered, known, clause, samples);
+                globals.mark_stopped_changes(changed);
+                settled?;
                 keep(Some(clause));
                 Ok(None)
             }

@@ -333,6 +333,14 @@ struct Restart {
 /// The `amp` and pitches of one slot of C's static `phoneme_list`.
 type Leftover = (i32, i32, i32);
 
+/// The changes the next call applies when it starts: a selected voice, a set volume, a set rate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PendingChanges {
+    voice: bool,
+    volume: bool,
+    rate: bool,
+}
+
 /// What C keeps in file-scope statics between `espeak_Synth` calls: the slots of
 /// `phoneme_list` and the wave generator. A clone shares the state; `default` starts empty.
 #[derive(Clone, Default)]
@@ -345,6 +353,10 @@ struct Carried {
     /// A voice was selected since the last call: `DoVoiceChange` queued it, and the wave
     /// generator installs it, and reports the sample rate, when the next call starts.
     voice_changed: bool,
+    /// A voice was selected in the callback that stopped the last call: `WcmdqStop` dropped its
+    /// queued `WCMD_VOICE`, so the next call gets only the roughness, the breath reset and the
+    /// speeds that `LoadVoice` sets directly.
+    voice_loaded: bool,
     /// `SetParameter(espeakVOLUME)` ran (`espeak_Cancel` runs it for every parameter), which
     /// recomputes the generator's amplitude and drops the echo's share of it.
     volume_set: bool,
@@ -370,6 +382,7 @@ impl Default for Carried {
             slots: Vec::new(),
             wavegen: None,
             voice_changed: true,
+            voice_loaded: false,
             volume_set: false,
             tone_flags: None,
             group_dropped: false,
@@ -427,6 +440,25 @@ impl SynthGlobals {
     /// `espeak_Cancel` ran, since the last call.
     pub fn mark_rate_set(&self) {
         self.lock().rate_set = true;
+    }
+
+    /// What was selected or set since the last render, without consuming it.
+    pub fn pending_changes(&self) -> PendingChanges {
+        let carried = self.lock();
+        PendingChanges {
+            voice: carried.voice_changed,
+            volume: carried.volume_set,
+            rate: carried.rate_set,
+        }
+    }
+
+    /// Marks the `changes` made in the callback that stopped the call, on top of what is already
+    /// marked. `WcmdqStop` clears C's queue, so a voice in them is loaded but never installed.
+    pub fn mark_stopped_changes(&self, changes: PendingChanges) {
+        let mut carried = self.lock();
+        carried.voice_loaded |= changes.voice;
+        carried.volume_set |= changes.volume;
+        carried.rate_set |= changes.rate;
     }
 
     /// The `embedded_value[EMBED_S]` the next call starts with: what the last render left,
@@ -551,29 +583,36 @@ impl<'a> Renderer<'a> {
 
     /// Continues from the state the previous call left in `globals`.
     pub fn with_globals(self, globals: &SynthGlobals) -> Self {
-        self.with_restart(globals, None)
+        self.with_restart(globals, Resumed::default())
     }
 
-    /// [`Self::with_globals`] for a pass that goes on after a callback wrote `written`: only
-    /// those parameters replace the embedded values the globals hold, and once the carried
-    /// clauses are replayed the speed they left comes back, as C's `SetParameter` leaves
-    /// everything else alone.
-    pub fn with_restart(mut self, globals: &SynthGlobals, written: Option<Written>) -> Self {
+    /// [`Self::with_globals`] for a pass that first replays the clauses of `carried`. The replay
+    /// starts from the configured speed, and the speed those clauses left comes back after it.
+    /// Only the parameters in `carried.written` replace the embedded values the globals hold, as
+    /// C's `SetParameter` leaves everything else alone.
+    pub fn with_restart(mut self, globals: &SynthGlobals, carried: Resumed) -> Self {
+        let replays = carried.clauses > 0;
+        let written = carried.written.filter(|_| replays);
         self.globals = globals.clone();
-        let (stored, speed, (voice_changed, volume_set, rate_set)) = {
+        let (stored, speed, (voice_changed, voice_loaded, volume_set, rate_set)) = {
             let mut carried = self.globals.lock();
             let flags = (
                 std::mem::take(&mut carried.voice_changed),
+                std::mem::take(&mut carried.voice_loaded),
                 std::mem::take(&mut carried.volume_set),
                 std::mem::take(&mut carried.rate_set),
             );
             self.sourceix = carried.sourceix;
             (carried.wavegen.take(), carried.speed, flags)
         };
-        if let Some(carried) = speed.filter(|_| written.is_none() && !rate_set) {
-            self.carry_speed(carried, voice_changed);
+        if let Some(carried) = speed.filter(|_| !replays && !rate_set) {
+            self.carry_speed(carried, voice_changed || voice_loaded);
         }
         if let Some(mut wavegen) = stored {
+            if voice_loaded {
+                wavegen.set_global_roughness(self.voice.roughness);
+                wavegen.reset_breath();
+            }
             match written {
                 Some(w) => {
                     wavegen.resume_written(self.voice.clone(), self.embedded, w, voice_changed)
@@ -584,7 +623,11 @@ impl<'a> Renderer<'a> {
             }
             self.wavegen = wavegen;
         }
-        self.restart = written.map(|written| Restart { written, speed });
+        let written = written.unwrap_or(Written {
+            rate: rate_set,
+            ..Written::default()
+        });
+        self.restart = replays.then_some(Restart { written, speed });
         self
     }
 
@@ -1003,8 +1046,8 @@ pub struct ClauseExtras<'a> {
 
 /// The leading clauses of a call that an earlier render already spoke, for a call that goes on
 /// with new settings from the generator state that render left in the globals.  The clauses are
-/// run for the voice, the table and the embedded speed they leave, and nothing else changes that
-/// state; `samples` is how much audio they made, so event positions go on from there.
+/// replayed without audio, for the voice, the table and the embedded speed they leave.
+/// `samples` is how much audio they made, so event positions go on from there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Resumed {
     pub clauses: usize,
@@ -1021,12 +1064,6 @@ pub struct Written {
     pub volume: bool,
     pub pitch: bool,
     pub range: bool,
-}
-
-impl Resumed {
-    fn restart(self) -> Option<Written> {
-        self.written.filter(|_| self.clauses > 0)
-    }
 }
 
 /// Synthesize clauses as the SSML reader ended them (C `SpeakNextClause`): each keeps its
@@ -1050,7 +1087,7 @@ pub fn render_clauses(
         unspoken,
         carried,
     } = extras;
-    let mut r = Renderer::new(phdata, data_dir, params).with_restart(globals, carried.restart());
+    let mut r = Renderer::new(phdata, data_dir, params).with_restart(globals, carried);
     r.emitted = carried.samples;
     r.set_icons(icons);
     r.icon_budget = icon_budget;
@@ -1099,8 +1136,7 @@ impl<'a> ClauseSession<'a> {
         carried: Resumed,
     ) -> Self {
         // `carried`: see [`Resumed`].
-        let mut r =
-            Renderer::new(phdata, data_dir, params).with_restart(globals, carried.restart());
+        let mut r = Renderer::new(phdata, data_dir, params).with_restart(globals, carried);
         r.icon_budget = icon_budget;
         r.emitted = carried.samples;
         ClauseSession {
@@ -1191,7 +1227,7 @@ pub fn render(
     sink: &mut dyn FnMut(&[i16], bool) -> bool,
 ) -> (Vec<usize>, Vec<usize>) {
     let clauses = phlist::split_clauses(codes);
-    let mut r = Renderer::new(phdata, data_dir, params).with_restart(globals, carried.restart());
+    let mut r = Renderer::new(phdata, data_dir, params).with_restart(globals, carried);
     r.emitted = carried.samples;
     r.switched = switched_tables(codes, data_dir, &params.lang);
     let mut start_sentence = true;

@@ -786,3 +786,30 @@ fn repeated_punctuation_names_read_the_speed_in_effect() {
         assert_probe(&[&["speeds", "en", "param:5:1"], steps].concat(), &want);
     }
 }
+
+#[test]
+fn a_change_in_the_callback_that_stops_the_call_reaches_the_next_one() {
+    let cases = [
+        ("en", "", (9268, 27667), (16098, 20869)),
+        ("en", "param:1:250", (9268, 27667), (11265, 19208)),
+        ("uk", "param:1:250", (9268, 28885), (14133, 23021)),
+        ("en+anikaRobot", "", (9268, 17594), (15006, 16679)),
+        ("en+anikaRobot", "cancel", (9268, 17594), (15006, 20746)),
+        ("en+anikaRobot", "en", (9268, 17594), (15888, 14013)),
+        ("en+anikaRobot", "en+f2", (9268, 17594), (16417, 13995)),
+        ("en+anikaRobot", "de", (9268, 17594), (21814, 14980)),
+    ];
+    for (voice, change, stopped, next) in cases {
+        let line = |(samples, peak): (u32, u32)| format!("samples={samples} peak={peak}\n");
+        assert_probe(
+            &[
+                "speeds",
+                voice,
+                &format!("stop:8000:{change}"),
+                "peak:Hello there. Again and again.",
+                "peak:This is a test.",
+            ],
+            &(line(stopped) + &line(next)),
+        );
+    }
+}
