@@ -78,8 +78,65 @@ const DASH_PAIRS: &[Case] = &[
     ("el", "?\n\n\u{202f}--5", "\n_:_:p'ente\n", (60610, 0xc644_92fb_df38_1e84)),
 ];
 
+/// `TranslateRules` keeps one pause for all the brackets of a word.
 #[rustfmt::skip]
-const JOINED_SYMBOLS: &[Case] = &[
+const BRACKETS_IN_ONE_WORD: &[Case] = &[
+    ("sv", "2—\u{202f}`ε", "tv'o:_:_: (el)'epsil,on(sv)\n", (32046, 0xa2ef_c6a0_04a9_8a73)),
+    ("en", "2(\u{202f}\"a", "t'u:_:_: 'eI\n", (39756, 0x95bf_1ace_bca9_740a)),
+    ("en", "a (‥(a", "a#_:_: 'eI\n", (33094, 0xd85b_9633_56a2_1b9b)),
+    ("el", "м<:｛", "_:(en)sI2r'IlIk_:'Em(el)\n", (48912, 0x6482_e920_c08c_7dbf)),
+    ("en", "a<:｛", "a# k'oUl@n\n", (37068, 0x3bd3_a412_b868_e558)),
+];
+
+/// `mt_list` replaces `km` with `kilom'etri`, whose apostrophe leaves a pause for the next word.
+#[rustfmt::skip]
+const LEFT_OVER_PAUSES: &[Case] = &[
+    ("mt", "km\u{202f}D", "k,i:lom'etrI_:_: d'ee\n", (60164, 0xc1e5_cadc_701d_cd02)),
+    ("mt", "mm\u{202f}a", "m,IlIm'etrI_:_: 'a\n", (49752, 0xabc9_f262_c276_2c14)),
+    ("mt", "km\u{202f}(a", "k,i:lom'etrI_:_:_:_: 'a\n", (62762, 0x13e6_d79a_21f3_76fb)),
+];
+
+#[rustfmt::skip]
+const SILENT_WORDS_AFTER_A_QUOTE: &[Case] = &[
+    ("de", "A´「\u{1}Y〕", "_!'A:_:_: _|\n", (30932, 0x9b4e_b02d_d5d2_4cfa)),
+    ("de", "A'「\u{1}Y)", "_!'A:_:_: _|\n", (30932, 0x9b4e_b02d_d5d2_4cfa)),
+    ("de", "A´\u{202f}\u{1}Y)", "_!'A:_:_: _|\n", (30932, 0x9b4e_b02d_d5d2_4cfa)),
+    ("de", "A´「\u{1}Y〕 b", "_!'A:_:_: _| b'e:\n", (42278, 0x2b0e_7aed_3fbf_eb15)),
+    ("tr", "’2a\u{202f}\u{1}S)a", "ic'i 'a _|_:_: 'a\n", (47002, 0x4a7f_73e2_2b0d_b4f7)),
+    ("cmn", "本\u{1}Y!\u{a0}\u{200b}\u{1}A»", "p'@214n_| _|_| _|_|\n", (27462, 0xda7a_74c5_3149_1425)),
+];
+
+/// `en_rules` spells `a` before a single hyphen, which stays text when no letter follows it. A
+/// double hyphen is a pause, so `a` is a word there.
+#[rustfmt::skip]
+const LETTERS_BEFORE_A_LOOSE_HYPHEN: &[Case] = &[
+    ("en", "a- \u{202f}", "'eI\n", (23682, 0x8b11_1589_8656_01bc)),
+    ("en", "a- b", "'eI b'i:\n", (33306, 0x4c69_f2a1_f5fe_6693)),
+    ("en", "A- b", "'eI b'i:\n", (33306, 0x4c69_f2a1_f5fe_6693)),
+    ("en", "a-- \u{202f}", "'a#_:_:\n", (26308, 0xc0c4_77a6_c52c_0763)),
+];
+
+/// Voice, input, then C's `-x --punct=,)` output.
+const ANNOUNCED_BRACKETS: &[(&str, &str, &str)] = &[
+    ("en", ")]b", "r'aItpa#r,En_:_: b'i:\n"),
+    ("en", ")\u{2007}]b", "r'aItpa#r,En_:_: b'i:\n"),
+    ("fr", ")]\u{2007}3", "parA~tEz_drw'at_:_: trw'a\n"),
+];
+
+/// Voice, input, then C's `-x --punct` output.
+const COMMANDS_AT_ANNOUNCED_MARKS: &[(&str, &str, &str)] = &[
+    ("en", "\"\u{1}A「b", "kw'oUts_: b'i:\n"),
+    ("fr", "\"\u{1}A「.a", "gijm'E_: _|pwE~ 'a\n"),
+];
+
+#[rustfmt::skip]
+const COMMANDS_BEFORE_SPOKEN_MARKS: &[Case] = &[
+    ("tr", "\u{1}0B ‥$", "dol'ar\n", (29124, 0x2dbc_7b80_dc3e_5798)),
+    ("et", "\u{1}S ·~", "t'ilde\n", (33514, 0xb948_5934_014c_69dd)),
+];
+
+#[rustfmt::skip]
+const JOINED_SYMBOLS:&[Case] = &[
     ("en", "=\u{a0}=", "_:'i:kw@Lz_:_:,i:kw@Lz_:\n", (62764, 0x744b_4cee_8da1_5c48)),
     ("uk", "\u{1}T\u{202f}.A", "kR'apka (en)'eI(uk)\n", (64280, 0x0638_65aa_95dc_00d9)),
 ];
@@ -108,6 +165,18 @@ fn assert_cases(cases: &[Case]) {
             wav: Some(wav),
             events: None,
         }]);
+    }
+}
+
+fn assert_announced(cases: &[(&str, &str, &str)], marks: &[char]) {
+    for &(voice, input, x) in cases {
+        let row = Row {
+            voice,
+            input,
+            x: Some(x),
+            ..Row::default()
+        };
+        assert_reader_rows_tuned(&[row], |t| t.options.punct = Some(marks.to_vec()), |_| {});
     }
 }
 
@@ -149,6 +218,41 @@ fn a_colon_behind_a_bracket_stays_in_the_word_of_the_bracket() {
 #[test]
 fn a_double_hyphen_is_a_pause_whatever_stands_before_it() {
     assert_cases(DASH_PAIRS);
+}
+
+#[test]
+fn the_brackets_of_one_word_make_one_pause() {
+    assert_cases(BRACKETS_IN_ONE_WORD);
+}
+
+#[test]
+fn a_no_break_space_takes_the_pause_the_word_before_it_left() {
+    assert_cases(LEFT_OVER_PAUSES);
+}
+
+#[test]
+fn a_silent_word_after_an_apostrophe_carries_the_command() {
+    assert_cases(SILENT_WORDS_AFTER_A_QUOTE);
+}
+
+#[test]
+fn a_letter_before_a_loose_hyphen_is_spelled() {
+    assert_cases(LETTERS_BEFORE_A_LOOSE_HYPHEN);
+}
+
+#[test]
+fn an_announced_bracket_shares_its_pause_with_the_next_bracket() {
+    assert_announced(ANNOUNCED_BRACKETS, &[',', ')']);
+}
+
+#[test]
+fn a_command_at_an_announced_mark_keeps_its_place() {
+    assert_announced(COMMANDS_AT_ANNOUNCED_MARKS, &[]);
+}
+
+#[test]
+fn a_silent_mark_glued_to_a_spoken_one_carries_no_command() {
+    assert_cases(COMMANDS_BEFORE_SPOKEN_MARKS);
 }
 
 #[test]

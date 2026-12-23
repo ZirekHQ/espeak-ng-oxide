@@ -8649,7 +8649,7 @@ fn leaves_pause(tokens: &[Token], at: usize, token: &Token) -> bool {
         Token::Punctuation('-') | Token::Operator('-') => {
             dash_is_blank(tokens, at) || glued_to_bracket(tokens, at)
         }
-        Token::Punctuation(p) => is_bracket(*p),
+        Token::Punctuation(p) => is_bracket(*p) || *p == readclause::ANNOUNCED_BRACKET,
         _ => false,
     }
 }
@@ -9378,7 +9378,7 @@ fn opening_silent_words(
 /// C gives a word with no phonemes a very short pause when an embedded command is attached to
 /// it (translate.c:649); the pause already in an emphasized word's phonemes serves instead.
 /// A bracket keeps its empty entry, whose pause the renderer builds. A `[[ ]]` span that
-/// encodes to nothing takes the pause as its phonemes. The returned mask marks every other word
+/// encodes to nothing takes the pause as its phonemes. The returned mask marks every word
 /// carrying such a pause.
 fn carry_embedded_in_silent_words(
     tokens: &[Token],
@@ -9412,6 +9412,9 @@ fn carry_embedded_in_silent_words(
             && entry.phonemes.is_empty();
         if empty_phoneme_word && carries(ix) {
             entry.phonemes = vec![crate::phoneme::PHON_PAUSE_VSHORT];
+            if let Some(carry) = embedded_carries.get_mut(ix) {
+                *carry = true;
+            }
             continue;
         }
         if silent_word && !emphasized.get(ix).copied().unwrap_or(false) && carries(ix) {
@@ -9473,12 +9476,16 @@ fn spoken_word_ends(
     ends
 }
 
-/// Whether the full-width bracket, `^` or silent word at `ix` is one C word with a spoken symbol
-/// glued after it. That word has phonemes, so C `TranslateWord2` adds no very short pause to
-/// carry a command.
+/// Whether the mark is an ordinary character of C's clause text. Brackets, announced brackets,
+/// apostrophes, `-` and `_` are not: C gives each a rule of its own.
+fn stays_in_c_word(token: &Token) -> bool {
+    matches!(token, Token::Punctuation(c) if !is_bracket(*c) && !is_apostrophe(*c) && !matches!(*c, '-' | '_' | readclause::ANNOUNCED_BRACKET))
+}
+
+/// Whether the mark at `ix` is one C word with a spoken symbol glued after it. That word has
+/// phonemes, so C `TranslateWord2` adds no very short pause to carry a command.
 fn joins_next_symbol(tokens: &[Token], entries: &[TranslateEntry], ix: usize) -> bool {
-    (matches!(tokens.get(ix), Some(Token::Punctuation(c)) if is_fullwidth_bracket(*c) || *c == '^')
-        || tokens.get(ix).is_some_and(is_silent_word))
+    tokens.get(ix).is_some_and(stays_in_c_word)
         && (tokens
             .iter()
             .zip(entries)
@@ -10419,15 +10426,15 @@ fn plural_possessive_quote(tokens: &[Token], token_ix: usize) -> bool {
         && !inside_single_quotes(tokens, token_ix)
 }
 
-/// The nearest word before `token_ix`, skipping spaces and joins, holds a quote that no
-/// dictionary rule covers.
+/// The nearest word before `token_ix`, skipping spaces, joins and silent words, holds a quote
+/// that no dictionary rule covers.
 fn previous_word_has_open_quote(tokens: &[Token], token_ix: usize, options: &LangOptions) -> bool {
     let previous = tokens
         .get(..token_ix)
         .unwrap_or(tokens)
         .iter()
         .rev()
-        .find(|t| !matches!(t, Token::Space | Token::WordJoin));
+        .find(|t| !(matches!(t, Token::Space | Token::WordJoin) || is_silent_word(t)));
     match previous {
         Some(Token::Word(w)) => crate::dictionary::rules::word_hit_uncovered_bracket(
             &lowercase_for_lang(w, &options.lang),
@@ -12235,8 +12242,12 @@ impl TimeScan<'_> {
             None => {
                 self.out
                     .extend(std::iter::repeat_n(Token::Punctuation(':'), end - i));
-                // C keeps the symbols right behind the colon (`://`) in the same word.
-                if tokens.get(end).and_then(symbol_char).is_none() {
+                // C keeps the marks right behind the colon (`://`) in the same word.
+                let same_word = tokens.get(end).is_some_and(|t| {
+                    symbol_char(t).is_some()
+                        || matches!(t, Token::Punctuation(c) if is_fullwidth_bracket(*c))
+                });
+                if !same_word {
                     self.out.push(Token::Space);
                 }
             }
@@ -12960,6 +12971,13 @@ fn next_word_opening(tokens: &[Token], from: usize, lang: &str) -> [u8; 8] {
                 // A currency sign stays in C's clause text (pt `r (_\$` reads "R$").
                 Token::Punctuation(c) if matches!(c, '$' | '€' | '£' | '¥' | '¢') => {
                     c.to_string()
+                }
+                // C `TranslateClause` keeps a hyphen glued to a word as text unless a letter or a
+                // second hyphen follows, so the word's rules see it.
+                Token::Punctuation('-') | Token::Operator('-')
+                    if skipped == 0 && word_ends_alphabetic && !dash_is_blank(tokens, from) =>
+                {
+                    "-".to_string()
                 }
                 _ if symbol_word_end(tokens, from + skipped).is_some() => {
                     let at = from + skipped;
@@ -17722,6 +17740,9 @@ impl<'a> CodeBuilder<'a> {
             && self.spoken_before_clause.get(token_ix) == Some(&true)
             && !self.pre_pause_takes_carry(token_ix)
         {
+            if self.word_is_open() {
+                self.codes.push(end_word_code());
+            }
             self.codes
                 .push(plain_code(crate::phoneme::PHON_PAUSE_VSHORT));
             self.from_dict.resize(self.codes.len(), false);
@@ -17747,6 +17768,12 @@ impl<'a> CodeBuilder<'a> {
                 ..Default::default()
             });
         }
+    }
+
+    /// Whether the last phoneme has no word end after it.
+    fn word_is_open(&self) -> bool {
+        let last = self.codes.iter().rfind(|k| k.marker.is_none());
+        last.is_some_and(|k| !k.is_boundary && k.code != crate::phoneme::PHON_END_WORD)
     }
 
     /// The character the language's `.replace` table turns `c` into; C judges its pause.
@@ -17856,10 +17883,13 @@ impl<'a> CodeBuilder<'a> {
             closed = true;
         }
         let (plain, announced) = self.tr.options.bracket_pause;
+        // C `TranslateRules` keeps one pause for all the brackets of a word.
         let glued_before = tokens
             .iter()
+            .zip(&clause.entries)
             .take(token_ix)
-            .rfind(|t| !matches!(t, Token::Punctuation(p) if is_fullwidth_bracket(*p)));
+            .rfind(|(t, e)| !(stays_in_c_word(t) && e.phonemes.is_empty()))
+            .map(|(t, _)| t);
         let tight_after_bracket = matches!(glued_before, Some(Token::Punctuation(p) | Token::Operator(p))
                     if (is_bracket(*p) || *p == readclause::ANNOUNCED_BRACKET)
                         && !(is_apostrophe(*p) && ends_apostrophe_pause(tokens, &clause.entries, &clause.silent_words, token_ix, c)));
@@ -17872,7 +17902,7 @@ impl<'a> CodeBuilder<'a> {
                 .is_some_and(|t| matches!(t, Token::Punctuation('\'' | '-')));
         let carries = clause.embedded_carries.get(token_ix) == Some(&true);
         if carries && word_end == token_ix && !self.pre_pause_takes_carry(token_ix) {
-            if closed && !only_pauses_since_clause_start(&self.codes) {
+            if !only_pauses_since_clause_start(&self.codes) {
                 self.codes.push(end_word_code());
             }
             self.codes
@@ -17917,7 +17947,7 @@ impl<'a> CodeBuilder<'a> {
         }
         let joins_next = tokens
             .iter()
-            .skip(word_end)
+            .skip(word_end + 1)
             .find(|t| !matches!(t, Token::Punctuation('-') | Token::Operator('-')))
             .is_some_and(|t| matches!(t, Token::WordJoin));
         if closed && !joins_next && !only_pauses_since_clause_start(&self.codes) {
@@ -18259,7 +18289,8 @@ impl<'a> CodeBuilder<'a> {
     }
 
     /// The nearest bracket in the unspoken marks that end at `at`, or `None` when they hold no
-    /// bracket or a hyphen is nearer.
+    /// bracket or a hyphen is nearer. An apostrophe before `at` is outside the silent word, which
+    /// already took its pause.
     fn bracket_of_silent_word(&self, at: usize) -> Option<usize> {
         let clause = self.clause;
         let unspoken = |k: usize| clause.entries.get(k).is_some_and(|e| e.phonemes.is_empty());
@@ -18270,7 +18301,7 @@ impl<'a> CodeBuilder<'a> {
                 _ => None,
             })
             .find(|&(_, c)| c == '-' || is_bracket(c))
-            .filter(|&(_, c)| c != '-')
+            .filter(|&(k, c)| c != '-' && (k == at || !is_apostrophe(c)))
             .map(|(k, _)| k)
     }
 
