@@ -135,6 +135,24 @@ const COMMANDS_BEFORE_SPOKEN_MARKS: &[Case] = &[
     ("et", "\u{1}S ·~", "t'ilde\n", (33514, 0xb948_5934_014c_69dd)),
 ];
 
+/// `TranslateClause` ends the word at an apostrophe or `_`, so the mark before one is a silent
+/// word that carries the command.
+#[rustfmt::skip]
+const COMMANDS_BEFORE_WORD_ENDS: &[Case] = &[
+    ("mt", "\u{1}P〉'\\", "_|_:_: k'eno\n", (33884, 0xd6f4_a7d6_4271_0434)),
+    ("en", "a \u{1}P^'+", "a# _|_:_: pl'Vs\n", (39376, 0x6255_3b82_e6e1_eb25)),
+    ("en", "\u{1}P^_+", "_| pl'Vs\n", (29968, 0x6864_788a_604f_c6da)),
+];
+
+/// `ReadClause` blanks `\x01B`, and the newline after it stays in the clause as a blank.
+#[rustfmt::skip]
+const MARKS_BEFORE_A_BLANKED_COMMAND: &[Case] = &[
+    ("mr", ")–\u{1}B \n—l", "_:_:_:_:(en)'El(mr)\n", (33542, 0x45b4_ba15_5a8e_899e)),
+    ("en", "(–\u{1}B \n(l", "_:_:_:_:'El\n", (33382, 0xd736_1d2c_63d3_0ed1)),
+    ("en", "(;\u{1}B \n(b", "_:_:_:_:b'i:\n", (34116, 0x4a18_37ef_5b37_cacd)),
+    ("mt", "(:\u{1}B \n+", "_:_:pl'us\n", (35008, 0x5fc5_b4e5_c2b3_4cfd)),
+];
+
 #[rustfmt::skip]
 const JOINED_SYMBOLS:&[Case] = &[
     ("en", "=\u{a0}=", "_:'i:kw@Lz_:_:,i:kw@Lz_:\n", (62764, 0x744b_4cee_8da1_5c48)),
@@ -253,6 +271,16 @@ fn a_command_at_an_announced_mark_keeps_its_place() {
 #[test]
 fn a_silent_mark_glued_to_a_spoken_one_carries_no_command() {
     assert_cases(COMMANDS_BEFORE_SPOKEN_MARKS);
+}
+
+#[test]
+fn a_silent_mark_before_an_apostrophe_or_underscore_carries_the_command() {
+    assert_cases(COMMANDS_BEFORE_WORD_ENDS);
+}
+
+#[test]
+fn a_mark_before_a_blanked_command_and_a_newline_keeps_the_blank() {
+    assert_cases(MARKS_BEFORE_A_BLANKED_COMMAND);
 }
 
 #[test]

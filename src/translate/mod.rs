@@ -2902,15 +2902,15 @@ impl Tokenizer<'_, '_> {
             self.before = Some(' ');
             blank = true;
         }
-        if self.chars.any_alnum() || newline {
+        let ends_clause = self.chars.any_alnum() || newline;
+        if ends_clause {
             self.tokens.push(Token::ClauseBoundary(c));
             self.chars.end_clause();
         } else {
             self.tokens.push(Token::Operator(c));
-            // What follows the blank is a word of its own, which takes a held pause.
-            if blank && self.chars.peek().is_some() {
-                self.tokens.push(Token::Space);
-            }
+        }
+        if blank && (!ends_clause || self.grammar.clause_text) {
+            self.blank_before_next_word();
         }
     }
 
@@ -3019,17 +3019,32 @@ impl Tokenizer<'_, '_> {
         let dot_ends = c == '.'
             && dot_ends_before_lower_case(self.chars.clone(), self.grammar.lowercase_sentence);
         // Absorb trailing whitespace after punctuation
+        let mut blank = false;
         while self
             .chars
             .next_if(|&ch| readclause::ctype::is_blank(ch))
             .is_some()
         {
             self.before = Some(' ');
+            blank = true;
         }
         self.tokens.push(Token::ClauseBoundary(c));
         self.chars.end_clause();
         if dot_ends {
             self.tokens.push(Token::DotEndsClause);
+        }
+        // Inside clause text `single_clause` turns the clause end into a plain mark, or into a
+        // blank when it is a `.`, so only the other marks need their blank kept.
+        if blank && c != '.' && self.grammar.clause_text {
+            self.blank_before_next_word();
+        }
+    }
+
+    /// Adds a blank unless the text ends here. What follows it is a word of its own, which takes
+    /// a held pause.
+    fn blank_before_next_word(&mut self) {
+        if self.chars.peek().is_some() {
+            self.tokens.push(Token::Space);
         }
     }
 
@@ -9483,14 +9498,17 @@ fn stays_in_c_word(token: &Token) -> bool {
 }
 
 /// Whether the mark at `ix` is one C word with a spoken symbol glued after it. That word has
-/// phonemes, so C `TranslateWord2` adds no very short pause to carry a command.
+/// phonemes, so C `TranslateWord2` adds no very short pause to carry a command. An apostrophe or
+/// `_` ends the word.
 fn joins_next_symbol(tokens: &[Token], entries: &[TranslateEntry], ix: usize) -> bool {
     tokens.get(ix).is_some_and(stays_in_c_word)
         && (tokens
             .iter()
             .zip(entries)
             .skip(ix + 1)
-            .take_while(|(t, _)| matches!(t, Token::Punctuation(_)))
+            .take_while(
+                |(t, _)| matches!(t, Token::Punctuation(c) if !is_apostrophe(*c) && *c != '_'),
+            )
             .any(|(_, e)| !e.phonemes.is_empty()))
 }
 
