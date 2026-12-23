@@ -110,6 +110,29 @@ fn a_custom_voice_without_its_own_dictionary_speaks_its_language() {
 }
 
 #[test]
+fn a_custom_voice_keeps_its_pitch_however_it_is_named() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
+        return;
+    }
+    let dir = Scratch::new();
+    data_with_custom_voice(&dir, "pitch 90 120");
+    let path = dir.join("custom.wav");
+    let want = (42_918, 0xacbf_723f_ab74_55b4);
+    for voice in ["Testvoice", "customvoice", "test/customvoice"] {
+        let status = cli::espeak_cli()
+            .env("ESPEAK_DATA_PATH", dir.join("espeak-ng-data"))
+            .args(["-v", voice, "-w"])
+            .arg(&path)
+            .args(["--", "Hello there."])
+            .status()
+            .expect("run");
+        assert!(status.success(), "{voice}");
+        let bytes = std::fs::read(&path).expect("read wav");
+        assert_eq!((bytes.len(), fnv::fnv1a(&bytes)), want, "{voice}");
+    }
+}
+
+#[test]
 fn the_pitch_range_option_changes_the_audio_as_in_c() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;

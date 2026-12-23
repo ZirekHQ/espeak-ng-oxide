@@ -536,6 +536,28 @@ fn a_voice_file_gender_line_sets_the_reported_gender() {
 }
 
 #[test]
+fn a_voice_file_keeps_its_pitch_when_selected_by_name() {
+    if !have_data() {
+        eprintln!("[SKIP] no espeak-ng-data");
+        return;
+    }
+    let data = private_data("findings_named_pitch");
+    std::fs::write(
+        data.join("voices/zz_high"),
+        "name Zzhigh\nlanguage en 9\npitch 90 120\n",
+    )
+    .expect("voice file");
+    for voice in ["Zzhigh", "zz_high"] {
+        let args = ["cbwrite", voice, "1", "175", "0", "Hello there."].map(OsStr::new);
+        assert_eq!(
+            run_in(&data, &args),
+            "buffers=12 samples=14954 hash=130e65dfa265a6dd\n",
+            "{voice}"
+        );
+    }
+}
+
+#[test]
 fn compiling_without_sources_fails_and_keeps_the_installed_dictionary() {
     if !have_data() {
         eprintln!("[SKIP] no espeak-ng-data");

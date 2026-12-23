@@ -191,15 +191,17 @@ fn run() -> std::io::Result<()> {
         // plain language tag is left unchanged.
         let data = resolved_data_dir(cli.path_override.as_deref());
         let spelled = cli.voice_raw.clone().unwrap_or_else(|| cli.voice.clone());
-        let wanted = match espeak_ng::voices::voice_file_entry(&data, split_variant_base(&spelled))
-        {
-            Some(v) => {
-                loaded_pitch = v.pitch;
-                cli.voice_apostrophe = v.apostrophe;
-                loaded_voice = Some(v);
-                spelled
-            }
-            None => with_spelled_variant(&cli.voice, &spelled),
+        let base = split_variant_base(&spelled);
+        if let Some(v) = espeak_ng::voices::named_voice_entry(&data, base) {
+            loaded_pitch = v.pitch;
+            cli.voice_apostrophe = v.apostrophe;
+            loaded_voice = Some(v);
+        }
+        let names_a_file = espeak_ng::voices::voice_file_entry(&data, base).is_some();
+        let wanted = if names_a_file {
+            spelled
+        } else {
+            with_spelled_variant(&cli.voice, &spelled)
         };
         let compiling_without_voices =
             cli.compile.is_some() && espeak_ng::voices::list_catalog(&data).is_empty();

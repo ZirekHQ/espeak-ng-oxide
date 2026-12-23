@@ -1032,6 +1032,18 @@ pub fn voice_file_entry(data_dir: &Path, name: &str) -> Option<VoiceEntry> {
         .and_then(|root| parse_voice_file(root, &root.join(name)))
 }
 
+/// The voice file C's `espeak_ng_SetVoiceByName` loads for `name` (without a `+variant`): the file
+/// it names, else the file of the voice [`select_voice_by_name`] finds. `None` for an MBROLA voice
+/// found by name.
+pub fn named_voice_entry(data_dir: &Path, name: &str) -> Option<VoiceEntry> {
+    voice_file_entry(data_dir, name).or_else(|| {
+        let catalog = list_catalog(data_dir);
+        select_voice_by_name(&catalog, name)
+            .filter(|v| !v.file.starts_with("mb/"))
+            .and_then(|v| voice_file_entry(data_dir, &v.file))
+    })
+}
+
 /// Load and parse a variant voice file at `<data_dir>/voices/!v/<name>`.
 ///
 /// Variant names are case-sensitive (`f3`, `Alex`, `whisper`).  Returns `None`

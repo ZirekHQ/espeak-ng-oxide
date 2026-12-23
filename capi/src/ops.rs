@@ -13,8 +13,8 @@ use espeak_ng::translate::{
 };
 use espeak_ng::voices::select::{select_voice as select_voice_request, VoiceRequest};
 use espeak_ng::voices::{
-    find_catalog_voice, list_catalog, listed_voices, load_variant, load_voice_file, resolve_voice,
-    variant_file_name, voice_file_entry, VoiceEntry,
+    find_catalog_voice, list_catalog, listed_voices, load_variant, load_voice_file,
+    named_voice_entry, resolve_voice, variant_file_name, voice_file_entry, VoiceEntry,
 };
 use espeak_ng::{EspeakNg, MarkupSynthesis, VoiceSpec};
 
@@ -46,11 +46,12 @@ fn known_voice(data: &std::path::Path, name: &str) -> bool {
 /// `espeak_SetVoiceByName`: true when the voice exists and is now selected.
 pub fn select_voice(settings: &mut Settings, name: &str) -> bool {
     let (base, variant) = split_voice_variant(name);
-    let entry = voice_file_entry(&settings.data_dir, base);
+    let entry = named_voice_entry(&settings.data_dir, base);
     if entry.is_none() && !known_voice(&settings.data_dir, base) {
         return false;
     }
-    let spelled = spelled_name(name, entry.is_some());
+    let names_a_file = voice_file_entry(&settings.data_dir, base).is_some();
+    let spelled = spelled_name(name, names_a_file);
     let Some(voice) = resolve_voice(&spelled, &settings.data_dir) else {
         return false;
     };

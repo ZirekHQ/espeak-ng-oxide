@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - CI runs the organization policy workflow, with this repository declared as the eSpeak NG bridge.
 - `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
-- **Breaking:** `synthesize::VoiceParams`, `MarkupSynthesis`, `synthesize::cgen::voice::LangSynth` and `translate::LangOptions` gain public fields for intonation state; downstream code that builds them with a struct literal naming every field must add the new ones. A `<voice>` inside markup now drops the intonation group `SetParameter(INTONATION)` set for the previous voice, as C's `DoVoiceChange` does.
+- **Breaking:** `synthesize::VoiceParams`, `MarkupSynthesis`, `synthesize::cgen::voice::LangSynth` and `translate::LangOptions` gain public fields for intonation state; downstream code that builds them with a struct literal naming every field must add the new ones. `VoiceParams` also gains `rate_after_voice` (`false` by default). A `<voice>` inside markup now drops the intonation group `SetParameter(INTONATION)` set for the previous voice, as C's `DoVoiceChange` does.
 - **Breaking:** `translate::Token::InlinePhonemes` gains a `bool` field, `true` for the text-mark form of an announced name and `false` for typed `[[ ]]` input, so a construction or a one-field match needs the second field (#179).
 - **Breaking:** `translate::LangOptions` gains the public field `switched_gaps`, so a struct literal of it needs the field (`..LangOptions::default()` keeps the rest) (#222).
 - **Breaking:** `translate::Token` gains the variant `Unwritten`, and `readclause::SourceClause` gains the field `mark`, the punctuation character that ended the clause (#104).
@@ -67,6 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A voice file selected by its `name` line or file name, with `-v` or `espeak_SetVoiceByName`, keeps its `pitch` and other settings, as when it is selected by path and as in C. `voices::named_voice_entry` finds the file for such a name.
 - In the C API, a rate, volume or voice that the synth callback sets in the invocation that stops `espeak_Synth` reaches the next call, as in C (#300). A call that follows a stopped call in a Klatt voice still differs from C.
 - A number group above 2147483647, which only `yue` forms, reads digit by digit as C's `TranslateNumber_1` leaves it, and no longer overflows. A decimal part of more than about 70 digits in `ar`, `om` and other languages that read it as one word no longer panics in debug builds.
 - `EspeakNg::synth_streaming_inputs_with_events` picks the `--punct` name speed from the speed that the last call's embedded command left (#280).
