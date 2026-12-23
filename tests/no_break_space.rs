@@ -165,6 +165,34 @@ const SWITCHED_WORDS: &[Case] = &[
     ("sk", "ם\u{a0}س", "_:(en)h'i:bru:_:(he)m'em_: (en)'ar@bIk(sk)s'i:n\n", (76832, 0xf34d_285a_3804_924e)),
 ];
 
+/// `TranslateWord2` prints the word space after a switched word's opening pause only when it drops
+/// the switch that ends the word before. These rows keep that switch: space, pause, word.
+#[rustfmt::skip]
+const SWITCHED_WORDS_AFTER_A_PAUSE: &[Case] = &[
+    ("sv", "中 क", "_:(en)tS'aIni:z(sv)b'u:kstavE-n _:(en)h'Indi(sv)k'@\n", (51648, 0x3263_143c_7d5d_4bec)),
+    ("sv", "ε - क", "(el)'epsil,on(sv)_:_: _:(en)h'Indi(sv)k'@\n", (36872, 0x017e_9b4e_e4fe_d36a)),
+    ("de", "αβ - क", "(el)'av(de)_:_: _:(en)h'Indi(de)k'@\n", (54420, 0x5cdd_7be3_54a2_e515)),
+    ("el", "中 - क", "_:(en)tS'aIni:z(el)l'et@_:_: _:(en)h'Indi(el)k'@\n", (79582, 0xe471_8ebd_761e_adda)),
+    ("tr", "2中/क", "ic'i _:(en)tS'aIni:z(tr)haRf _:(en)h'Indi(tr)k'@\n", (94876, 0x9062_e2d9_2600_55cf)),
+];
+
+/// A command and a bracket in a clause of pauses only: C prints no space before the last pause.
+#[rustfmt::skip]
+const COMMAND_PAUSE_AFTER_PAUSES: &[Case] = &[
+    ("de", "—\u{1}0B\u{2060}\u{1}P<", "_:_:_|\n", (18738, 0xf7ca_6f4c_b187_cdad)),
+    ("en", "(\u{1}0B\u{a0}\u{1}A(", "_:_:_|\n", (18738, 0xf7ca_6f4c_b187_cdad)),
+];
+
+/// C ends the word at a single quote, so a silent mark between it and the next quote does not
+/// merge their pauses.
+#[rustfmt::skip]
+const QUOTES_AROUND_A_SILENT_MARK: &[Case] = &[
+    ("tr", "a ’~’a", "'a_:_:_:_: 'a\n", (39302, 0xcc4c_f437_8f3c_70e8)),
+    ("en", "a '^'’a", "a#_:_:_:_: 'eI\n", (37942, 0x3eaa_8202_fad7_0c5b)),
+    ("en", "a '(^\"a", "a#_:_:_:_: 'eI\n", (37942, 0x3eaa_8202_fad7_0c5b)),
+    ("de", "a ’\"^\"a", "_!'A:_:_:_:_: _!'A:\n", (46694, 0xed56_42df_5450_62df)),
+];
+
 /// Voice, input, then C's `--ipa` output: the space after a word of pauses only.
 const LEADING_SPACE: &[(&str, &str, &str)] = &[
     ("ro", "\u{1}A\u{1}B \u{202f}o", " ˈo\n"),
@@ -291,6 +319,21 @@ fn a_no_break_space_between_symbols_stays_in_their_word() {
 #[test]
 fn a_no_break_space_keeps_the_words_of_another_language_in_one_switch() {
     assert_cases(SWITCHED_WORDS);
+}
+
+#[test]
+fn a_switched_word_starts_before_its_pause_when_the_switch_before_stays() {
+    assert_cases(SWITCHED_WORDS_AFTER_A_PAUSE);
+}
+
+#[test]
+fn a_command_pause_starts_no_word_after_pauses_only() {
+    assert_cases(COMMAND_PAUSE_AFTER_PAUSES);
+}
+
+#[test]
+fn quotes_around_a_silent_mark_keep_their_own_pauses() {
+    assert_cases(QUOTES_AROUND_A_SILENT_MARK);
 }
 
 #[test]

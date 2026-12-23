@@ -8766,8 +8766,8 @@ fn later_word_is_silent(tokens: &[Token], silent: &[bool], ix: usize) -> bool {
 }
 
 /// Whether the bracket at `ix`, glued after an apostrophe, pauses beside the apostrophe's own
-/// pause.  It does not when a spoken symbol is glued after it, or when an unspoken mark and
-/// then another bracket are.
+/// pause.  It does not when a spoken symbol is glued after it, or when an unspoken mark that
+/// fails [`stays_in_c_word`] and then another bracket are: that bracket pauses instead.
 fn ends_apostrophe_pause(
     tokens: &[Token],
     entries: &[TranslateEntry],
@@ -8778,12 +8778,12 @@ fn ends_apostrophe_pause(
     if !is_bracket(c) || is_apostrophe(c) {
         return false;
     }
-    let mut unspoken = false;
+    let mut word_ended = false;
     for (j, token) in tokens.iter().enumerate().skip(ix + 1) {
         let (Token::Punctuation(p) | Token::Operator(p)) = token else {
             break;
         };
-        if is_bracket(*p) && unspoken {
+        if is_bracket(*p) && word_ended {
             return false;
         }
         if is_apostrophe(*p)
@@ -8796,7 +8796,7 @@ fn ends_apostrophe_pause(
         if entries.get(j).is_some_and(|e| !e.phonemes.is_empty()) {
             return false;
         }
-        unspoken = true;
+        word_ended |= !stays_in_c_word(token);
     }
     true
 }
@@ -10184,33 +10184,41 @@ fn word_rules(
     ))
 }
 
-/// Whether the word before `token_ix` was spelled out or handed to another voice.
-fn follows_spelled_or_switched(
-    tokens: &[Token],
-    entries: &[TranslateEntry],
-    token_ix: usize,
-) -> bool {
+/// Whether the word at `token_ix` directly follows the switch that closes a word handed to
+/// another voice: the last item of a spelled stream, or implied by an entry that opens with
+/// `phonSWITCH`.  C's `TranslateWord2` drops that switch and starts the next word after its
+/// opening pause.  False when a bracket, an apostrophe or a mark that pauses stands between.
+fn follows_closing_switch(tokens: &[Token], entries: &[TranslateEntry], token_ix: usize) -> bool {
+    let silent_mark = |at: usize, t: &Token| {
+        matches!(t, Token::Punctuation(c)
+            if !is_bracket(*c)
+                && !is_apostrophe(*c)
+                && !is_fullwidth_bracket(*c)
+                && !pauses_as_space(tokens, at, *c))
+    };
     tokens
         .iter()
         .take(token_ix)
         .zip(entries)
-        .rfind(|(t, e)| {
+        .enumerate()
+        .rfind(|(at, (t, e))| {
             !matches!(t, Token::Space | Token::WordJoin)
-                && !(e.phonemes.is_empty()
-                    && matches!(t, Token::Punctuation(c)
-                        if !is_bracket(*c) && !is_apostrophe(*c) && !is_fullwidth_bracket(*c)))
+                && !(e.phonemes.is_empty() && silent_mark(*at, t))
         })
-        .is_some_and(|(_, e)| {
-            e.kind == TranslateEntryKind::Stream
-                || e.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH)
+        .is_some_and(|(_, (_, e))| match e.kind {
+            TranslateEntryKind::Stream => matches!(
+                letters::decode(&e.phonemes).last(),
+                Some(letters::Item::Switch(_))
+            ),
+            _ => e.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH),
         })
 }
 
 /// A word switched to another voice by its script, whose rules there abandon
 /// a letter, comes back as `FLAG_SPELLWORD`: C redoes it as one-letter words
 /// in the original voice.  A word end goes after the first letter's pause when
-/// those rules abort the word, or `run_on` says it follows one that was spelled
-/// or switched; not when they only switch it on again.
+/// those rules abort the word, or `run_on` says it follows a closing switch; not
+/// when they only switch it on again.
 fn spell_aborted_switch(
     phonemes: &[u8],
     word: &str,
@@ -13981,7 +13989,7 @@ pub(crate) fn build_translate_entries(
                             stress: stress_opts,
                             options,
                         };
-                        let run_on = follows_spelled_or_switched(tokens, &entries, token_ix);
+                        let run_on = follows_closing_switch(tokens, &entries, token_ix);
                         spell_aborted_switch(&wr.phonemes, w, voice, alts, run_on)
                     })
                 {
@@ -14023,7 +14031,7 @@ pub(crate) fn build_translate_entries(
                     };
                     let items =
                         lone.and_then(|c| letters::spell_in_switched(voice, alts, &target, c));
-                    let run_on = follows_spelled_or_switched(tokens, &entries, token_ix);
+                    let run_on = follows_closing_switch(tokens, &entries, token_ix);
                     let items = items.map(|mut items| {
                         let at = usize::from(
                             items.first() == Some(&letters::Item::Ph(crate::phoneme::PHON_PAUSE)),
@@ -17803,10 +17811,11 @@ impl<'a> CodeBuilder<'a> {
         }
     }
 
-    /// Whether the last phoneme has no word end after it.
+    /// Whether the last phoneme belongs to a spoken word that has no word end after it.
     fn word_is_open(&self) -> bool {
         let last = self.codes.iter().rfind(|k| k.marker.is_none());
         last.is_some_and(|k| !k.is_boundary && k.code != crate::phoneme::PHON_END_WORD)
+            && !only_pauses_since_clause_start(&self.codes)
     }
 
     /// The character the language's `.replace` table turns `c` into; C judges its pause.
@@ -17916,15 +17925,18 @@ impl<'a> CodeBuilder<'a> {
             closed = true;
         }
         let (plain, announced) = self.tr.options.bracket_pause;
-        // C `TranslateRules` keeps one pause for all the brackets of a word.
+        // C `TranslateRules` keeps one pause for all the brackets of a word. `TranslateClause`
+        // ends the word at an apostrophe, so two apostrophes with a mark between each pause.
         let glued_before = tokens
             .iter()
             .zip(&clause.entries)
+            .enumerate()
             .take(token_ix)
-            .rfind(|(t, e)| !(stays_in_c_word(t) && e.phonemes.is_empty()))
-            .map(|(t, _)| t);
-        let tight_after_bracket = matches!(glued_before, Some(Token::Punctuation(p) | Token::Operator(p))
+            .rfind(|(_, (t, e))| !(stays_in_c_word(t) && e.phonemes.is_empty()))
+            .map(|(at, (t, _))| (at, t));
+        let tight_after_bracket = matches!(glued_before, Some((at, Token::Punctuation(p) | Token::Operator(p)))
                     if (is_bracket(*p) || *p == readclause::ANNOUNCED_BRACKET)
+                        && !(is_apostrophe(*p) && is_apostrophe(c) && at + 1 < token_ix)
                         && !(is_apostrophe(*p) && ends_apostrophe_pause(tokens, &clause.entries, &clause.silent_words, token_ix, c)));
         // Quote and dash pauses are C's `pre_pause_add`, kept as the largest before the next word.
         let quote_after_pause = c == '\''
