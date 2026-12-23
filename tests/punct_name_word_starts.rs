@@ -99,6 +99,45 @@ const PUNCT: &[PunctRow] = &[
     ),
 ];
 
+/// An announced mark, then a Greek word. Only a hyphen that touches the word joins it.
+const MARK_BEFORE_A_SWITCHED_WORD: &[PunctRow] = &[
+    (
+        "sv",
+        "a-αβ",
+        "'A: (en) h,aIf@n (el)'av(sv)",
+        "ˈɑː (en) hˌaɪfən (el)ˈav(sv)",
+        (28596, 0xa1e6b8d77642085f),
+    ),
+    (
+        "sv",
+        "a- αβ",
+        "'A: (en) h,aIf@n (el) 'av(sv)",
+        "ˈɑː (en) hˌaɪfən (el) ˈav(sv)",
+        (28596, 0xa1e6b8d77642085f),
+    ),
+    (
+        "sv",
+        "a_αβ",
+        "'A: (en) 'Vnd3sk,o@ (el) 'av(sv)",
+        "ˈɑː (en) ˈʌndəskˌɔː (el) ˈav(sv)",
+        (32214, 0x2531912af0cff038),
+    ),
+    (
+        "sv",
+        "中-αβ",
+        "_:(en)tS'aIni:z(sv)b'u:kstavE-n (en) h,aIf@n (el)'av(sv)",
+        "(en)tʃˈaɪniːz(sv)bˈuːkstavən (en) hˌaɪfən (el)ˈav(sv)",
+        (55600, 0xf2e02415b0cb7306),
+    ),
+    (
+        "ru",
+        "ε-αβ2",
+        "(el)'epsil,on (en) h,aIf@n (el)'av(ru) dv'A",
+        "(el)ˈepsilˌon (en) hˌaɪfən (el)ˈav(ru) dvˈɑ",
+        (74030, 0x722d2a97541135ff),
+    ),
+];
+
 /// The name joins the word before it, across the language switch. Its audio is not checked: the
 /// port gives the name a longer sound than C after a word.
 #[test]
@@ -139,10 +178,19 @@ fn differing(args: &[&str], voice: &str, input: &str, want: &Expected<'_>) -> Ve
 /// at a `_^_` switch word or at a word with its own source.
 #[test]
 fn punct_names_start_words_where_c_does() {
+    assert_punct_rows(PUNCT);
+}
+
+#[test]
+fn a_hyphen_joins_the_switched_word_it_touches() {
+    assert_punct_rows(MARK_BEFORE_A_SWITCHED_WORD);
+}
+
+fn assert_punct_rows(rows: &[PunctRow]) {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
         return;
     }
-    let differs: Vec<String> = PUNCT
+    let differs: Vec<String> = rows
         .iter()
         .flat_map(|&(voice, input, x, ipa, wav)| {
             let want = Expected {

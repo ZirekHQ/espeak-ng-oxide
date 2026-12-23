@@ -17595,7 +17595,7 @@ impl<'a> CodeBuilder<'a> {
             } else if name.is_empty() {
                 let dropped = self.drop_closing_switch().filter(|c| c.own_word);
                 // A pre-pause at the end already starts the next word.
-                reused = dropped.filter(|_| !ends_with_pre_pause(&self.codes));
+                reused = dropped.filter(|_| !joined && !ends_with_pre_pause(&self.codes));
             }
         }
         let word_open = self
