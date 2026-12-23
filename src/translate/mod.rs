@@ -4895,6 +4895,7 @@ fn num_key(raw: impl std::fmt::Display) -> String {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ScaleGroup {
+    /// `u32::MAX` when the digits do not fit.
     value: u32,
     scale: Option<u8>,
     /// Digits to the right of this group.
@@ -4933,9 +4934,7 @@ fn split_scale_groups(digits: &str, grammar: &NumberGrammar) -> Vec<ScaleGroup> 
             below -= chunk.len();
             let scale = count - 1 - index;
             ScaleGroup {
-                value: chunk
-                    .bytes()
-                    .fold(0, |acc, b| acc * 10 + u32::from(b.wrapping_sub(b'0'))),
+                value: chunk.parse().unwrap_or(u32::MAX),
                 scale: if scale == 0 {
                     None
                 } else {
@@ -6025,6 +6024,11 @@ fn push_groups(
         let zero_opening = split && index == 0 && group.value == 0 && digits.starts_with('0');
         match group.scale.filter(|_| zero_opening) {
             Some(scale) => append_zero_scale_group(result, scale, dict),
+            None if i32::try_from(group.value).is_err() => {
+                let end = digits.len() - group.below;
+                push_individual_digits(result, digits.get(..end).unwrap_or_default(), dict);
+                result.missing_thousands -= 1;
+            }
             None => append_cardinal_group(result, group, dict, grammar, exact, spoken),
         }
         spoken |= zero_opening;
