@@ -16,11 +16,18 @@ fn dir() -> PathBuf {
 }
 
 fn inputs(data_dir: Option<PathBuf>) -> (Vec<PhonemeCode>, PhonemeData, VoiceParams) {
+    inputs_of(TEXT, data_dir)
+}
+
+fn inputs_of(
+    text: &str,
+    data_dir: Option<PathBuf>,
+) -> (Vec<PhonemeCode>, PhonemeData, VoiceParams) {
     let mut phdata = PhonemeData::load(&dir()).expect("phdata");
     phdata.select_table_by_name("en").expect("en table");
     let codes = Translator::new("en", Some(&dir()))
         .expect("translator")
-        .translate_to_codes(TEXT)
+        .translate_to_codes(text)
         .expect("codes");
     let voice = VoiceParams {
         lang: "en".to_string(),
@@ -40,7 +47,11 @@ fn carried(samples: usize) -> Resumed {
 
 /// The first clause's audio, rendered on `globals`, which keep the state it left.
 fn first_clause(globals: &SynthGlobals) -> Vec<i16> {
-    let (codes, phdata, voice) = inputs(Some(dir()));
+    first_clause_of(TEXT, globals)
+}
+
+fn first_clause_of(text: &str, globals: &SynthGlobals) -> Vec<i16> {
+    let (codes, phdata, voice) = inputs_of(text, Some(dir()));
     let mut head = Vec::new();
     Synthesizer::new(voice)
         .with_globals(globals)
@@ -105,6 +116,25 @@ fn word_marks_go_on_from_the_carried_samples() {
     assert!(!rest.is_empty());
     assert_eq!(words.first(), Some(&head.len()));
     assert!(words.iter().all(|&w| w >= head.len()));
+}
+
+#[test]
+fn sentence_marks_after_a_carried_clause_equal_those_of_a_whole_render() {
+    for text in ["One, two. Three.", "One. Two. Three."] {
+        let (codes, phdata, voice) = inputs_of(text, Some(dir()));
+        let (_, _, whole) = Synthesizer::new(voice.clone())
+            .synthesize_codes_with_marks(&codes, &phdata)
+            .expect("whole");
+        let globals = SynthGlobals::default();
+        let head = first_clause_of(text, &globals);
+        let (_, _, rest) = Synthesizer::new(voice)
+            .with_globals(&globals)
+            .with_carried(carried(head.len()))
+            .synthesize_codes_with_marks(&codes, &phdata)
+            .expect("rest");
+        assert_eq!(rest.len(), 1, "{text:?}");
+        assert_eq!(rest.last(), whole.last(), "{text:?}");
+    }
 }
 
 #[test]

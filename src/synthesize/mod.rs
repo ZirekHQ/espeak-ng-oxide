@@ -883,6 +883,8 @@ impl Synthesizer {
     /// holds only the *subsequent* sentence starts).  For a voice with a data
     /// directory and carried clauses (see [`with_carried`](Self::with_carried)),
     /// the offsets go on from the carried `samples`, where word 0 then starts.
+    /// Sentence 0 is then the sentence that holds the first clause after the carried
+    /// ones, including when a carried clause began it.
     pub fn synthesize_codes_with_marks(
         &self,
         codes: &[crate::translate::PhonemeCode],
@@ -1410,8 +1412,19 @@ impl Synthesizer {
         if let Some(first) = word_marks.first_mut() {
             *first = start;
         }
-        *sentence_marks = sentences.into_iter().skip(1).collect();
+        let implied = usize::from(self.carried_ends_sentence(codes));
+        *sentence_marks = sentences.into_iter().skip(implied).collect();
         held
+    }
+
+    /// Whether the last carried clause ends a sentence; also true when `codes` holds no
+    /// such clause or none is carried.
+    fn carried_ends_sentence(&self, codes: &[crate::translate::PhonemeCode]) -> bool {
+        self.carried.clauses.checked_sub(1).is_none_or(|last| {
+            cgen::phlist::split_clauses(codes)
+                .get(last)
+                .is_none_or(|clause| clause.terminator.is_sentence())
+        })
     }
 
     /// Return the sample rate used by this synthesizer.

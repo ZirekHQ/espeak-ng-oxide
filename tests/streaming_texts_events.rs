@@ -125,7 +125,7 @@ fn each_input_reports_its_own_marks_on_its_final_chunk() {
         false
     })
     .expect("synth");
-    per_input.pop();
+    assert_eq!(per_input.pop(), Some(Vec::new()));
     let expected: Vec<Vec<String>> = (0..40)
         .map(|i| vec![format!("m{i}"), format!("n{i}")])
         .collect();
