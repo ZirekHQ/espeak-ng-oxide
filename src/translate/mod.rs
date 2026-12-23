@@ -14998,8 +14998,8 @@ pub(crate) fn promote_translate_entries(
             }
             end_of_clause_stress(entry, later, phdata, outer_continues);
             // After the end-of-clause change, so `del` (`$strend $alt2`) reads `d'el`, not `d'El`.
-            if alt_attributes && !entry.spelled {
-                apply_alt_flags(&mut entry.phonemes, phdata, entry.dict_flags);
+            if alt_attributes {
+                apply_word_alt(entry, phdata);
             }
         }
 
@@ -15008,6 +15008,30 @@ pub(crate) fn promote_translate_entries(
         }
         // Tone languages: default tones + sandhi, across the whole clause.
         apply_tone_sandhi(entries, phdata, lang);
+    }
+
+    fn apply_word_alt(entry: &mut TranslateEntry, phdata: &PhonemeData) {
+        if !entry.spelled {
+            apply_alt_flags(&mut entry.phonemes, phdata, entry.dict_flags);
+        }
+    }
+
+    fn alter_clause_vowels(
+        entries: &mut [TranslateEntry],
+        emphasized: &[bool],
+        phdata: &PhonemeData,
+        lang: &str,
+    ) {
+        if !StressOpts::for_lang(lang).alt_attributes {
+            return;
+        }
+        entries
+            .iter_mut()
+            .enumerate()
+            .filter(|(i, e)| {
+                e.kind == TranslateEntryKind::Word && !emphasized.get(*i).copied().unwrap_or(false)
+            })
+            .for_each(|(_, entry)| apply_word_alt(entry, phdata));
     }
 
     fn end_of_clause_stress(
@@ -15151,9 +15175,11 @@ pub(crate) fn promote_translate_entries(
                 entries.len()
             };
             let toneless = entries.get(bound).is_some_and(|e| e.dict_flags != 0);
-            if slice_end > prev_end && !toneless {
-                let words = emphasized.get(prev_end..slice_end).unwrap_or_default();
-                if let Some(clause) = entries.get_mut(prev_end..slice_end) {
+            let words = emphasized.get(prev_end..slice_end).unwrap_or_default();
+            if let Some(clause) = entries.get_mut(prev_end..slice_end) {
+                if toneless {
+                    alter_clause_vowels(clause, words, phdata, lang_for_promo);
+                } else if !clause.is_empty() {
                     promote_clause(clause, words, phdata, lang_for_promo, outer_continues);
                 }
             }

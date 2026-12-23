@@ -42,3 +42,13 @@ fn an_emphasized_word_keeps_the_vowel_before_alt2() {
         ),
     ]);
 }
+
+#[test]
+fn a_word_before_an_abbreviation_takes_the_alt2_vowel() {
+    pcm_cases::check(&[(
+        &["-v", "pt"],
+        "a boca dr. Silva",
+        34384,
+        0xd94f_5dd7_c0a7_8d69,
+    )]);
+}
