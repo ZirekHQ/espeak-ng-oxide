@@ -15498,6 +15498,8 @@ impl Translator {
         if own.active_table_name() == Some(name) {
             return Some(None);
         }
+        // C `SwitchLanguage` takes only `LookupPhonemeTable(name) > 0`: table 0 is no switch.
+        own.find_table(name).ok().filter(|&ix| ix > 0)?;
         self.table_switch_data(name).map(Some)
     }
 
