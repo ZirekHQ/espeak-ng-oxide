@@ -225,6 +225,7 @@ use crate::dictionary::{
 };
 use crate::error::{Error, Result};
 use crate::phoneme::load::PhonemeData;
+use crate::synthesize::cgen::phlist::{ends_clause, has_speech, only_word_ends};
 
 use ipa_table::{
     en_ipa_override, is_pause_code, phoneme_ipa_lang, PendingStress, IPA_STRESS_PRIMARY,
@@ -8079,7 +8080,7 @@ fn spaced_dash(tokens: &[Token], ix: usize) -> bool {
 /// Whether the C word before the one at `ix` holds a bracket, whose pause the next word takes.
 fn bracket_word_before(tokens: &[Token], silent: &[bool], ix: usize) -> bool {
     let opener = (0..ix).rev().find(|&j| match tokens.get(j) {
-        Some(Token::Space | Token::Embedded(_) | Token::Punctuation('-')) => false,
+        Some(Token::Space | Token::Embedded(_)) => false,
         Some(Token::Punctuation(_) | Token::Operator(_)) => silent.get(j) == Some(&true),
         _ => true,
     });
@@ -16468,6 +16469,7 @@ impl<'a> CodeBuilder<'a> {
             self.codes.push(switch_marker(&self.tr.options.lang));
             self.from_dict.resize(self.codes.len(), false);
         }
+        self.mark_silent_clause(clause.tokens.len());
         if self.tracking {
             self.owners.resize(self.codes.len(), self.owner_now);
         }
@@ -17249,6 +17251,22 @@ impl<'a> CodeBuilder<'a> {
         self.emit_phonemes(token_ix, capital_pitch, pause_opens_clause);
     }
 
+    /// Marks the clause that ends before the token at `end` when its only words are phoneme input
+    /// that gives no sound.
+    fn mark_silent_clause(&mut self, end: usize) {
+        let holds_word = (self.clause.tokens.iter().take(end).rev())
+            .take_while(|t| !matches!(t, Token::ClauseBoundary(_)))
+            .any(|t| matches!(t, Token::InlinePhonemes(p, _) if !p.trim().is_empty()));
+        let codes = self.codes.rsplit(ends_clause).next().unwrap_or_default();
+        if holds_word && (only_word_ends(codes) || !has_speech(codes)) {
+            self.codes.push(PhonemeCode {
+                marker: Some(CodeMarker::SilentWord),
+                ..Default::default()
+            });
+            self.from_dict.resize(self.codes.len(), false);
+        }
+    }
+
     fn emit_punctuation(&mut self, token_ix: usize, c: char) {
         let clause = self.clause;
         let (Some(token), Some(entry)) =
@@ -17428,7 +17446,7 @@ impl<'a> CodeBuilder<'a> {
             && tokens
                 .iter()
                 .take(token_ix)
-                .rfind(|t| !matches!(t, Token::Space))
+                .rfind(|t| !(matches!(t, Token::Space) || is_underscore(t)))
                 .is_some_and(|t| matches!(t, Token::Punctuation('\'' | '-')));
         let carries = clause.embedded_carries.get(token_ix) == Some(&true);
         if carries && word_end == token_ix && !self.pre_pause_takes_carry(token_ix) {
@@ -17977,6 +17995,7 @@ impl<'a> CodeBuilder<'a> {
         };
         self.prepause_timeout = 0;
         if entry.phonemes.is_empty() {
+            self.mark_silent_clause(token_ix);
             if entry.dict_flags != 0 {
                 self.codes.push(PhonemeCode {
                     marker: Some(CodeMarker::AbbreviationDot),
@@ -20689,6 +20708,9 @@ pub enum CodeMarker {
     /// consonants after it keep the stress the vowel had: this one, or the vowel's
     /// own when it had no mark.
     SyllabicAfterVowel(Option<u8>),
+    /// Ends a clause whose only words are phoneme input that gives no sound. C's
+    /// `word_count` still counts them.
+    SilentWord,
 }
 
 fn push_replaced(codes: &mut Vec<PhonemeCode>, lines: &[String]) {

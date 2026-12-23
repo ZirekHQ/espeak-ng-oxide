@@ -169,6 +169,13 @@ pub(crate) fn has_speech(codes: &[PhonemeCode]) -> bool {
     })
 }
 
+/// Whether the codes are word ends only.
+pub(crate) fn only_word_ends(codes: &[PhonemeCode]) -> bool {
+    codes
+        .iter()
+        .all(|c| c.marker.is_none() && (c.code == 0 || c.code == PHON_END_WORD))
+}
+
 /// Whether the codes are punctuation marks only, at least one of them a full-width bracket.
 fn only_marks(codes: &[PhonemeCode]) -> bool {
     let fullwidth = |c: &PhonemeCode| {
@@ -191,7 +198,7 @@ fn silent_tail(codes: &[PhonemeCode]) -> bool {
         })
 }
 
-fn ends_clause(c: &PhonemeCode) -> bool {
+pub(crate) fn ends_clause(c: &PhonemeCode) -> bool {
     c.code == 0 && c.is_boundary && c.marker.is_none()
 }
 

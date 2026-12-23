@@ -76,6 +76,36 @@ const SILENT_BRACKET_WORD: &[Case] = &[
     ("en", "a ( _", "'a#\n", (21460, 0x0472_95be_f0f3_0246)),
 ];
 
+// C's `TranslateClause` keeps a dash glued to a word in the next bracket's word, and gives the
+// word after it the longer of that bracket's pause and the apostrophe's.
+#[rustfmt::skip]
+const DASH_BRACKET_WORD: &[Case] = &[
+    ("en", "a-\u{ab} '\u{ff5b}", "'eI_:_:\n", (28530, 0x6449_1850_622b_5c1d)),
+    ("en", "a-( '(", "'eI_:_:\n", (28530, 0x6449_1850_622b_5c1d)),
+    ("ru", "a-\u{ab} '\u{ff5b}", "(en)'eI(ru)_:_:\n", (29118, 0x4050_fac9_a8dd_d76e)),
+    ("ru", "a-\u{ab} '\u{ff5b} b", "(en)'eI(ru)_:_: (en)b'i:(ru)\n", (40206, 0xb02b_b553_def0_6154)),
+];
+
+#[test]
+fn a_bracket_glued_to_a_dash_shares_its_pause_with_an_apostrophe() {
+    assert_cases(DASH_BRACKET_WORD);
+}
+
+// C's `TranslateClause` reads `_` as a blank, so `pre_pause` still holds the earlier mark's pause.
+#[rustfmt::skip]
+const UNDERSCORE_BEFORE_QUOTE: &[Case] = &[
+    ("en", "b - _'\u{ab}", "b'i:_:_:\n", (29840, 0x0852_680d_2853_570f)),
+    ("en", "b - _'(", "b'i:_:_:\n", (29840, 0x0852_680d_2853_570f)),
+    ("en", "b - _'b", "b'i:_:_: b'i:\n", (37940, 0xc692_9f97_35de_8a99)),
+    ("en", "b '_'b", "b'i:_:_: b'i:\n", (37940, 0xc692_9f97_35de_8a99)),
+    ("en", "b -- _ 'b", "b'i:_:_: b'i:\n", (37940, 0xc692_9f97_35de_8a99)),
+];
+
+#[test]
+fn an_underscore_keeps_the_pauses_around_it_from_adding_up() {
+    assert_cases(UNDERSCORE_BEFORE_QUOTE);
+}
+
 #[test]
 fn a_brackets_pause_goes_to_a_silent_bracket_word_after_it() {
     assert_cases(SILENT_BRACKET_WORD);

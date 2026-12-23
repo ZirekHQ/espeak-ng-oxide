@@ -915,9 +915,7 @@ impl<'a> Renderer<'a> {
     }
 
     pub fn clause(&mut self, clause: &ClauseCodes, start_sentence: bool) -> Vec<i16> {
-        let empty = clause.codes.iter().all(|c| {
-            c.marker.is_none() && (c.code == 0 || c.code == crate::phoneme::PHON_END_WORD)
-        });
+        let empty = phlist::only_word_ends(&clause.codes);
         // Wordless: no speech, or only a word end that C leaves before the clause's own.
         let wordless = !phlist::has_speech(&clause.codes) || (empty && clause.codes.len() < 2);
         let post_pause = self.clause_pause(

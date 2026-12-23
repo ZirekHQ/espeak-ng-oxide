@@ -254,6 +254,29 @@ const SYMBOL_ROWS: &[Row] = &[
     ("de", "[[ a ]] %5", "a f'ynf", "a fˈʏnf", 31892, 0xc5cf_cb47_404b_0cbd, 0, CHECKED),
 ];
 
+// C `TranslateClause` counts a phoneme word that gives no sound in `word_count`, so the last
+// clause keeps its end pause. An empty `[[]]` holds no word.
+#[rustfmt::skip]
+const SILENT_WORD_ROWS: &[Row] = &[
+    ("ar", "[[]]%", "", "", 13274, 0xc3bc_f1d6_f6c0_0dcd, 0, CHECKED),
+    ("en", "[[]](", "", "", 13274, 0xc3bc_f1d6_f6c0_0dcd, 0, CHECKED),
+    ("en", "[[]]5", "", "", 13274, 0xc3bc_f1d6_f6c0_0dcd, 0, CHECKED),
+    ("en", "[[%]]", "", "", 13274, 0xc3bc_f1d6_f6c0_0dcd, 0, CHECKED),
+    ("en", "b. [[]]%", "b'i:", "bˈiː", 23370, 0xa2d2_37ef_6bd4_3550, 0, CHECKED),
+    ("ja", "x [[%]] y", "_:(en)'Eks _:w'aI(ja)", "(en)ˈɛks wˈaɪ(ja)", 46408, 0xaaac_5de6_f470_0fd3, 0, CHECKED),
+    ("ja", "x [[%]]", "_:(en)'Eks(ja)", "(en)ˈɛks(ja)", 30274, 0x53b1_ac43_63c3_4861, 0, CHECKED),
+    ("en", "[[%]]. b", "b'i:", "bˈiː", 24992, 0x7fd7_109e_357f_a8dd, 0, CHECKED),
+    ("en", "b, [[%]], b", "b'i:\nb'i:", "bˈiː\nbˈiː", 43518, 0xe060_f94b_03de_ae35, 0, CHECKED),
+    ("en", "b, [[%]] [[%]]", "b'i:", "bˈiː", 31748, 0xcf8e_4be7_e832_2968, 0, CHECKED),
+    ("en", "[[]]", "", "", 308, 0xc10f_a6af_0a66_b7b5, 0, CHECKED),
+    ("en", "[[ ]]", "", "", 308, 0xc10f_a6af_0a66_b7b5, 0, CHECKED),
+];
+
+#[test]
+fn a_phoneme_word_without_phonemes_keeps_the_end_pause_like_c() {
+    assert_rows(SILENT_WORD_ROWS, |row| row.7);
+}
+
 #[test]
 fn the_word_after_a_blank_before_close_brackets_keeps_phonemes_like_c() {
     assert_rows(ROWS, |row| row.7);
