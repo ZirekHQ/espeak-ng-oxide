@@ -239,8 +239,8 @@ pub fn resolve_voice(value: &str, data_dir: &Path) -> Option<String> {
     Some(with_variant(&catalog_voice_tag(&v, data_dir)))
 }
 
-/// The voice file's name when the file sets `dictrules` or its language selects another voice;
-/// otherwise the language.
+/// The voice file's name when a dictionary has that name and the language alone would lose
+/// something: the file's `dictrules`, or the voice itself. Otherwise the language.
 fn catalog_voice_tag(v: &VoiceEntry, data_dir: &Path) -> String {
     let sets_dictrules =
         voice_file_entry(data_dir, &v.file).is_some_and(|e| !e.dict_rules.is_empty());
@@ -249,6 +249,7 @@ fn catalog_voice_tag(v: &VoiceEntry, data_dir: &Path) -> String {
         .file_name()
         .and_then(|n| n.to_str())
         .filter(|_| sets_dictrules || shadowed())
+        .filter(|name| crate::translate::resolve_dict_stem(data_dir, name).is_some())
         .map_or_else(|| v.language.clone(), str::to_string)
 }
 
