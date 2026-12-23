@@ -83,7 +83,38 @@ const PUNCT: &[PunctRow] = &[
         "fˈʏnfpɾoːtsˈɛnt",
         (51238, 0xba9c5407a9deb7fb),
     ),
+    (
+        "ru",
+        "´",
+        "(en)akj'u:taks,Ent(ru)",
+        "(en)akjˈuːtaksˌɛnt(ru)",
+        (51718, 0x8f1cc185d1c2d361),
+    ),
+    (
+        "ru",
+        "\u{1}S´",
+        "(en)a#kj'u:taks,Ent(ru)",
+        "(en)ɐkjˈuːtaksˌɛnt(ru)",
+        (51714, 0x4296306ba81b03bf),
+    ),
 ];
+
+/// The name joins the word before it, across the language switch. Its audio is not checked: the
+/// port gives the name a longer sound than C after a word.
+#[test]
+fn a_name_in_another_language_joins_the_stress_of_the_word_before_it() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
+        return;
+    }
+    let want = Expected {
+        x: Some("a#(en)a#kj'u:taks,Ent(ru)"),
+        ipa: Some("a(en)ɐkjˈuːtaksˌɛnt(ru)"),
+        wav: None,
+        events: None,
+    };
+    let differs = differing(&["--punct"], "ru", "а ´", &want);
+    assert!(differs.is_empty(), "differs from C: {differs:?}");
+}
 
 const ROWS: &[Row] = &[(
     "el",

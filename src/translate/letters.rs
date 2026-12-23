@@ -485,7 +485,7 @@ fn in_own_table(ctx: Ctx, bytes: &[u8]) -> Vec<Item> {
         .collect();
     let mut from_dict = vec![true; codes.len()];
     double_lengthened_consonants(&mut codes, &mut from_dict, ctx.phdata, false);
-    resolve_virtual_phonemes_in_codes(&mut codes, ctx.phdata, &from_dict, ctx.stress.reduce);
+    resolve_virtual_phonemes_in_codes(&mut codes, ctx.phdata, &from_dict, ctx.stress.reduce, false);
     apply_list_editing_instructions(
         &mut codes,
         ctx.phdata,
@@ -506,7 +506,13 @@ fn run_programs(items: Vec<Item>, first: Ctx, alts: &AltLangs) -> Vec<Item> {
         if let Some(ctx) = ctx {
             super::drop_syllabic_after_vowel(run, ctx.phdata);
             let from_dict = vec![true; run.len()];
-            resolve_virtual_phonemes_in_codes(run, ctx.phdata, &from_dict, ctx.stress.reduce);
+            resolve_virtual_phonemes_in_codes(
+                run,
+                ctx.phdata,
+                &from_dict,
+                ctx.stress.reduce,
+                false,
+            );
         }
         let skip = usize::from(after_switch && run.first().map(|c| c.code) == Some(PHON_SWITCH));
         out.extend(

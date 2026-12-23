@@ -15723,6 +15723,7 @@ impl Translator {
                 &loaded.phdata,
                 &marks,
                 loaded.stress_opts.reduce,
+                false,
             );
         }
     }
@@ -16270,7 +16271,11 @@ impl Translator {
     ) {
         match pass {
             Some(RegionPass::Table(loaded)) => {
-                self.run_own_passes(loaded, region, flags, (reduce, true));
+                let before = RunContext {
+                    entry: true,
+                    sourced: clause_has_source(out),
+                };
+                self.run_own_passes(loaded, region, flags, reduce, before);
                 out.append(region);
             }
             Some(RegionPass::Words(tr, run)) => {
@@ -16283,7 +16288,8 @@ impl Translator {
                 let count = runs.len();
                 for (k, (words, marks)) in runs.into_iter().enumerate() {
                     let last = run.last && k + 1 == count;
-                    out.extend(tr.finish_switched_words(words, marks, (reduce, last)));
+                    let sourced = clause_has_source(out);
+                    out.extend(tr.finish_switched_words(words, marks, (reduce, last), sourced));
                 }
             }
             None => out.append(region),
@@ -16299,6 +16305,7 @@ impl Translator {
         codes: Vec<PhonemeCode>,
         flags: Vec<bool>,
         (reduce, last): (u32, bool),
+        sourced: bool,
     ) -> Vec<PhonemeCode> {
         let Ok(loaded) = self.loaded_data() else {
             return codes;
@@ -16320,7 +16327,11 @@ impl Translator {
         flags.resize(codes.len(), false);
         codes.insert(0, plain_code(crate::phoneme::PHON_SWITCH));
         flags.insert(0, false);
-        self.run_own_passes(&loaded, &mut codes, &mut flags, (reduce, false));
+        let before = RunContext {
+            entry: false,
+            sourced,
+        };
+        self.run_own_passes(&loaded, &mut codes, &mut flags, reduce, before);
         if codes.first().map(|c| c.code) == Some(crate::phoneme::PHON_SWITCH) {
             codes.remove(0);
         }
@@ -16346,8 +16357,11 @@ impl Translator {
             own.insert(0, plain_code(crate::phoneme::PHON_SWITCH));
             own_flags.insert(0, false);
         }
-        let lead = clause_has_entry(out);
-        self.run_own_passes(loaded, own, own_flags, (loaded.stress_opts.reduce, lead));
+        let before = RunContext {
+            entry: clause_has_entry(out),
+            sourced: clause_has_source(out),
+        };
+        self.run_own_passes(loaded, own, own_flags, loaded.stress_opts.reduce, before);
         if opens_switch && own.first().map(|c| c.code) == Some(crate::phoneme::PHON_SWITCH) {
             own.remove(0);
         }
@@ -16369,14 +16383,15 @@ impl Translator {
         loaded: &LoadedData,
         own: &mut Vec<PhonemeCode>,
         own_flags: &mut Vec<bool>,
-        (reduce, lead): (u32, bool),
+        reduce: u32,
+        before: RunContext,
     ) {
         let (phdata, stress_opts) = (&loaded.phdata, &loaded.stress_opts);
         collapse_repeated_lengthen(own, own_flags);
         apply_voice_replacements(own, phdata, &loaded.replacements);
         own_flags.resize(own.len(), false);
-        double_lengthened_consonants(own, own_flags, phdata, lead);
-        resolve_virtual_phonemes_in_codes(own, phdata, own_flags, reduce);
+        double_lengthened_consonants(own, own_flags, phdata, before.entry);
+        resolve_virtual_phonemes_in_codes(own, phdata, own_flags, reduce, before.sourced);
         drop_default_tone_of_lost_vowel(own, own_flags, phdata);
         let own_gaps = (stress_opts.vowel_pause, stress_opts.word_gap);
         let (vowel_pause, word_gap) = self.clause_gaps().unwrap_or(own_gaps);
@@ -19758,15 +19773,18 @@ impl VowelCount {
 /// vowel's level or [`NO_STRESS_LEVEL`] for anything that is not a vowel, and
 /// `wordstress[i]` is the highest level in `i`'s word (C's `plist->wordstress`).
 pub(crate) fn stress_levels(codes: &[PhonemeCode], phdata: &PhonemeData) -> (Vec<u8>, Vec<u8>) {
-    stress_levels_by(codes, |_, c| is_vowel_in(phdata, c.code))
+    stress_levels_by(codes, false, |_, c| is_vowel_in(phdata, c.code))
 }
 
 fn is_vowel_in(phdata: &PhonemeData, code: u8) -> bool {
     matches!(phdata.get(code), Some(p) if p.typ == 2 /* phVOWEL */)
 }
 
+/// `stress_levels` with the caller's vowel test. `sourced` says a word with a source comes
+/// before `codes` in the clause.
 fn stress_levels_by(
     codes: &[PhonemeCode],
+    sourced: bool,
     is_vowel: impl Fn(usize, &PhonemeCode) -> bool,
 ) -> (Vec<u8>, Vec<u8>) {
     let mut level = vec![NO_STRESS_LEVEL; codes.len()];
@@ -19804,7 +19822,7 @@ fn stress_levels_by(
 
     // The word's maximum, broadcast back over the word.
     let mut wordstress = vec![0u8; codes.len()];
-    for (words, max) in word_stress_groups(codes, &level) {
+    for (words, max) in word_stress_groups(codes, &level, sourced) {
         for range in words {
             if let Some(word) = wordstress.get_mut(range) {
                 word.fill(max.unwrap_or(4));
@@ -19818,8 +19836,9 @@ type WordStressGroup = (Vec<std::ops::Range<usize>>, Option<u8>);
 
 /// The words that share one `wordstress`, with their highest level. C's `MakePhonemeList`
 /// groups them by `sourceix`, so a sourceless word after the first word with a source joins
-/// the word before it; a sourceless word before that takes level 0.
-fn word_stress_groups(codes: &[PhonemeCode], level: &[u8]) -> Vec<WordStressGroup> {
+/// the word before it; a sourceless word before that takes level 0. `sourced` says a word with
+/// a source comes before `codes` in the clause.
+fn word_stress_groups(codes: &[PhonemeCode], level: &[u8], sourced: bool) -> Vec<WordStressGroup> {
     let word_ends = codes
         .iter()
         .enumerate()
@@ -19828,7 +19847,7 @@ fn word_stress_groups(codes: &[PhonemeCode], level: &[u8]) -> Vec<WordStressGrou
         .chain([codes.len()]);
     let mut groups: Vec<WordStressGroup> = Vec::new();
     let mut start = 0usize;
-    let mut before_first_word = true;
+    let mut before_first_word = !sourced;
     for end in word_ends {
         let range = start..end;
         start = end + 1;
@@ -19847,7 +19866,12 @@ fn word_stress_groups(codes: &[PhonemeCode], level: &[u8]) -> Vec<WordStressGrou
             .unwrap_or_default()
             .iter()
             .any(PhonemeCode::is_sourceless);
-        before_first_word &= sourceless || max.is_none();
+        let has_source = codes
+            .get(range.clone())
+            .unwrap_or_default()
+            .iter()
+            .any(PhonemeCode::has_source);
+        before_first_word &= !has_source && (sourceless || max.is_none());
         let joined = groups
             .last_mut()
             .filter(|_| sourceless && !before_first_word);
@@ -19855,7 +19879,8 @@ fn word_stress_groups(codes: &[PhonemeCode], level: &[u8]) -> Vec<WordStressGrou
             words.push(range);
             *group_max = (*group_max).max(max);
         } else {
-            groups.push((vec![range], if sourceless { Some(0) } else { max }));
+            let unstarted = sourceless && before_first_word;
+            groups.push((vec![range], if unstarted { Some(0) } else { max }));
         }
     }
     groups
@@ -19929,6 +19954,24 @@ fn is_clause_end(c: &PhonemeCode) -> bool {
     c.is_boundary && c.code == 0
 }
 
+/// What the clause holds before a run of codes that one table reads.
+#[derive(Clone, Copy)]
+struct RunContext {
+    /// Whether it holds a sound or a language switch.
+    entry: bool,
+    /// Whether it holds a word with a source, which the sourceless words after it join.
+    sourced: bool,
+}
+
+/// Whether a word with a source comes before the end of `codes` in the same clause.
+fn clause_has_source(codes: &[PhonemeCode]) -> bool {
+    codes
+        .iter()
+        .rev()
+        .take_while(|c| !is_clause_end(c))
+        .any(PhonemeCode::has_source)
+}
+
 /// Whether the clause that `codes` ends in already holds a sound or a language switch.
 fn clause_has_entry(codes: &[PhonemeCode]) -> bool {
     codes
@@ -19965,7 +20008,7 @@ fn vowels_by_table(
 }
 
 fn lower_in_clause(clause: &mut [PhonemeCode], is_vowel: &[Option<bool>]) {
-    let (level, _) = stress_levels_by(clause, |i, _| is_vowel.get(i) == Some(&Some(true)));
+    let (level, _) = stress_levels_by(clause, false, |i, _| is_vowel.get(i) == Some(&Some(true)));
     let (vowels, stress): (Vec<usize>, Vec<u8>) = level
         .iter()
         .take(clause.len())
@@ -20237,7 +20280,7 @@ fn tonic_position(
     adjacent_dim: bool,
 ) -> Option<usize> {
     let read_with = |i: usize| tables.get(i).copied();
-    let (level, wordstress) = stress_levels_by(clause, |i, c| {
+    let (level, wordstress) = stress_levels_by(clause, false, |i, c| {
         read_with(i).is_some_and(|t| is_vowel_in(t, c.code))
     });
     let mut run = 0u32;
@@ -20721,13 +20764,14 @@ fn resolve_virtual_phonemes_in_codes(
     phdata: &PhonemeData,
     from_dict: &[bool],
     reduce: u32,
+    sourced: bool,
 ) {
     // Stress-conditioned allophones (`ChangeIfDiminished(…)` and friends) are
     // applied by the interpreter below, which evaluates the real condition
     // against the syllable's stress level — Russian "молоко" reduces to
     // `mVlVk'o`, while English "unseen" keeps its unreduced `V` because that
     // syllable is *unstressed*, not *diminished*.
-    let (level, wordstress) = stress_levels(codes, phdata);
+    let (level, wordstress) = stress_levels_by(codes, sourced, |_, c| is_vowel_in(phdata, c.code));
     let real = real_sound_positions(codes, phdata);
     let scan = VirtualScan {
         phdata,
@@ -21058,6 +21102,10 @@ impl PhonemeCode {
     /// C's `sourceix` of 0: the phoneme starts no word in the phoneme list.
     fn is_sourceless(&self) -> bool {
         self.source == Some(SourceIx::default())
+    }
+
+    fn has_source(&self) -> bool {
+        self.source.is_some() && !self.is_sourceless()
     }
 
     /// Whether this is a `||` inside a word that starts no word: the first code in `rest` that
