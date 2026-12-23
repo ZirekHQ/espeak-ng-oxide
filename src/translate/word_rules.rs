@@ -59,14 +59,14 @@ pub(super) fn translate_word_rules(
     flags: RuleFlags,
     expect: PosExpect,
 ) -> WordResult {
-    // Only a top-level word: a recursive expansion keeps the same header.
+    // Only a top-level word prints a trace header: a recursive expansion stays under the same one.
     if trace_enabled() && flags.word == 0 {
         trace_word(&String::from_utf8_lossy(word));
     }
     let (buf, start) = rules_buffer(word, &expect);
     let mut rules = WordRules {
         c,
-        // Bit 30 is this port's own marker here, but `FLAG_FOUND_ATTRIBUTES` to the rules.
+        // `FLAG_IN_TEXTMODE` shares its bit with `FLAG_FOUND_ATTRIBUTES`, which the rules read.
         flags: RuleFlags {
             word: flags.word & !FLAG_IN_TEXTMODE,
             ..flags

@@ -28,7 +28,7 @@ struct FormantRun {
 }
 
 impl FormantRun {
-    /// Anchor a vowel on its most stable (highest-RMS) frame.
+    /// Anchor a vowel on its loudest (highest-RMS) frame.
     fn mark_centre(&mut self, frames: &[phondata::SpectFrame]) {
         if let Some((rel, _)) = frames.iter().enumerate().max_by_key(|(_, f)| f.rms) {
             self.centres.push(self.frames.len() + rel);
@@ -167,7 +167,8 @@ struct Renderer<'a> {
 }
 
 /// Render `codes`, which must not be empty.  Each clause boundary hands the audio so far to `sink`
-/// and the rest is returned, as `Synthesizer::render` describes.
+/// and the rest is returned, as `Synthesizer::render` describes.  A voice with echo hands nothing to
+/// `sink`: all its audio is returned.
 pub(super) fn render(
     voice: &VoiceParams,
     codes: &[PhonemeCode],
