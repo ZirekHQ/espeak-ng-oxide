@@ -8,7 +8,7 @@
     }
   },
   "enabledPlugins": {
-    "python@ustekai-skills": true,
-    "rust@ustekai-skills": true
+    "python-standards@ustekai-skills": true,
+    "rust-standards@ustekai-skills": true
   }
 }
