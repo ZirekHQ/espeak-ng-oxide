@@ -1,0 +1,14 @@
+{
+  "extraKnownMarketplaces": {
+    "ustekai-skills": {
+      "source": {
+        "source": "github",
+        "repo": "austek/ustekai-skills"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "python-standards@ustekai-skills": true,
+    "rust-standards@ustekai-skills": true
+  }
+}
