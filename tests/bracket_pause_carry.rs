@@ -58,6 +58,70 @@ const SWITCHED: &[Case] = &[
     ("ar", "\"\\ w 10", "(en)b'akslaS(ar)_:_: (en)d'Vb@Lj,u:(ar) 'A-'aSar,a\n", (85728, 0x1066_7245_02c1_2dda)),
 ];
 
+// C's `TranslateWord2` gives a bracket's pause to the next word even when that word is a silent
+// bracket. A lone apostrophe or underscore is a blank, not a word, so it takes no pause.
+#[rustfmt::skip]
+const SILENT_BRACKET_WORD: &[Case] = &[
+    ("en", "[ [", "_:_:\n", (18122, 0x1498_f3e9_9b16_0e8d)),
+    ("en", "a ( )", "'a#_:_:\n", (26308, 0xc0c4_77a6_c52c_0763)),
+    ("en", "a (b) (", "a#_:_: b'i:_:_:\n", (38672, 0x765a_1b07_af9e_8e34)),
+    ("en", "a - (", "'a#_:_:\n", (26308, 0xc0c4_77a6_c52c_0763)),
+    ("en", "a \" (", "'a#_:_:\n", (26308, 0xc0c4_77a6_c52c_0763)),
+    ("en", "a ( ( (", "'a#_:_:_:_:\n", (31156, 0xa44f_db7b_f681_7aa3)),
+    ("en", "( ( a ( (", "_:_:_:_:'a#_:_:\n", (36004, 0x5be4_a23e_35c1_dde3)),
+    ("en", "a ( \u{ab}", "'a#_:_:\n", (26308, 0xc0c4_77a6_c52c_0763)),
+    ("en", "a ( -(", "'a#_:_:\n", (26308, 0xc0c4_77a6_c52c_0763)),
+    ("en", "a ((", "'a#\n", (21460, 0x0472_95be_f0f3_0246)),
+    ("en", "a ( '", "'a#\n", (21460, 0x0472_95be_f0f3_0246)),
+    ("en", "a ( _", "'a#\n", (21460, 0x0472_95be_f0f3_0246)),
+];
+
+// C's `TranslateClause` keeps a dash glued to a word in the next bracket's word, and gives the
+// word after it the longer of that bracket's pause and the apostrophe's.
+#[rustfmt::skip]
+const DASH_BRACKET_WORD: &[Case] = &[
+    ("en", "a-\u{ab} '\u{ff5b}", "'eI_:_:\n", (28530, 0x6449_1850_622b_5c1d)),
+    ("en", "a-( '(", "'eI_:_:\n", (28530, 0x6449_1850_622b_5c1d)),
+    ("ru", "a-\u{ab} '\u{ff5b}", "(en)'eI(ru)_:_:\n", (29118, 0x4050_fac9_a8dd_d76e)),
+    ("ru", "a-\u{ab} '\u{ff5b} b", "(en)'eI(ru)_:_: (en)b'i:(ru)\n", (40206, 0xb02b_b553_def0_6154)),
+];
+
+#[test]
+fn a_bracket_glued_to_a_dash_shares_its_pause_with_an_apostrophe() {
+    assert_cases(DASH_BRACKET_WORD);
+}
+
+// C's `TranslateClause` reads `_` as a blank, so `pre_pause` still holds the earlier mark's pause.
+#[rustfmt::skip]
+const UNDERSCORE_BEFORE_QUOTE: &[Case] = &[
+    ("en", "b - _'\u{ab}", "b'i:_:_:\n", (29840, 0x0852_680d_2853_570f)),
+    ("en", "b - _'(", "b'i:_:_:\n", (29840, 0x0852_680d_2853_570f)),
+    ("en", "b - _'b", "b'i:_:_: b'i:\n", (37940, 0xc692_9f97_35de_8a99)),
+    ("en", "b '_'b", "b'i:_:_: b'i:\n", (37940, 0xc692_9f97_35de_8a99)),
+    ("en", "b -- _ 'b", "b'i:_:_: b'i:\n", (37940, 0xc692_9f97_35de_8a99)),
+];
+
+#[test]
+fn an_underscore_keeps_the_pauses_around_it_from_adding_up() {
+    assert_cases(UNDERSCORE_BEFORE_QUOTE);
+}
+
+#[test]
+fn a_brackets_pause_goes_to_a_silent_bracket_word_after_it() {
+    assert_cases(SILENT_BRACKET_WORD);
+}
+
+// C's `espeak_Synth` audio with `espeakENDPAUSE` and without `espeakPHONEMES`, where `[[` is text.
+#[test]
+fn a_bracket_word_after_a_bracket_pauses_without_phoneme_input() {
+    assert_reader_rows(&[Row {
+        voice: "en",
+        input: ".[ [[[,",
+        wav: Some((18122, 0x1498_f3e9_9b16_0e8d)),
+        ..Row::default()
+    }]);
+}
+
 #[test]
 fn a_brackets_pause_follows_the_switch_back_of_a_glued_symbol() {
     assert_cases(SWITCHED);
@@ -129,6 +193,78 @@ fn a_clause_that_is_only_a_carrying_pause_prints_an_empty_ipa_line() {
         })
         .collect();
     assert_reader_rows(&rows);
+}
+
+// C's `TranslateClause` keeps a mark and a bracket in one word across a no-break space.
+#[test]
+fn a_no_break_space_keeps_a_mark_and_a_bracket_in_one_word() {
+    let inputs: [(&str, &str, &[&str]); 6] = [
+        ("da", "\u{2014}\u{202f}\u{ff5b}", &["--punct=()"]),
+        ("da", "\u{2014}\u{202f}\u{200b}\u{ff5b}", &["--punct=()"]),
+        ("en", "\u{201d}\u{3015}\u{202f}>", &[]),
+        ("nb", "\u{201a}(\u{202f}\u{bb}", &[]),
+        ("da", "\u{ff1b}\u{201c}\u{a0}\u{300b}", &[]),
+        ("ur", "]\u{a0}\u{3008}`", &[]),
+    ];
+    let dir = scratch::Scratch::new();
+    let path = dir.join("out.wav");
+    for (voice, input, args) in inputs {
+        let status = cli::espeak_cli()
+            .args(["-v", voice])
+            .args(args)
+            .arg("-w")
+            .arg(&path)
+            .arg(input)
+            .status()
+            .expect("run");
+        assert!(status.success());
+        let wav = std::fs::read(&path).expect("wav");
+        let pcm = &wav[44..];
+        assert_eq!(
+            (pcm.len(), reader_rows::fnv1a(pcm)),
+            (13274, 0xc3bc_f1d6_f6c0_0dcd),
+            "{voice} {input:?}"
+        );
+    }
+}
+
+// An apostrophe after a no-break space stays a word of its own, as it does after a blank.
+#[test]
+fn a_no_break_space_before_an_apostrophe_separates_words() {
+    let output = cli::espeak_cli()
+        .args(["-v", "en", "-s", "319", "-q", "-x"])
+        .arg("\u{300a}\u{202f}\u{b4}\u{ba4}")
+        .output()
+        .expect("run");
+    assert!(output.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout).trim(),
+        "_:_:_:t'amI2l(ta)t'V(en)"
+    );
+}
+
+// C keeps marks around a no-break space in one word after letters too. `tr` reads a backtick
+// as an apostrophe, which separates them.
+#[test]
+fn a_no_break_space_joins_marks_that_follow_a_word() {
+    for (voice, input, want) in [
+        ("en", "a(\u{202f}\u{bb}", "'a#"),
+        ("en", "a`\u{202f}\u{300a}", "'a#"),
+        ("tr", "a(\u{202f}\u{bb}", "'a"),
+        ("tr", "a`\u{202f}\u{300a}", "'a_:_:"),
+    ] {
+        let output = cli::espeak_cli()
+            .args(["-v", voice, "-q", "-x"])
+            .arg(input)
+            .output()
+            .expect("run");
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout).trim(),
+            want,
+            "{voice} {input:?}"
+        );
+    }
 }
 
 #[test]

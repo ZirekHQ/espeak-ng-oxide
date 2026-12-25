@@ -239,15 +239,17 @@ pub fn resolve_voice(value: &str, data_dir: &Path) -> Option<String> {
     Some(with_variant(&catalog_voice_tag(&v, data_dir)))
 }
 
-/// The voice file's own name when it sets `dictrules`, because voices that
-/// share a language differ only by that condition; otherwise the language.
+/// The voice file's name when a dictionary has that name and the language alone would lose
+/// something: the file's `dictrules`, or the voice itself. Otherwise the language.
 fn catalog_voice_tag(v: &VoiceEntry, data_dir: &Path) -> String {
     let sets_dictrules =
         voice_file_entry(data_dir, &v.file).is_some_and(|e| !e.dict_rules.is_empty());
+    let shadowed = || language_voice(data_dir, &v.language).is_some_and(|e| e.file != v.file);
     Path::new(&v.file)
         .file_name()
         .and_then(|n| n.to_str())
-        .filter(|_| sets_dictrules)
+        .filter(|_| sets_dictrules || shadowed())
+        .filter(|name| crate::translate::resolve_dict_stem(data_dir, name).is_some())
         .map_or_else(|| v.language.clone(), str::to_string)
 }
 
@@ -719,17 +721,27 @@ const LANG_OPTION_KEYS: [&str; 5] = [
 /// Finnish, Estonian, Arabic and friends — so the placement rule has to come
 /// from the data, not from a table in the port.
 pub fn voice_stress_rule(data_dir: &Path, lang: &str) -> Option<Vec<i32>> {
-    list_voices(data_dir)
-        .into_iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .and_then(|v| v.stress_rule)
+    language_voice(data_dir, lang).and_then(|v| v.stress_rule)
+}
+
+/// The voice that supplies a language's settings: the voice [`select_voice_by_name`] finds by
+/// `lang` (the name step of C's `espeak_ng_SetVoiceByName`), else the first voice that declares
+/// `lang`.
+pub fn language_entry<'a>(voices: &'a [VoiceEntry], lang: &str) -> Option<&'a VoiceEntry> {
+    select_voice_by_name(voices, lang).or_else(|| {
+        voices
+            .iter()
+            .find(|v| v.language.eq_ignore_ascii_case(lang))
+    })
+}
+
+fn language_voice(data_dir: &Path, lang: &str) -> Option<VoiceEntry> {
+    language_entry(&list_voices(data_dir), lang).cloned()
 }
 
 /// The `replace <flags> <old> <new>` lines a language's voice file declares.
 pub fn voice_replacements(data_dir: &Path, lang: &str) -> Vec<(u8, String, String)> {
-    list_voices(data_dir)
-        .into_iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
+    language_voice(data_dir, lang)
         .map(|v| v.replace)
         .unwrap_or_default()
 }
@@ -740,10 +752,7 @@ pub fn voice_replacements(data_dir: &Path, lang: &str) -> Vec<(u8, String, Strin
 /// word boundary; the second number, when present, replaces
 /// `langopts.vowel_pause`.
 pub fn voice_words(data_dir: &Path, lang: &str) -> Option<Vec<i32>> {
-    list_voices(data_dir)
-        .into_iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .and_then(|v| v.words)
+    language_voice(data_dir, lang).and_then(|v| v.words)
 }
 
 /// The `pitch <base> <range>` a language's voice file declares, if any.
@@ -751,10 +760,7 @@ pub fn voice_words(data_dir: &Path, lang: &str) -> Option<Vec<i32>> {
 /// C turns it into `pitch_base`/`pitch_range` *and* a `formant_factor` — a
 /// voice pitched away from the default gets its formants shifted with it.
 pub fn voice_pitch(data_dir: &Path, lang: &str) -> Option<(i32, i32)> {
-    list_voices(data_dir)
-        .into_iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .and_then(|v| v.pitch)
+    language_voice(data_dir, lang).and_then(|v| v.pitch)
 }
 
 /// The text of a voice's file and of its variant file, as `LoadVoice` reads them. Empty when
@@ -802,43 +808,35 @@ pub fn voice_file_texts(
 /// transcribed table (upstream #1466): twenty-two shipped languages set it, and
 /// it decides which tune each clause terminator maps to.
 pub fn voice_intonation(data_dir: &Path, lang: &str) -> Option<u8> {
-    list_voices(data_dir)
-        .into_iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .and_then(|v| v.intonation)
+    language_voice(data_dir, lang).and_then(|v| v.intonation)
 }
 
 /// The `stressOpt` bits a language's voice file sets, if any — these *replace*
 /// the built-in `stress_flags` for that language, as they do in C.
 pub fn voice_stress_opt(data_dir: &Path, lang: &str) -> Option<u32> {
-    list_voices(data_dir)
-        .into_iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .and_then(|v| v.stress_opt)
+    language_voice(data_dir, lang).and_then(|v| v.stress_opt)
 }
 
 /// Whether the language's voice file declares `spellingStress`.
 pub fn voice_spelling_stress(data_dir: &Path, lang: &str) -> bool {
-    list_voices(data_dir)
-        .into_iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .is_some_and(|v| v.spelling_stress)
+    language_voice(data_dir, lang).is_some_and(|v| v.spelling_stress)
 }
 
 /// The `stressLength <l0…l7>` table a language's voice file declares, if any.
 pub fn voice_stress_length(data_dir: &Path, lang: &str) -> Option<Vec<i32>> {
-    list_voices(data_dir)
-        .into_iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .and_then(|v| v.stress_length)
+    language_voice(data_dir, lang).and_then(|v| v.stress_length)
 }
 
 /// Look up a voice by its primary language code and return `(dictionary,
 /// phonemes)` directive names (each `None` when the voice uses its own code or
 /// no voice file matches).  Used to resolve aliased voices like Norwegian
 /// Bokmål (`nb` → `dictionary no` / `phonemes no`).
+///
+/// Matches `lang` against each voice's language only, never its name or file path.
 pub fn voice_data_overrides(data_dir: &Path, lang: &str) -> (Option<String>, Option<String>) {
     let voices = list_voices(data_dir);
+    // Not `language_entry`: `resolve_voice` keeps a value that has a dictionary, so `gmq/nb`
+    // must find none here to resolve to `nb`.
     match voices
         .iter()
         .find(|v| v.language.eq_ignore_ascii_case(lang))
@@ -853,11 +851,7 @@ pub fn voice_data_overrides(data_dir: &Path, lang: &str) -> (Option<String>, Opt
 /// European, `pt-BR`=`dictrules 2`→0x4 for Brazilian).  `0` when the voice has
 /// no `dictrules` directive.
 pub fn voice_dict_condition(data_dir: &Path, lang: &str) -> u32 {
-    let voices = list_voices(data_dir);
-    voices
-        .iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .or_else(|| select_voice_by_name(&voices, lang))
+    language_voice(data_dir, lang)
         .map(|v| v.dict_rules.iter().fold(0u32, |acc, &n| acc | (1u32 << n)))
         .unwrap_or(0)
 }
@@ -866,37 +860,24 @@ pub fn voice_dict_condition(data_dir: &Path, lang: &str) -> u32 {
 /// bracketsAnnounced)` from the voice file, defaulting to C's `(4, 2)`.  The
 /// pause loop spends 2 per `phonPAUSE`, so 4 is two pauses and 0 is none.
 pub fn voice_bracket_pause(data_dir: &Path, lang: &str) -> (u8, u8) {
-    let voices = list_voices(data_dir);
-    voices
-        .iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .map_or((4, 2), |v| {
-            (v.brackets.unwrap_or(4), v.brackets_announced.unwrap_or(2))
-        })
+    language_voice(data_dir, lang).map_or((4, 2), |v| {
+        (v.brackets.unwrap_or(4), v.brackets_announced.unwrap_or(2))
+    })
 }
 
 /// The `numbers` bits (`langopts.numbers`, `numbers2`) a voice file adds to its language.
 pub fn voice_numbers(data_dir: &Path, lang: &str) -> (u32, u32) {
-    list_voices(data_dir)
-        .iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .map_or((0, 0), |v| v.numbers)
+    language_voice(data_dir, lang).map_or((0, 0), |v| v.numbers)
 }
 
 /// The `apostrophe` bits (`LOPT_APOSTROPHE`) a voice file sets for its language.
 pub fn voice_apostrophe(data_dir: &Path, lang: &str) -> Option<i32> {
-    list_voices(data_dir)
-        .iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .and_then(|v| v.apostrophe)
+    language_voice(data_dir, lang).and_then(|v| v.apostrophe)
 }
 
 /// Whether a voice file sets `lowercaseSentence` for its language.
 pub fn voice_lowercase_sentence(data_dir: &Path, lang: &str) -> bool {
-    list_voices(data_dir)
-        .iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
-        .is_some_and(|v| v.lowercase_sentence)
+    language_voice(data_dir, lang).is_some_and(|v| v.lowercase_sentence)
 }
 
 /// An MBROLA voice: the `voices/mb/mb-<db>` file's `language` and its
@@ -1049,6 +1030,18 @@ pub fn voice_file_entry(data_dir: &Path, name: &str) -> Option<VoiceEntry> {
         .iter()
         .find(|root| root.join(name).is_file())
         .and_then(|root| parse_voice_file(root, &root.join(name)))
+}
+
+/// The voice file C's `espeak_ng_SetVoiceByName` loads for `name` (without a `+variant`): the file
+/// it names, else the file of the voice [`select_voice_by_name`] finds. `None` for an MBROLA voice
+/// found by name.
+pub fn named_voice_entry(data_dir: &Path, name: &str) -> Option<VoiceEntry> {
+    voice_file_entry(data_dir, name).or_else(|| {
+        let catalog = list_catalog(data_dir);
+        select_voice_by_name(&catalog, name)
+            .filter(|v| !v.file.starts_with("mb/"))
+            .and_then(|v| voice_file_entry(data_dir, &v.file))
+    })
 }
 
 /// Load and parse a variant voice file at `<data_dir>/voices/!v/<name>`.

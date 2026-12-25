@@ -55,6 +55,44 @@ impl Snapshot {
     }
 }
 
+/// The write sequences as a call starts: a callback that advances one made the later write.
+#[derive(Clone, Copy)]
+struct Written {
+    intonation: u64,
+    voice: u64,
+}
+
+impl Written {
+    fn read(settings: &Settings) -> Self {
+        Written {
+            intonation: settings.intonation_seq,
+            voice: settings.voice_seq,
+        }
+    }
+
+    /// Keeps what the markup of a call left, except where a callback wrote the setting.
+    /// `rendered_with` is the `params_seq` the last pass was rendered with, and `stopped` is the
+    /// clause the synth callback stopped the call in.
+    fn keep_markup_state(
+        self,
+        s: &mut Settings,
+        rendered: &Rendered,
+        rendered_with: u64,
+        stopped: Option<usize>,
+    ) {
+        if self.intonation == s.intonation_seq {
+            match stopped {
+                Some(clause) => ops::keep_tone_flags_through(s, rendered, clause),
+                None => ops::keep_tone_flags(s, rendered),
+            }
+        }
+        if self.voice == s.voice_seq {
+            let rate_set = s.written_since(rendered_with).rate || CANCEL.load(Ordering::SeqCst);
+            ops::keep_markup_voice(s, rendered, rate_set, stopped);
+        }
+    }
+}
+
 struct Session {
     job: Job,
     callbacks: Callbacks,
@@ -172,31 +210,31 @@ impl Session {
 
     /// One pass from the state `base`; where to restart, or `None` when done.
     ///
-    /// `intonation_before` is the sequence from before the first pass: every pass compares against
-    /// it, so a callback write in an earlier pass still counts after a [`Flow::Restart`].
+    /// `before` holds the sequences from before the first pass: every pass compares against them,
+    /// so a callback write in an earlier pass still counts after a [`Flow::Restart`].
     fn step(
         &self,
         target: Option<&Target>,
         base: &SynthGlobals,
-        intonation_before: Option<u64>,
+        before: Option<Written>,
         known: &mut Vec<i32>,
         from: usize,
     ) -> espeak_ng::Result<Option<Restart>> {
         let globals = process_globals();
         globals.restore(base);
         let (rendered, flow) = self.pass(target, known, from)?;
-        // C keeps the flags a call's markup left, unless a callback wrote `espeakINTONATION`
-        // while the call delivered audio: that later write stands as `Settings::set_param`
-        // stored it, and nothing from the rendering is kept.
+        let rendered_with = self.job.settings.params_seq;
+        let keep = |stopped| {
+            with_state(|s| {
+                before.map(|b| {
+                    b.keep_markup_state(&mut s.settings, &rendered, rendered_with, stopped)
+                })
+            })
+        };
         match flow {
             Flow::Done => {
-                with_state(|s| {
-                    // A callback that wrote the setting is the later write; the final callback
-                    // runs after the call's voice changes are undone, as C's does.
-                    if intonation_before == Some(s.settings.intonation_seq) {
-                        ops::keep_tone_flags(&mut s.settings, &rendered);
-                    }
-                });
+                // The final callback runs after the call's voice changes are undone, as in C.
+                keep(None);
                 Ok(None)
             }
             Flow::Restart(k) => Ok(Some(Restart {
@@ -204,13 +242,13 @@ impl Session {
                 samples: prefix_samples(&rendered, k),
             })),
             Flow::Stopped { clause, samples } => {
+                // Only the callback's changes are pending here, and `restore` overwrites them.
+                let changed = globals.pending_changes();
                 globals.restore(base);
-                self.settle(&rendered, known, clause, samples)?;
-                with_state(|s| {
-                    if intonation_before == Some(s.settings.intonation_seq) {
-                        ops::keep_tone_flags_through(&mut s.settings, &rendered, clause);
-                    }
-                });
+                let settled = self.settle(&rendered, known, clause, samples);
+                globals.mark_stopped_changes(changed);
+                settled?;
+                keep(Some(clause));
                 Ok(None)
             }
         }
@@ -218,12 +256,10 @@ impl Session {
 
     fn run(&mut self, target: Option<&Target>) -> c_int {
         let mut base = process_globals().snapshot();
-        // Read once per call: a callback write during any pass is later than the intonation
-        // the call started with, including in the passes after a restart.
-        let intonation_before = with_state(|s| s.settings.intonation_seq);
+        let before = with_state(|s| Written::read(&s.settings));
         let (mut known, mut from) = (Vec::new(), 0);
         loop {
-            match self.step(target, &base, intonation_before, &mut known, from) {
+            match self.step(target, &base, before, &mut known, from) {
                 Ok(Some(at)) => {
                     from = at.clause;
                     if let Err(e) = self.resume(at, &mut base, &known) {
@@ -251,12 +287,14 @@ impl Session {
         if later.params_seq == self.job.settings.params_seq {
             return Ok(());
         }
-        if let Some(last) = at.clause.checked_sub(1) {
-            process_globals().restore(base);
-            ops::settle_after_stop(&self.job, known, last, None)?;
-            *base = process_globals().snapshot();
-        }
         let written = later.written_since(self.job.settings.params_seq);
+        process_globals().restore(base);
+        match at.clause.checked_sub(1) {
+            Some(last) => ops::settle_after_stop(&self.job, known, last, None)?,
+            None if written.rate => self.set_rate_before_speech(),
+            None => {}
+        }
+        *base = process_globals().snapshot();
         self.job.settings.adopt_params(&later);
         self.job.settings.params_seq = later.params_seq;
         self.job.carried = Resumed {
@@ -265,6 +303,12 @@ impl Session {
             written: Some(written),
         };
         Ok(())
+    }
+
+    /// Applies a rate written before the first clause as if the write preceded this synth call.
+    fn set_rate_before_speech(&mut self) {
+        process_globals().mark_rate_set();
+        self.job.settings.rate_after_voice = true;
     }
 }
 

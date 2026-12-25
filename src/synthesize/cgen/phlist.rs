@@ -169,6 +169,13 @@ pub(crate) fn has_speech(codes: &[PhonemeCode]) -> bool {
     })
 }
 
+/// Whether the codes are word ends only.
+pub(crate) fn only_word_ends(codes: &[PhonemeCode]) -> bool {
+    codes
+        .iter()
+        .all(|c| c.marker.is_none() && (c.code == 0 || c.code == PHON_END_WORD))
+}
+
 /// Whether the codes are punctuation marks only, at least one of them a full-width bracket.
 fn only_marks(codes: &[PhonemeCode]) -> bool {
     let fullwidth = |c: &PhonemeCode| {
@@ -191,12 +198,31 @@ fn silent_tail(codes: &[PhonemeCode]) -> bool {
         })
 }
 
+pub(crate) fn ends_clause(c: &PhonemeCode) -> bool {
+    c.code == 0 && c.is_boundary && c.marker.is_none()
+}
+
+/// The codes after the `clauses`-th clause boundary of [`split_clauses`], that boundary
+/// excluded; empty when the stream has fewer boundaries.
+pub fn after_clauses(codes: &[PhonemeCode], clauses: usize) -> &[PhonemeCode] {
+    if clauses == 0 {
+        return codes;
+    }
+    codes
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| ends_clause(c))
+        .nth(clauses - 1)
+        .and_then(|(ix, _)| codes.get(ix + 1..))
+        .unwrap_or_default()
+}
+
 /// Split the code stream into clauses.
 pub fn split_clauses(codes: &[PhonemeCode]) -> Vec<ClauseCodes> {
     let mut out = Vec::new();
     let mut cur: Vec<PhonemeCode> = Vec::new();
     for c in codes {
-        if c.code == 0 && c.is_boundary && c.marker.is_none() {
+        if ends_clause(c) {
             let abbreviated = cur
                 .iter()
                 .any(|k| matches!(k.marker, Some(CodeMarker::AbbreviationDot)));
@@ -223,17 +249,41 @@ pub fn split_clauses(codes: &[PhonemeCode]) -> Vec<ClauseCodes> {
     out
 }
 
+/// The phoneme tables a clause can read: its voice's own table, and the table each
+/// `phonSWITCH` names.
+pub struct Tables<'a> {
+    pub voice: &'a PhonemeData,
+    /// The base voice's table; `switched` never holds it.
+    pub base: &'a PhonemeData,
+    pub base_lang: &'a str,
+    pub switched: &'a std::collections::HashMap<String, PhonemeData>,
+}
+
+impl<'a> Tables<'a> {
+    /// The table a switch to `lang` opens; `None` for a switch back to the voice's
+    /// table, which C's `MakePhonemeList` compares by table and not by language
+    /// code, or to a language whose table did not load.
+    fn opened_by(&self, lang: &str) -> Option<&'a PhonemeData> {
+        let table = if lang == self.base_lang {
+            Some(self.base)
+        } else {
+            self.switched.get(lang)
+        };
+        table.filter(|t| t.active_table_name() != self.voice.active_table_name())
+    }
+}
+
 /// The phoneme list for one clause: pause, phonemes, the clause pause of
 /// `post_pause` ms and a closing pause, as `MakePhonemeList` leaves it.
 pub fn build_list(
     codes: &[PhonemeCode],
-    phdata: &PhonemeData,
-    switched: &std::collections::HashMap<String, PhonemeData>,
+    tables: &Tables<'_>,
     post_pause: i32,
     start_sentence: bool,
     stress_flags: u32,
 ) -> Clause {
-    let mut builder = ListBuilder::new(codes, phdata, switched, start_sentence);
+    let phdata = tables.voice;
+    let mut builder = ListBuilder::new(codes, tables, start_sentence);
     for (idx, c) in codes.iter().enumerate() {
         builder.add_code(idx, c);
     }
@@ -267,7 +317,7 @@ pub fn build_list(
 struct ListBuilder<'a> {
     codes: &'a [PhonemeCode],
     phdata: &'a PhonemeData,
-    switched: &'a std::collections::HashMap<String, PhonemeData>,
+    tables: &'a Tables<'a>,
     table: &'a PhonemeData,
     list: Vec<Ph>,
     stress: Option<u8>,
@@ -284,19 +334,16 @@ struct ListBuilder<'a> {
     carried: u8,
     split_word: bool,
     held: u8,
+    onset: Option<usize>,
 }
 
 impl<'a> ListBuilder<'a> {
-    fn new(
-        codes: &'a [PhonemeCode],
-        phdata: &'a PhonemeData,
-        switched: &'a std::collections::HashMap<String, PhonemeData>,
-        start_sentence: bool,
-    ) -> Self {
+    fn new(codes: &'a [PhonemeCode], tables: &'a Tables<'a>, start_sentence: bool) -> Self {
+        let phdata = tables.voice;
         ListBuilder {
             codes,
             phdata,
-            switched,
+            tables,
             table: phdata,
             list: vec![Ph::new(tab(phdata, PHON_PAUSE_SHORT), 0, 0)],
             stress: None,
@@ -319,6 +366,7 @@ impl<'a> ListBuilder<'a> {
             carried: 0,
             split_word: false,
             held: 0,
+            onset: None,
         }
     }
 
@@ -329,10 +377,16 @@ impl<'a> ListBuilder<'a> {
             return;
         }
         if c.code == PHON_END_WORD || (c.is_boundary && c.code == 0) {
-            self.start_word();
+            if !c.ends_word_before_sourceless(self.codes.get(idx + 1..).unwrap_or_default()) {
+                self.start_word();
+            }
             return;
         }
-        let table = self.table;
+        let table = if c.voice_table {
+            self.phdata
+        } else {
+            self.table
+        };
         let Some(t) = table.get(c.code) else { return };
         if !self.apply_control_phoneme(c, t) {
             self.push_phoneme(idx, c, t);
@@ -346,8 +400,10 @@ impl<'a> ListBuilder<'a> {
             CodeMarker::Embedded(cmd) => self.pending.push(*cmd),
             CodeMarker::PromotedTonic(original) => self.promoted = Some(*original),
             CodeMarker::InsertedPause(units) => self.inserted = Some(*units),
+            CodeMarker::Appended => self.inserted = Some(0),
             CodeMarker::LangSwitch(lang) => self.switch_language(idx, lang),
             CodeMarker::SyllabicAfterVowel(before) => self.lower_vowel(*before),
+            CodeMarker::Syllabic => self.syllabify_last(),
             _ => {}
         }
     }
@@ -368,12 +424,17 @@ impl<'a> ListBuilder<'a> {
     }
 
     fn switch_language(&mut self, idx: usize, lang: &str) {
-        let opening = self.switched.contains_key(lang);
-        self.table = self.switched.get(lang).unwrap_or(self.phdata);
+        let opened = self.tables.opened_by(lang);
+        let opening = opened.is_some();
+        let own_word = self
+            .codes
+            .get(idx)
+            .is_some_and(|c| c.own_word && !c.source.is_some_and(|s| s.ix == 0 && s.len == 0));
+        self.table = opened.unwrap_or(self.phdata);
         let mut switch = Ph::new(
             tab(self.phdata, PHON_SWITCH),
             0,
-            if opening { self.newword } else { 0 },
+            if opening || own_word { self.newword } else { 0 },
         );
         switch.switch_name = Some(self.table.active_table_name().unwrap_or(lang).to_string());
         if opening {
@@ -386,7 +447,7 @@ impl<'a> ListBuilder<'a> {
             switch.source = self.word_source.take().or(next);
         }
         self.list.push(switch);
-        if opening {
+        if opening || own_word {
             self.newword = 0;
         }
     }
@@ -450,6 +511,10 @@ impl<'a> ListBuilder<'a> {
     fn lower_vowel(&mut self, before: Option<u8>) {
         if let Some(last) = self.list.last() {
             self.held = before.unwrap_or(last.stresslevel);
+            let onset = self.onset.filter(|_| before.is_some());
+            if let Some(consonant) = onset.and_then(|i| self.list.get_mut(i)) {
+                consonant.held_stress = self.held;
+            }
             self.syllabify_last();
         }
     }
@@ -463,17 +528,18 @@ impl<'a> ListBuilder<'a> {
             return;
         }
         self.held = p.stresslevel;
-        let after_consonant = self.prev_vowel.is_some_and(|v| v + 1 != self.list.len());
-        if let Some(prev) = self.list.last_mut().filter(|_| after_consonant) {
+        let consonant = self.list.len().checked_sub(1);
+        self.onset = consonant.filter(|&i| self.prev_vowel.is_some_and(|v| v != i));
+        if let Some(prev) = self.onset.and_then(|i| self.list.get_mut(i)) {
             prev.held_stress = p.stresslevel;
         }
     }
 
     fn push_phoneme(&mut self, idx: usize, c: &PhonemeCode, t: &PhonemeTab) {
         let before = std::mem::replace(&mut self.insert, Insert::None);
-        let (codes, table) = (self.codes, self.table);
+        let (codes, table, voice) = (self.codes, self.table, self.phdata);
         let s = entry_stress(before, t.typ, &mut self.stress, || {
-            follows_vowel(codes.get(idx + 1..).unwrap_or_default(), table)
+            follows_vowel(codes.get(idx + 1..).unwrap_or_default(), table, voice)
         });
         let leading_pause = matches!(c.code, PHON_PAUSE | PHON_PAUSE_NOLINK)
             && self.newword & PHLIST_START_OF_CLAUSE != 0
@@ -568,10 +634,13 @@ fn entry_stress(
     }
 }
 
-fn follows_vowel(rest: &[PhonemeCode], table: &PhonemeData) -> bool {
+fn follows_vowel(rest: &[PhonemeCode], table: &PhonemeData, voice: &PhonemeData) -> bool {
     rest.iter()
         .filter(|c| c.marker.is_none() && !c.is_boundary)
-        .find_map(|c| table.get(c.code).filter(|t| t.typ != PH_STRESS))
+        .find_map(|c| {
+            let from = if c.voice_table { voice } else { table };
+            from.get(c.code).filter(|t| t.typ != PH_STRESS)
+        })
         .is_some_and(|t| t.typ == PH_VOWEL)
 }
 

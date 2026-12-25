@@ -9,6 +9,10 @@ use crate::synthesize::wavegen::set_tone_adjust;
 pub struct Loaded {
     pub voice: WVoice,
     pub tr: LangSynth,
+    /// The voice as it stood at the last `speed` or `fast_test2` keyword, whose `SetSpeed(3)`
+    /// sets C's speed before a later variant's `VoiceReset` puts `speed_percent` back; `None`
+    /// without one.
+    pub speed_voice: Option<WVoice>,
 }
 
 /// One `%d` conversion: the integer at the start of `s` (after blanks) and
@@ -167,21 +171,33 @@ fn split_key(line: &str) -> (&str, &str) {
     line.split_once(char::is_whitespace).unwrap_or((line, ""))
 }
 
+/// What one file is replayed over: the voice, the translator, and the voice at the last
+/// keyword that runs `SetSpeed(3)`.
+struct Target<'a> {
+    voice: &'a mut WVoice,
+    tr: &'a mut Option<LangSynth>,
+    speed_voice: &'a mut Option<WVoice>,
+}
+
 /// Replays one file.  A base file's first `language` line selects the
-/// translator; a variant (`tone_only`) keeps the one it is given.
-fn replay(text: &str, v: &mut WVoice, tr: &mut Option<LangSynth>, tunes: &[Tune], tone_only: bool) {
+/// translator; a variant (`tone_only`) keeps the one it is given.  A `speed`
+/// or `fast_test2` line records the voice even when it sets no value, as C's `SetSpeed(3)` runs.
+fn replay(text: &str, t: Target<'_>, tunes: &[Tune], tone_only: bool) {
     for line in text
         .lines()
         .map(|l| l.split("//").next().unwrap_or("").trim())
     {
         let (key, rest) = split_key(line);
-        if key == "language" && !tone_only && tr.is_none() {
-            *tr = language_of(rest).map(LangSynth::for_lang);
+        if key == "language" && !tone_only && t.tr.is_none() {
+            *t.tr = language_of(rest).map(LangSynth::for_lang);
         }
-        if let Some(t) = tr.as_mut() {
-            apply_langopt(t, key, rest, tunes);
+        if let Some(tr) = t.tr.as_mut() {
+            apply_langopt(tr, key, rest, tunes);
         }
-        apply_quality(v, key, rest);
+        apply_quality(t.voice, key, rest);
+        if matches!(key, "speed" | "fast_test2") {
+            *t.speed_voice = Some(t.voice.clone());
+        }
     }
 }
 
@@ -218,13 +234,28 @@ pub fn load(files: &[String], tunes: &[Tune]) -> Option<Loaded> {
     let (base, variants) = files.split_first()?;
     let mut voice = WVoice::default();
     let mut tr = None;
-    replay(base, &mut voice, &mut tr, tunes, false);
+    let mut speed_voice = None;
+    let base_target = Target {
+        voice: &mut voice,
+        tr: &mut tr,
+        speed_voice: &mut speed_voice,
+    };
+    replay(base, base_target, tunes, false);
     let mut tr = Some(tr.unwrap_or_else(|| LangSynth::for_lang("en")));
     for text in variants {
         voice = WVoice::default();
-        replay(text, &mut voice, &mut tr, tunes, true);
+        let variant_target = Target {
+            voice: &mut voice,
+            tr: &mut tr,
+            speed_voice: &mut speed_voice,
+        };
+        replay(text, variant_target, tunes, true);
     }
-    Some(Loaded { voice, tr: tr? })
+    Some(Loaded {
+        voice,
+        tr: tr?,
+        speed_voice,
+    })
 }
 
 #[cfg(test)]

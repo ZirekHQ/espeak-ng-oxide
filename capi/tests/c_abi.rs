@@ -326,6 +326,76 @@ fn ssml_trace_scenarios() -> Vec<Scenario> {
 const LONG_ONCE: &str = "Hello world. How are you?";
 const LONG_THRICE: &str =
     "Hello world. How are you? Hello world. How are you? Hello world. How are you?";
+const SSML_FR: &str = r#"<speak><voice name="fr">Bonjour.</voice></speak>"#;
+const SSML_DE: &str = r#"<speak><voice name="de">Guten Tag.</voice></speak>"#;
+const SSML_PL: &str = r#"<speak><voice name="pl">tak.</voice></speak>"#;
+const SSML_CAPS: &str = "<speak>HELLO there now.</speak>";
+const SSML_FR_OPEN: &str = r#"<speak><voice name="fr">Hello. Again."#;
+const DE_TEXT: &str = "Das ist ein Test.";
+
+fn markup_voice_scenarios() -> Vec<Scenario> {
+    vec![
+        Scenario {
+            fixture: "expected/multi_ssml_voice_after_stop.txt",
+            args: args(&[
+                "multi",
+                "en",
+                "0x10",
+                "!0",
+                SSML_FR,
+                "?",
+                DE_TEXT,
+                "~0",
+                DE_TEXT,
+                "~0x10",
+                "<speak>Das ist ein Test.</speak>",
+                "?",
+                "@en",
+                "?",
+                DE_TEXT,
+                "!20000",
+                r#"<speak><voice name="fr">Bonjour. Encore une fois. Et encore.</voice> Hello. There.</speak>"#,
+                "?",
+                DE_TEXT,
+            ]),
+        },
+        Scenario {
+            fixture: "expected/multi_ssml_voice_left_open.txt",
+            args: args(&[
+                "multi",
+                "en",
+                "0x10",
+                "+R=200",
+                SSML_FR_OPEN,
+                "?",
+                DE_TEXT,
+                "@nosuch",
+                "?",
+                DE_TEXT,
+                "<speak>One two.</voice> Three four. Five.</speak>",
+                "?",
+                DE_TEXT,
+                SSML_FR_OPEN,
+                r#"<speak>One two. <voice name="de">Guten Tag.</voice> Three four.</speak>"#,
+                r#"<speak>One two. <voice name="fr">Bonjour.</voice> Three four.</speak>"#,
+                r#"<speak xml:lang="en">One two. Three.</speak>"#,
+                "?",
+                SSML_FR_OPEN,
+                "+R=250",
+                "<speak>One two.</speak>",
+                "?",
+                "@de",
+                SSML_FR_OPEN,
+                "<speak>Eins.</voice> Zwei.</speak>",
+                "?",
+                "^en",
+                SSML_FR_OPEN,
+                "?",
+                DE_TEXT,
+            ]),
+        },
+    ]
+}
 
 fn scenarios() -> Vec<Scenario> {
     let mut list = vec![
@@ -381,6 +451,24 @@ fn scenarios() -> Vec<Scenario> {
             fixture: "expected/multi_cancel.txt",
             args: args(&["multi", "en", "0", "!1", LONG_ONCE, "#", LONG_ONCE]),
         },
+        Scenario {
+            fixture: "expected/multi_stop_ssml_fr.txt",
+            args: args(&["multi", "en", "0x10", "!1", SSML_FR, "Das ist ein Test."]),
+        },
+        Scenario {
+            fixture: "expected/multi_stop_ssml_de.txt",
+            args: args(&["multi", "en", "0x10", "!1", SSML_DE, "Das ist ein Test."]),
+        },
+        Scenario {
+            fixture: "expected/multi_ssml_caps_flag.txt",
+            args: args(&["multi", "en", "0x10", SSML_CAPS, "+I=256", SSML_CAPS]),
+        },
+        Scenario {
+            fixture: "expected/multi_ssml_caps_flag_after_voice.txt",
+            args: args(&[
+                "multi", "en", "0x10", SSML_PL, "+I=256", SSML_CAPS, SSML_PL, SSML_CAPS,
+            ]),
+        },
     ];
     for (i, (lang, text)) in WAV_CASES.iter().enumerate() {
         let fixture: &'static str = Box::leak(format!("expected/wav_{i}.txt").into_boxed_str());
@@ -389,6 +477,7 @@ fn scenarios() -> Vec<Scenario> {
             args: args(&["wav", lang, "0x1000", text]),
         });
     }
+    list.extend(markup_voice_scenarios());
     list.extend(final_pause_scenarios());
     list.extend(closing_quote_scenarios());
     list.extend(event_scenarios());
@@ -471,6 +560,37 @@ fn a_cancelled_call_leaves_the_state_of_its_stop_point() {
     assert_scenario("expected/multi_cancel.txt");
 }
 
+#[test]
+fn a_call_after_a_stop_in_an_ssml_voice_renders_like_c() {
+    for fixture in [
+        "expected/multi_stop_ssml_fr.txt",
+        "expected/multi_stop_ssml_de.txt",
+    ] {
+        assert_scenario(fixture);
+    }
+}
+
+#[test]
+fn an_ssml_voice_at_a_stop_point_stays_in_effect_like_c() {
+    assert_scenario("expected/multi_ssml_voice_after_stop.txt");
+}
+
+#[test]
+fn an_ssml_voice_left_open_stays_in_effect_like_c() {
+    assert_scenario("expected/multi_ssml_voice_left_open.txt");
+}
+
+/// `pl` has `intonation 2`, which clears the caps flag when its `<voice>` loads.
+#[test]
+fn the_caps_emphasis_flag_reaches_ssml_calls_like_c() {
+    for fixture in [
+        "expected/multi_ssml_caps_flag.txt",
+        "expected/multi_ssml_caps_flag_after_voice.txt",
+    ] {
+        assert_scenario(fixture);
+    }
+}
+
 macro_rules! event_kind_tests {
     ($($test:ident => $fixture:literal),* $(,)?) => {
         $(#[test] fn $test() { assert_scenario($fixture); })*
@@ -516,9 +636,25 @@ const KEEP_RECORDED: &[&str] = &[
     "expected/events_sync_de.txt",
 ];
 
+/// Whether an `events 1` transcript comes from a C library built with `USE_ASYNC=ON`.
+///
+/// Without it, retrieval-mode calls have the uid 0 and send no `MSG_TERMINATED` event.
+fn is_async_transcript(transcript: &str) -> bool {
+    transcript.contains(" ev type=6 uid=1 ")
+}
+
+#[test]
+fn only_an_async_transcript_is_accepted_for_recording() {
+    let recorded = fixture("expected/events_retrieval.txt");
+    assert!(is_async_transcript(&recorded));
+    assert!(!is_async_transcript(&recorded.replace("uid=1", "uid=0")));
+    assert!(!is_async_transcript(&recorded.replace("type=6", "type=5")));
+}
+
 /// Records the expectations from the reference C library.  Needs
 /// `CAPI_C_BUILD` (the C build directory) and `CAPI_C_INCLUDE` (its include
-/// directory); run with `--ignored`.
+/// directory); run with `--ignored`.  `capi/README.md` has the C build
+/// commands.  Panics before it writes a fixture when C lacks `USE_ASYNC`.
 #[test]
 #[ignore]
 fn record_fixtures_from_c() {
@@ -538,6 +674,11 @@ fn record_fixtures_from_c() {
     extra.extend(libs.iter().map(String::as_str));
     extra.extend(["-lm", "-lpthread", "-lstdc++"]);
     compile_c(&manifest_dir().join("tests/c/probe.c"), &out, &extra);
+    let transcript = run_probe_with(&out, &["events", "1", "en", "0x1000", "Hi."]);
+    assert!(
+        is_async_transcript(&transcript),
+        "build C with -DUSE_ASYNC=ON to record the fixtures (see capi/README.md)"
+    );
     let recorded = scenarios().into_iter().chain(replace_trace_scenarios());
     for s in recorded.filter(|s| !KEEP_RECORDED.contains(&s.fixture)) {
         let text = run_scenario(&out, &s);
@@ -633,6 +774,10 @@ fn multi_clause_events_keep_the_c_structure() {
 }
 
 #[test]
+#[cfg_attr(
+    target_arch = "x86",
+    ignore = "a 64-bit Python cannot load a 32-bit library"
+)]
 fn python_ctypes_round_trip() {
     if !have_data()
         || std::process::Command::new("python3")

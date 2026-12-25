@@ -536,6 +536,28 @@ fn a_voice_file_gender_line_sets_the_reported_gender() {
 }
 
 #[test]
+fn a_voice_file_keeps_its_pitch_when_selected_by_name() {
+    if !have_data() {
+        eprintln!("[SKIP] no espeak-ng-data");
+        return;
+    }
+    let data = private_data("findings_named_pitch");
+    std::fs::write(
+        data.join("voices/zz_high"),
+        "name Zzhigh\nlanguage en 9\npitch 90 120\n",
+    )
+    .expect("voice file");
+    for voice in ["Zzhigh", "zz_high"] {
+        let args = ["cbwrite", voice, "1", "175", "0", "Hello there."].map(OsStr::new);
+        assert_eq!(
+            run_in(&data, &args),
+            "buffers=12 samples=14954 hash=130e65dfa265a6dd\n",
+            "{voice}"
+        );
+    }
+}
+
+#[test]
 fn compiling_without_sources_fails_and_keeps_the_installed_dictionary() {
     if !have_data() {
         eprintln!("[SKIP] no espeak-ng-data");
@@ -643,6 +665,234 @@ fn callback_rate_write_replaces_the_open_rate_span() {
         assert_probe(
             &["cbwrite", "en", "1", rate, "1", &in_span("rate=\"slow\"")],
             want,
+        );
+    }
+}
+
+fn one_word(end: u32, samples: u32) -> String {
+    format!(
+        "ev 2 pos=1 len=0 sample=0 num=1\n\
+         ev 1 pos=1 len=3 sample=0 num=1\n\
+         ev 5 pos=3 len=0 sample={end} num=1\n\
+         samples={samples}\n"
+    )
+}
+
+#[test]
+fn a_variant_keeps_its_voice_speed_until_the_rate_is_set_again() {
+    let baked = one_word(8973, 9268);
+    let rate = one_word(7124, 7944);
+    let cases: [(&[&str], String); 5] = [
+        (&["uk+f3", "say:так"], baked.clone()),
+        (&["uk+f3", "param:1:175", "say:так"], rate.clone()),
+        (&["param:1:175", "uk+f3", "say:так"], baked.clone()),
+        (&["uk+f3", "cancel", "say:так"], rate),
+        (
+            &["uk+f3", "say:так", "say:так"],
+            baked + &one_word(8979, 9268),
+        ),
+    ];
+    for (steps, want) in cases {
+        assert_probe(&[&["speeds"], steps].concat(), &want);
+    }
+}
+
+fn word_of(len: u32, end: u32, samples: u32) -> String {
+    format!(
+        "ev 2 pos=1 len=0 sample=0 num=1\n\
+         ev 1 pos=1 len={len} sample=0 num=1\n\
+         ev 5 pos={len} len=0 sample={end} num=1\n\
+         samples={samples}\n"
+    )
+}
+
+fn spelled(len: u32, letters: [u32; 2], end: u32, samples: u32) -> String {
+    let [second, third] = letters;
+    format!(
+        "ev 2 pos=1 len=0 sample=0 num=1\n\
+         ev 1 pos=1 len={len} sample=0 num=1\n\
+         ev 1 pos=1 len={len} sample={second} num=2\n\
+         ev 1 pos=1 len={len} sample={third} num=3\n\
+         ev 5 pos={len} len=0 sample={end} num=1\n\
+         samples={samples}\n"
+    )
+}
+
+#[test]
+fn an_embedded_speed_carries_into_the_next_call() {
+    let uk_fast = word_of(8, 4985, 5296);
+    let en_fast = spelled(8, [2884, 4570], 9765, 9765);
+    let cases: [(&[&str], String); 7] = [
+        (
+            &["uk+f3", "say:\u{1}250Sтак", "say:так"],
+            uk_fast.clone() + &word_of(3, 4990, 5296),
+        ),
+        (
+            &["en", "say:\u{1}250Sтак", "say:так"],
+            en_fast.clone() + &spelled(3, [2884, 4573], 9764, 9764),
+        ),
+        (
+            &["uk+f3", "say:\u{1}250Sтак", "en", "say:так"],
+            uk_fast.clone() + &spelled(3, [2884, 4573], 9768, 9768),
+        ),
+        (
+            &["en", "say:\u{1}250Sтак", "uk+f3", "say:так"],
+            en_fast + &word_of(3, 6234, 6620),
+        ),
+        (
+            &["uk+f3", "say:\u{1}250Sтак", "param:1:175", "say:так"],
+            uk_fast.clone() + &word_of(3, 7124, 7944),
+        ),
+        (
+            &["uk+f3", "say:\u{1}250Sтак", "cancel", "say:так"],
+            uk_fast + &word_of(3, 7124, 7944),
+        ),
+        (
+            &["en", "say:\u{1}+50Sтак", "say:\u{1}+50Sтак", "say:так"],
+            spelled(8, [3265, 5323], 11371, 11371)
+                + &spelled(8, [2515, 3844], 8151, 8151)
+                + &spelled(3, [2515, 3831], 8131, 8131),
+        ),
+    ];
+    for (steps, want) in cases {
+        assert_probe(&[&["speeds"], steps].concat(), &want);
+    }
+}
+
+#[test]
+fn a_rate_the_callback_sets_after_the_markup_voice_carries_into_the_next_call() {
+    let open = "peak:<speak><voice xml:lang=\"uk\" variant=\"2\">Один два три. Чотири.";
+    let next = "peak:<speak>Один.</speak>";
+    let cases = [
+        ("late:40000:param:1:175", [(46668, 30212), (14213, 27391)]),
+        ("late:40000:param:1:250", [(46668, 30212), (8449, 24191)]),
+        ("late:1:param:1:250", [(40048, 30212), (8455, 27639)]),
+        ("stop:1:param:1:250", [(1324, 30212), (8457, 28030)]),
+        ("stop:1:cancel", [(1324, 30212), (14209, 26849)]),
+        ("stop:1:", [(1324, 30212), (18853, 27420)]),
+    ];
+    for (step, calls) in cases {
+        let want: String = calls
+            .iter()
+            .map(|(samples, peak)| format!("samples={samples} peak={peak}\n"))
+            .collect();
+        assert_probe(&["speeds", "en", step, open, next], &want);
+    }
+}
+
+fn repeated_names(names: [u32; 3], end: u32) -> String {
+    let [second, third, fourth] = names;
+    format!(
+        "ev 2 pos=1 len=0 sample=0 num=1\n\
+         ev 1 pos=1 len=1 sample=0 num=1\n\
+         ev 1 pos=6 len=1 sample={second} num=2\n\
+         ev 1 pos=6 len=1 sample={third} num=3\n\
+         ev 1 pos=6 len=1 sample={fourth} num=4\n\
+         ev 5 pos=6 len=0 sample={end} num=1\n\
+         samples={end}\n"
+    )
+}
+
+#[test]
+fn repeated_punctuation_names_read_the_speed_in_effect() {
+    let fast_word = word_of(6, 1335, 1335);
+    let cases: [(&[&str], String); 4] = [
+        (
+            &["say:\u{1}350Sa", "say:a ** b"],
+            fast_word.clone() + &repeated_names([640, 6593, 12459], 14461),
+        ),
+        (
+            &["say:\u{1}350Sa", "param:1:175", "say:a ** b"],
+            fast_word + &repeated_names([1536, 12028, 22325], 28769),
+        ),
+        (
+            &["param:1:350", "say:a ** b"],
+            repeated_names([640, 6584, 12445], 14451),
+        ),
+        (
+            &["say:\u{1}350Sa. b ** c"],
+            "ev 2 pos=1 len=0 sample=0 num=1\n\
+             ev 1 pos=1 len=6 sample=0 num=1\n\
+             ev 5 pos=7 len=0 sample=1335 num=1\n\
+             ev 5 pos=7 len=0 sample=4327 num=1\n\
+             ev 2 pos=9 len=0 sample=4327 num=2\n\
+             ev 1 pos=9 len=1 sample=4327 num=3\n\
+             ev 1 pos=14 len=1 sample=5505 num=4\n\
+             ev 1 pos=14 len=1 sample=11928 num=5\n\
+             ev 1 pos=14 len=1 sample=17784 num=6\n\
+             ev 5 pos=14 len=0 sample=19966 num=2\n\
+             samples=19966\n"
+                .to_string(),
+        ),
+    ];
+    for (steps, want) in cases {
+        assert_probe(&[&["speeds", "en", "param:5:1"], steps].concat(), &want);
+    }
+}
+
+#[test]
+fn a_rate_set_in_the_uri_callback_replaces_the_speed_of_an_earlier_call() {
+    let fast = "peak:\u{1}250S One two.";
+    let ukrainian = "peak:<speak><voice xml:lang=\"uk\" variant=\"2\">Один два.";
+    let cases = [
+        (
+            "peak:One",
+            "250",
+            [(7411, 23875), (35959, 28516), (14550, 27616)],
+        ),
+        (fast, "120", [(8212, 27573), (87035, 27485), (36858, 28058)]),
+        (fast, "175", [(8212, 27573), (55860, 26891), (23038, 28343)]),
+        (
+            ukrainian,
+            "250",
+            [(17212, 30212), (39061, 29861), (14540, 27323)],
+        ),
+        (
+            ukrainian,
+            "120",
+            [(17212, 30212), (92131, 29461), (36837, 27166)],
+        ),
+    ];
+    for (first, rate, want) in cases {
+        let want = want.map(|(samples, peak)| format!("samples={samples} peak={peak}\n"));
+        assert_probe(
+            &[
+                "speeds",
+                "en",
+                "param:7:0",
+                first,
+                &format!("uri:param:1:{rate}"),
+                "peak:<speak><audio src=\"a.wav\">alt</audio> One two three. Four five six.</speak>",
+                "peak:<speak>One two three.</speak>",
+            ],
+            &want.concat(),
+        );
+    }
+}
+
+#[test]
+fn a_change_in_the_callback_that_stops_the_call_reaches_the_next_one() {
+    let cases = [
+        ("en", "", (9268, 27667), (16098, 20869)),
+        ("en", "param:1:250", (9268, 27667), (11265, 19208)),
+        ("uk", "param:1:250", (9268, 28885), (14133, 23021)),
+        ("en+anikaRobot", "", (9268, 17594), (15006, 16679)),
+        ("en+anikaRobot", "cancel", (9268, 17594), (15006, 20746)),
+        ("en+anikaRobot", "en", (9268, 17594), (15888, 14013)),
+        ("en+anikaRobot", "en+f2", (9268, 17594), (16417, 13995)),
+        ("en+anikaRobot", "de", (9268, 17594), (21814, 14980)),
+    ];
+    for (voice, change, stopped, next) in cases {
+        let line = |(samples, peak): (u32, u32)| format!("samples={samples} peak={peak}\n");
+        assert_probe(
+            &[
+                "speeds",
+                voice,
+                &format!("stop:8000:{change}"),
+                "peak:Hello there. Again and again.",
+                "peak:This is a test.",
+            ],
+            &(line(stopped) + &line(next)),
         );
     }
 }

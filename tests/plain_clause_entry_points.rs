@@ -379,6 +379,26 @@ fn a_word_the_port_generates_does_not_claim_a_later_word() {
 }
 
 #[test]
+fn numbers_with_an_x_a_caret_or_an_s_read_as_c_reads_them() {
+    assert_eq!(
+        words("en", "2^10 to go"),
+        (26_950, vec![(1, 1), (3, 2), (6, 2), (9, 2)])
+    );
+    assert_eq!(
+        words("en", "1980s and nineteen"),
+        (52_446, vec![(1, 4), (2, 4), (5, 1), (7, 3), (11, 8)])
+    );
+    assert_eq!(
+        words("en", "8x10 by"),
+        (29_617, vec![(1, 1), (2, 1), (3, 2), (6, 2)])
+    );
+    assert_eq!(
+        words("en", "80s go"),
+        (21_534, vec![(1, 2), (3, 1), (5, 2)])
+    );
+}
+
+#[test]
 fn a_switched_word_behind_a_command_keeps_its_tonic() {
     let input = "\u{1}3FMr";
     assert_eq!(mnemonics_in("am", input), "_!(en)m'Ist3(am)\n");

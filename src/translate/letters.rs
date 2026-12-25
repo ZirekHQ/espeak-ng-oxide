@@ -11,9 +11,10 @@ use super::{
     resolve_virtual_phonemes_in_codes,
 };
 use super::{
-    decompose_hangul, derived_letter, letter_name, lowercase_for_lang, parse_inline_phonemes,
-    primary_bcp47_subtag, raw_list_entry, resolve_dict_stem, select_phoneme_table,
-    word_to_phonemes_inner, CodeMarker, LangOptions, PhonemeCode, PosExpect, Translator,
+    decompose_hangul, derived_letter, letter_name, lookup_letter, lowercase_for_lang,
+    parse_inline_phonemes, primary_bcp47_subtag, raw_list_entry, resolve_dict_stem,
+    select_phoneme_table, word_to_phonemes_inner, CodeMarker, LangOptions, PhonemeCode, PosExpect,
+    Translator,
 };
 use crate::dictionary::stress::{set_word_stress, StressOpts};
 use crate::dictionary::Dictionary;
@@ -237,6 +238,12 @@ impl Ctx<'_> {
         letter_name(letter, self.dict, self.phdata, self.stress, self.options)
     }
 
+    /// C `LookupLetter` with `control` bit 0 set: the name of a letter that does not start its
+    /// word.
+    fn name_within_word(&self, letter: char) -> Vec<u8> {
+        lookup_letter(letter, self.dict, self.phdata, self.stress, self.options, 1)
+    }
+
     fn entry(&self, key: &str) -> Option<Vec<u8>> {
         raw_list_entry(key, self.dict, self.phdata, self.stress, self.options).map(|(ph, _)| ph)
     }
@@ -278,6 +285,11 @@ impl StreamTail {
     /// The index of the switch in the codes.
     pub(super) fn at(&self) -> usize {
         self.at
+    }
+
+    /// The table this switch left.
+    pub(super) fn left(&self) -> &str {
+        &self.before
     }
 
     /// The index of this switch, if it is a word of its own that left `table`.
@@ -335,19 +347,43 @@ fn mark_break(c: &PhonemeCode) -> bool {
     }
 }
 
-/// Whether the switch at `at` still ends the codes. One that is a word of its own also ends
-/// them ahead of the breaks of a mark, but of one pause at most (C `MakePhonemeList`).
+/// Whether the code at `ix` belongs to a `-g` gap: an `InsertedPause` marker or the pause
+/// after it.
+pub(super) fn in_inserted_gap(codes: &[PhonemeCode], ix: usize) -> bool {
+    let inserted = |i: usize| {
+        codes
+            .get(i)
+            .is_some_and(|c| matches!(c.marker, Some(CodeMarker::InsertedPause(_))))
+    };
+    inserted(ix) || ix.checked_sub(1).is_some_and(inserted)
+}
+
+fn pauses_after(codes: &[PhonemeCode], at: usize) -> usize {
+    let is_pause = |c: &&PhonemeCode| c.marker.is_none() && c.code == PHON_PAUSE;
+    codes.iter().skip(at + 1).filter(is_pause).count()
+}
+
+/// Whether only word gaps and unspoken marks follow the switch at `at`. Behind one that is a word
+/// of its own, the breaks of a mark may follow too, with one pause at most (C `MakePhonemeList`).
 fn ends_codes(codes: &[PhonemeCode], at: usize) -> bool {
     let own_word = codes.get(at).is_some_and(|c| c.own_word);
     let tail = codes.get(at + 1..).unwrap_or_default();
-    let is_pause = |c: &&PhonemeCode| c.marker.is_none() && c.code == PHON_PAUSE;
-    let breaks = |c: &PhonemeCode| word_gap(c) || own_word && mark_break(c);
-    tail.iter().all(breaks) && (!own_word || tail.iter().filter(is_pause).count() <= 1)
+    let breaks = |(i, c): (usize, &PhonemeCode)| {
+        let unspoken_mark = matches!(c.marker, Some(CodeMarker::Punctuation(_)));
+        word_gap(c)
+            || unspoken_mark
+            || own_word && mark_break(c)
+            || in_inserted_gap(codes, at + 1 + i)
+    };
+    tail.iter().enumerate().all(breaks) && (!own_word || pauses_after(codes, at) <= 1)
 }
 
 /// A switch back to the voice that closed another word's region just before.
 pub(super) fn closing_marker(codes: &[PhonemeCode], voice: &str) -> Option<StreamTail> {
-    let at = codes.iter().rposition(|c| !word_gap(c) && !mark_break(c))?;
+    let at = codes
+        .iter()
+        .enumerate()
+        .rposition(|(i, c)| !word_gap(c) && !mark_break(c) && !in_inserted_gap(codes, i))?;
     if !ends_codes(codes, at) {
         return None;
     }
@@ -378,7 +414,9 @@ pub(super) fn push_stream(
         *tail = closing_marker(codes, voice);
     }
     if let Some(t) = tail.take() {
-        if ends_codes(codes, t.at) && opens_with_switch(&items) {
+        let pauses =
+            pauses_after(codes, t.at) + usize::from(items.first() == Some(&Item::Ph(PHON_PAUSE)));
+        if ends_codes(codes, t.at) && opens_with_switch(&items) && pauses <= 1 {
             codes.remove(t.at);
             dropped = Some(t.at);
             current = t.before;
@@ -457,8 +495,15 @@ fn in_own_table(ctx: Ctx, bytes: &[u8]) -> Vec<Item> {
         .map(|&b| code(b))
         .collect();
     let mut from_dict = vec![true; codes.len()];
-    double_lengthened_consonants(&mut codes, &mut from_dict, ctx.phdata);
-    resolve_virtual_phonemes_in_codes(&mut codes, ctx.phdata, &from_dict, ctx.stress.reduce);
+    double_lengthened_consonants(&mut codes, &mut from_dict, ctx.phdata, false);
+    resolve_virtual_phonemes_in_codes(
+        &mut codes,
+        ctx.phdata,
+        &from_dict,
+        ctx.stress.reduce,
+        ctx.stress.regressive_voicing,
+        false,
+    );
     apply_list_editing_instructions(
         &mut codes,
         ctx.phdata,
@@ -479,7 +524,14 @@ fn run_programs(items: Vec<Item>, first: Ctx, alts: &AltLangs) -> Vec<Item> {
         if let Some(ctx) = ctx {
             super::drop_syllabic_after_vowel(run, ctx.phdata);
             let from_dict = vec![true; run.len()];
-            resolve_virtual_phonemes_in_codes(run, ctx.phdata, &from_dict, ctx.stress.reduce);
+            resolve_virtual_phonemes_in_codes(
+                run,
+                ctx.phdata,
+                &from_dict,
+                ctx.stress.reduce,
+                ctx.stress.regressive_voicing,
+                false,
+            );
         }
         let skip = usize::from(after_switch && run.first().map(|c| c.code) == Some(PHON_SWITCH));
         out.extend(
@@ -613,7 +665,7 @@ fn unnamed(env: &LetterEnv, alphabet: Option<&Alphabet>, letter: char) -> Vec<It
                     .then(|| voice.entry("_??"))
                     .flatten()
             })
-            .unwrap_or_else(|| parse_inline_phonemes("l'et@", voice.phdata));
+            .unwrap_or_else(|| parse_inline_phonemes("l'et@", env.tr.phdata));
     }
     if alphabet.is_some_and(|a| a.not_code) {
         return bytes_as_items(&out);
@@ -624,12 +676,12 @@ fn unnamed(env: &LetterEnv, alphabet: Option<&Alphabet>, letter: char) -> Vec<It
     };
     for digit in digits.chars() {
         out.push(PHON_PAUSE_VSHORT);
-        let mut spelled = voice.name_of(digit);
+        let mut spelled = voice.name_within_word(digit);
         let hex = (digit as usize)
             .checked_sub(usize::from(b'a'))
             .and_then(|i| HEX_NAMES.get(i));
         if let Some(hex) = hex.filter(|_| spelled.first().is_none_or(|&b| b == PHON_SWITCH)) {
-            spelled = parse_inline_phonemes(hex, voice.phdata);
+            spelled = parse_inline_phonemes(hex, env.tr.phdata);
         }
         out.extend(spelled);
     }
@@ -758,7 +810,7 @@ pub(super) fn translate_letter(env: &LetterEnv, letter: char) -> LetterOut {
 /// [`translate_letter`], announcing a capital letter in `env.tr` when `announce` is set
 /// (`TranslateLetter` control bit 1).
 pub(super) fn translate_letter_with(env: &LetterEnv, letter: char, announce: bool) -> LetterOut {
-    let capitals = announce && letter.is_uppercase();
+    let capitals = announce && super::ucd_lower::is_upper(letter);
     let lower = lowercase_for_lang(&letter.to_string(), env.tr.lang())
         .chars()
         .next();

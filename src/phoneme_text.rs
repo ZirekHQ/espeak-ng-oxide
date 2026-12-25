@@ -175,8 +175,8 @@ impl MnemonicWriter {
         }
         match pc.code {
             PHON_STRESS_P | PHON_STRESS_P2 | PHON_STRESS_TONIC => self.pending_stress.push('\''),
-            PHON_STRESS_2 | PHON_STRESS_3 => self.pending_stress.push(','),
-            PHON_STRESS_U | PHON_STRESS_PREV => {}
+            PHON_STRESS_2 | PHON_STRESS_3 | PHON_STRESS_PREV => self.pending_stress.push(','),
+            PHON_STRESS_U => {}
             PHON_LENGTHEN => self.lengthen(),
             0 if !pc.is_boundary => {}
             c => self.phoneme(c, phdata),
@@ -229,7 +229,10 @@ pub(crate) fn format_mnemonics_with(
     // The table the codes that follow belong to; `None` = the clause's own.
     let mut switched: Option<String> = None;
 
-    for pc in codes {
+    for (i, pc) in codes.iter().enumerate() {
+        if pc.ends_word_before_sourceless(codes.get(i + 1..).unwrap_or_default()) {
+            continue;
+        }
         if let Some(crate::translate::CodeMarker::LangSwitch(target)) = &pc.marker {
             writer.lang_switch(phdata, target, lang, pc.own_word);
             switched = (target != lang).then(|| target.to_string());

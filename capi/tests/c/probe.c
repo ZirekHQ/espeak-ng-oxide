@@ -15,6 +15,7 @@ static int dump_events = 0;
 static int call_no = 0;
 static int rate_events = 0;
 static long stop_after = -1;
+static const char *select_at_end = NULL;
 
 static void feed(const short *wav, int n) {
 	const unsigned char *p = (const unsigned char *)wav;
@@ -57,6 +58,8 @@ static int on_synth(short *wav, int n, espeak_EVENT *events) {
 		rate_events += e->type == espeakEVENT_SAMPLERATE;
 	if (wav)
 		feed(wav, n);
+	else if (select_at_end)
+		espeak_SetVoiceByName(select_at_end);
 	return stop_after >= 0 && total_samples >= stop_after;
 }
 
@@ -256,8 +259,10 @@ static int scenario_multi(int argc, char **argv) {
 	/* multi <voice> <flags> <arg>...: one espeak_Synth call per text argument in one
 	 * process, printing the samples, FNV and SAMPLERATE events of each call, since C
 	 * keeps phoneme_list and the wave generator between calls.  "@name" switches the
-	 * voice, "!N" makes the next call's callback stop after N samples, "+P=N" and "+R=N"
-	 * set the pitch and rate parameters, "#" is espeak_Cancel. */
+	 * voice, "!N" makes the next call's callback stop after N samples, "+P=N", "+R=N"
+	 * and "+I=N" set the pitch, rate and intonation parameters, "#" is espeak_Cancel,
+	 * "?" prints the current voice, "~N" sets the flags of the calls after it and
+	 * "^name" makes the next call's final callback select a voice. */
 	init(AUDIO_OUTPUT_SYNCHRONOUS, 0);
 	espeak_SetVoiceByName(argv[0]);
 	unsigned flags = (unsigned)strtoul(argv[1], NULL, 0) | espeakCHARS_UTF8;
@@ -268,9 +273,17 @@ static int scenario_multi(int argc, char **argv) {
 		} else if (a[0] == '!') {
 			stop_after = atol(a + 1);
 		} else if (a[0] == '+') {
-			espeak_SetParameter(a[1] == 'P' ? espeakPITCH : espeakRATE, atoi(a + 3), 0);
+			espeak_PARAMETER p = a[1] == 'P' ? espeakPITCH : a[1] == 'I' ? espeakINTONATION : espeakRATE;
+			espeak_SetParameter(p, atoi(a + 3), 0);
 		} else if (a[0] == '#') {
 			printf("cancel=%d\n", (int)espeak_Cancel());
+		} else if (a[0] == '?') {
+			const espeak_VOICE *v = espeak_GetCurrentVoice();
+			printf("current=%s|%s\n", v ? v->name : "(null)", v ? v->identifier : "(null)");
+		} else if (a[0] == '~') {
+			flags = (unsigned)strtoul(a + 1, NULL, 0) | espeakCHARS_UTF8;
+		} else if (a[0] == '^') {
+			select_at_end = a + 1;
 		} else {
 			fnv = 1469598103934665603ULL;
 			total_samples = 0;
@@ -280,6 +293,7 @@ static int scenario_multi(int argc, char **argv) {
 			printf("call=%d samples=%ld fnv=%016llx rate_events=%d\n", i - 2, total_samples,
 			       (unsigned long long)fnv, rate_events);
 			stop_after = -1;
+			select_at_end = NULL;
 		}
 	}
 	espeak_Terminate();

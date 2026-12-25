@@ -9,11 +9,21 @@
 #include <espeak-ng/speak_lib.h>
 
 static long total = 0;
+static int quiet = 0;
+static int peak = 0;
+static long stop_at;
+static const char *stop_change;
+static int go_on;
+
+static void change(const char *what);
 
 static int on_synth(short *wav, int n, espeak_EVENT *e) {
 	if (wav)
 		total += n;
-	for (; e && e->type != espeakEVENT_LIST_TERMINATED; e++) {
+	for (int i = 0; wav && i < n; i++)
+		if (abs(wav[i]) > peak)
+			peak = abs(wav[i]);
+	for (; !quiet && e && e->type != espeakEVENT_LIST_TERMINATED; e++) {
 		if (e->type == espeakEVENT_SAMPLERATE)
 			continue;
 		printf("ev %d pos=%d len=%d sample=%d ", (int)e->type, e->text_position, e->length, e->sample);
@@ -21,6 +31,12 @@ static int on_synth(short *wav, int n, espeak_EVENT *e) {
 			printf("name=%s\n", e->id.name ? e->id.name : "(null)");
 		else
 			printf("num=%d\n", e->id.number);
+	}
+	if (stop_change && total >= stop_at) {
+		if (*stop_change)
+			change(stop_change);
+		stop_change = NULL;
+		return !go_on;
 	}
 	return 0;
 }
@@ -51,7 +67,9 @@ static uint32_t next_utf8(const unsigned char **p) {
 }
 
 static void change(const char *what) {
-	if (!strncmp(what, "param:", 6))
+	if (!strcmp(what, "cancel"))
+		espeak_Cancel();
+	else if (!strncmp(what, "param:", 6))
 		espeak_SetParameter((espeak_PARAMETER)atoi(what + 6), atoi(strrchr(what, ':') + 1), 0);
 	else if (!strncmp(what, "file:", 5))
 		espeak_SetVoiceByFile(what + 5);
@@ -186,6 +204,50 @@ static void traceabort(char **argv) {
 	abort();
 }
 
+static const char *uri_change;
+
+static int on_uri(int type, const char *uri, const char *base) {
+	(void)type;
+	(void)uri;
+	(void)base;
+	if (uri_change)
+		change(uri_change);
+	uri_change = NULL;
+	return 1;
+}
+
+/* speeds <step>... : each step is say:<text>, peak:<ssml>, cancel, a change, or
+ * stop:<samples>:<change>, which has the callback make the change (none when empty) and stop the
+ * next call there, or late:<samples>:<change>, which makes the change and lets the call go on,
+ * or uri:<change>, which has the URI callback make the change once and refuse every later <audio>;
+ * say prints events and samples, peak only samples and the loudest one */
+static void speeds(int n, char **steps) {
+	for (int i = 0; i < n; i++) {
+		if (!strncmp(steps[i], "uri:", 4)) {
+			uri_change = steps[i] + 4;
+			espeak_SetUriCallback(on_uri);
+		} else if (!strncmp(steps[i], "stop:", 5) || !strncmp(steps[i], "late:", 5)) {
+			go_on = steps[i][0] == 'l';
+			stop_at = atol(steps[i] + 5);
+			stop_change = strchr(steps[i] + 5, ':') + 1;
+		} else if (!strncmp(steps[i], "peak:", 5)) {
+			total = peak = 0;
+			quiet = 1;
+			espeak_Synth(steps[i] + 5, strlen(steps[i] + 5) + 1, 0, POS_CHARACTER, 0,
+			             espeakCHARS_UTF8 | espeakSSML, NULL, NULL);
+			espeak_Synchronize();
+			quiet = 0;
+			printf("samples=%ld peak=%d\n", total, peak);
+		} else if (!strncmp(steps[i], "say:", 4)) {
+			total = 0;
+			espeak_Synth(steps[i] + 4, strlen(steps[i] + 4) + 1, 0, POS_CHARACTER, 0, espeakCHARS_UTF8, NULL, NULL);
+			espeak_Synchronize();
+			printf("samples=%ld\n", total);
+		} else
+			change(steps[i]);
+	}
+}
+
 /* info - : the data path that espeak_Info reports */
 static void info(void) {
 	const char *path = NULL;
@@ -230,6 +292,8 @@ int main(int argc, char **argv) {
 		cbwrite(argv + 2);
 	else if (!strcmp(argv[1], "mark") && argc == 6)
 		mark(argv + 2);
+	else if (!strcmp(argv[1], "speeds"))
+		speeds(argc - 2, argv + 2);
 	else if (!strcmp(argv[1], "info"))
 		info();
 	else if (!strcmp(argv[1], "compile") && argc == 5)

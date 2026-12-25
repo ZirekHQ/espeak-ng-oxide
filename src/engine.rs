@@ -387,8 +387,12 @@ pub enum OutputMode {
 pub struct EspeakNg {
     /// Active voice specification.
     voice_spec: VoiceSpec,
+    /// The voice closing tags go back to, while `voice_spec` is one an earlier call's markup left.
+    selected_voice: Option<crate::translate::ssml_driver::SelectedVoice>,
     /// Speech rate in words-per-minute.
     rate: u32,
+    /// The rate was set after the current voice was selected.
+    rate_after_voice: bool,
     /// Output volume (0–200).
     volume: u32,
     /// Base pitch (0–100).
@@ -504,7 +508,9 @@ impl EspeakNg {
         }
         let mut engine = EspeakNg {
             voice_spec: VoiceSpec::by_name(lang),
+            selected_voice: None,
             rate: 175,
+            rate_after_voice: false,
             volume: 100,
             pitch: 50,
             range: 50,
@@ -625,6 +631,8 @@ impl EspeakNg {
     /// flags a call's markup voices left stay when they have none.
     fn voice_selected(&mut self) {
         self.globals.mark_voice_changed();
+        self.selected_voice = None;
+        self.rate_after_voice = false;
         if let Some(flags) = self.globals.take_tone_flags() {
             self.tone_flags = flags;
         }
@@ -687,6 +695,19 @@ impl EspeakNg {
         self.voice_selected();
     }
 
+    /// Record that this engine's voice, already selected as `in_effect` (a voice id), is one that
+    /// a `<voice>` in an earlier call left. Closing tags then go back to `selected`, the voice
+    /// selected before it, as in C. Selecting a voice ends this. The streaming calls that take
+    /// several texts ignore it.
+    pub fn set_voice_left_by_markup(&mut self, selected: &str, in_effect: &str) {
+        let spec = VoiceSpec::by_name(selected);
+        self.selected_voice = Some(crate::translate::ssml_driver::SelectedVoice {
+            lang: spec.effective_lang().to_string(),
+            variant: spec.variant.unwrap_or_default(),
+            in_effect: in_effect.to_string(),
+        });
+    }
+
     /// Select a voice by detailed criteria.
     ///
     /// Equivalent to `espeak_ng_SetVoiceByProperties(voice_selector)`.
@@ -726,7 +747,11 @@ impl EspeakNg {
     /// Does not panic; silently clamps out-of-range values.
     pub fn set_parameter(&mut self, param: Parameter, value: i32) {
         match param {
-            Parameter::Rate => self.rate = value.clamp(80, 450) as u32,
+            Parameter::Rate => {
+                self.rate = value.clamp(80, 450) as u32;
+                self.rate_after_voice = true;
+                self.globals.mark_rate_set();
+            }
             Parameter::Volume => self.volume = value.clamp(0, 200) as u32,
             Parameter::Pitch => self.pitch = value.clamp(0, 100) as u32,
             Parameter::Range => self.range = value.clamp(0, 100) as u32,
@@ -752,6 +777,12 @@ impl EspeakNg {
                 self.intonation_value = value;
             }
         }
+    }
+
+    /// Sets whether the rate was set after the current voice was selected. While false, a voice
+    /// file's `speed` keyword scales the rate, as in C.
+    pub fn set_rate_after_voice(&mut self, after_voice: bool) {
+        self.rate_after_voice = after_voice;
     }
 
     /// Set a parameter relative to its current value.
@@ -1110,7 +1141,7 @@ impl EspeakNg {
         let installed = self.installed_voices();
         let mut translator = self.make_translator(&installed)?;
         let phdata = self.load_selected_phdata()?;
-        let settings = self.ssml_settings();
+        let mut settings = self.ssml_settings();
         let budget = IconBudget::default();
         let table = std::cell::RefCell::new(self.soundicons.for_render(&budget));
         let base = self.soundicon_base_dir();
@@ -1134,10 +1165,11 @@ impl EspeakNg {
                 &entering,
             )?;
             entering = doc.ending();
+            settings.embedded_speed = Some(doc.embedded_speed());
             flags = doc.tone_flags.or(flags);
-            // The inputs run as one stream: C's `option_tone_flags` and the translator a `<voice>`
-            // replaced carry from one input into the next, so a later input that sets neither
-            // keeps what the earlier ones left.
+            // The inputs run as one stream: C's `option_tone_flags`, `embedded_value[EMBED_S]` and
+            // the translator a `<voice>` replaced carry from one input into the next, so a later
+            // input that sets none of them keeps what the earlier ones left.
             let mut carried_flags = clause_tone_flags.last().copied().flatten();
             let mut carried_switch = clause_switched.last().copied().unwrap_or(false);
             for k in 0..doc.clauses.len() {
@@ -1175,7 +1207,8 @@ impl EspeakNg {
         let head = self.pending_rate_event(rate);
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
-            .with_icon_budget(&budget);
+            .with_icon_budget(&budget)
+            .with_carried(self.carried);
         let mut held: Vec<i16> = Vec::new();
         let mut stopped = false;
         let mut delivered = 0usize;
@@ -1354,6 +1387,8 @@ impl EspeakNg {
             clause_tone_flags: parts.clause_tone_flags,
             voice_switched: parts.voice_switched,
             clause_voice_switched: parts.clause_voice_switched,
+            ending_voice: parts.ending_voice,
+            clause_voices: parts.clause_voices,
         })
     }
 
@@ -1409,7 +1444,7 @@ impl EspeakNg {
             self.voice_spec.effective_lang(),
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
-        let clauses = translator.translate_plain_clauses(text)?;
+        let clauses = translator.translate_plain_clauses(text, self.starting_embedded_speed())?;
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
             .with_carried(self.carried)
@@ -1475,7 +1510,11 @@ impl EspeakNg {
         let base = self.soundicon_base_dir();
         let load = soundicon_loader(&table, &base);
         let uri_hook = self.uri_hook();
-        let translate = || translator.translate_message(text, settings, reading, &load, uri_hook);
+        let selected = self.selected_voice.as_ref();
+        let translate = || {
+            translator
+                .translate_message_in_effect(text, settings, reading, &load, uri_hook, selected)
+        };
         let doc = match trace {
             Some(_) => crate::translate::replace_trace::tracing(translate)?,
             None => crate::translate::replace_trace::untraced(translate)?,
@@ -1520,6 +1559,9 @@ impl EspeakNg {
         let clause_voice_switched = (0..doc.clauses.len())
             .map(|k| doc.voice_switched_through(k))
             .collect();
+        let clause_voices = (0..doc.clauses.len())
+            .map(|k| doc.voice_through(k).map(str::to_string))
+            .collect();
         let voice_switched = doc.has_voice_switch();
         let named = raw.into_iter().map(|e| {
             use crate::synthesize::cgen::MarkerKind;
@@ -1546,6 +1588,8 @@ impl EspeakNg {
             clause_tone_flags,
             voice_switched,
             clause_voice_switched,
+            ending_voice: doc.ending_voice().map(str::to_string),
+            clause_voices,
         })
     }
 
@@ -1695,7 +1739,7 @@ impl EspeakNg {
             self.voice_spec.effective_lang(),
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
-        let clauses = translator.translate_plain_clauses(text)?;
+        let clauses = translator.translate_plain_clauses(text, self.starting_embedded_speed())?;
         let head = self.pending_rate_event(rate);
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
@@ -1769,7 +1813,7 @@ impl EspeakNg {
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
-        let clauses = translator.translate_plain_clauses(text)?;
+        let clauses = translator.translate_plain_clauses(text, self.starting_embedded_speed())?;
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
             .with_carried(self.carried);
@@ -1841,12 +1885,16 @@ impl EspeakNg {
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
         let mut clauses = Vec::new();
+        let mut speed = self.starting_embedded_speed();
         for text in texts {
-            clauses.extend(translator.translate_plain_clauses(text.as_ref())?);
+            let doc = translator.plain_document_at(text.as_ref(), speed)?;
+            speed = doc.embedded_speed();
+            clauses.extend(doc.clause_codes());
         }
         let head = self.pending_rate_event(rate);
-        let synth =
-            Synthesizer::new(self.make_voice_params(&installed)).with_globals(&self.call_globals());
+        let synth = Synthesizer::new(self.make_voice_params(&installed))
+            .with_globals(&self.call_globals())
+            .with_carried(self.carried);
         let mut stopped = false;
         let (tail, raw) = {
             let mut sink = |chunk: &[i16], _final: bool| -> bool {
@@ -1866,9 +1914,11 @@ impl EspeakNg {
     /// that arrive one at a time, as the `espeak-ng` command line calls `espeak_Synth` on each
     /// stdin line before it reads the next. An input is taken from `texts` only after the audio
     /// of the one before it has reached `callback`. The `bool` that `callback` receives marks
-    /// the last chunk of each input, which carries that input's events; event sample offsets count from the start of
-    /// the first input. The synthesizer state runs on from one input into the next, except with
-    /// sound icons or the tempo/pitch post-pass, which speak each input from scratch.
+    /// the last chunk of each input, which carries that input's events; event sample offsets
+    /// count from the start of the first input. A `true` return from `callback` stops the
+    /// stream, and no further input is taken. The synthesizer state runs on from one input into
+    /// the next, except with sound icons or the tempo/pitch post-pass, which speak each input
+    /// from scratch.
     pub fn synth_streaming_inputs_with_events<I, F>(&self, texts: I, mut callback: F) -> Result<u32>
     where
         I: IntoIterator,
@@ -1882,8 +1932,7 @@ impl EspeakNg {
             outside_render(|| callback(pcm, last, events))
         };
         let rate = self.sample_rate();
-        let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
-        if !self.soundicons.is_empty() || post_fx {
+        if self.speaks_each_input_alone() {
             self.speak_inputs_alone(&mut next_text, rate, &mut callback)?;
             return Ok(rate);
         }
@@ -1892,9 +1941,11 @@ impl EspeakNg {
         let phdata = self.load_selected_phdata()?;
         let head = self.pending_rate_event(rate);
         let budget = IconBudget::default();
+        let carried_speed = self.call_globals().carried_embedded_speed();
         let synth = Synthesizer::new(self.make_voice_params(&installed))
             .with_globals(&self.call_globals())
-            .with_icon_budget(&budget);
+            .with_icon_budget(&budget)
+            .with_carried(self.carried);
         let Some(mut session) = synth.clause_session(&phdata) else {
             self.speak_inputs_alone(&mut next_text, rate, &mut callback)?;
             return Ok(rate);
@@ -1902,29 +1953,41 @@ impl EspeakNg {
         let mut inputs = InputStream {
             head,
             rate,
-            names: Vec::new(),
             budget,
+            carried_speed,
         };
-        let spoken = if self.markup {
-            self.stream_markup_inputs(
-                &translator,
-                &installed,
-                &mut session,
-                &mut inputs,
-                &mut next_text,
-                &mut callback,
-            )
-        } else {
-            self.stream_plain_inputs(
-                &translator,
-                &mut session,
-                &mut inputs,
-                &mut next_text,
-                &mut callback,
-            )
-        };
+        let spoken = self.stream_session_inputs(
+            &translator,
+            &installed,
+            &mut session,
+            &mut inputs,
+            &mut next_text,
+            &mut callback,
+        );
         session.finish();
         spoken.map(|()| rate)
+    }
+
+    /// Sound icons and the tempo/pitch post-pass need each input spoken from scratch.
+    fn speaks_each_input_alone(&self) -> bool {
+        let post_fx = (self.post_tempo - 1.0).abs() > 1e-3 || (self.post_pitch - 1.0).abs() > 1e-3;
+        !self.soundicons.is_empty() || post_fx
+    }
+
+    fn stream_session_inputs<S: AsRef<str>>(
+        &self,
+        translator: &Translator,
+        installed: &[VoiceEntry],
+        session: &mut crate::synthesize::cgen::ClauseSession<'_>,
+        inputs: &mut InputStream,
+        next_text: &mut dyn FnMut() -> Option<S>,
+        callback: &mut ChunkSink<'_>,
+    ) -> Result<()> {
+        if self.markup {
+            self.stream_markup_inputs(translator, installed, session, inputs, next_text, callback)
+        } else {
+            self.stream_plain_inputs(translator, session, inputs, next_text, callback)
+        }
     }
 
     /// Each input spoken from scratch, its event offsets moved past the audio of the inputs
@@ -1967,13 +2030,11 @@ impl EspeakNg {
         callback: &mut ChunkSink<'_>,
     ) -> Result<()> {
         let voices = std::collections::HashMap::new();
+        let mut speed = inputs.carried_speed.unwrap_or(self.rate as i32);
         while let Some(text) = next_text() {
-            let clauses = translator.translate_plain_clauses(text.as_ref())?;
-            let mut held: Vec<i16> = Vec::new();
-            let stopped = session.render(&clauses, &voices, &mut |pcm, last| {
-                hold_input_end(&mut held, callback, pcm, last, true)
-            });
-            if stopped || inputs.end_input(session, &held, callback) {
+            let doc = translator.plain_document_at(text.as_ref(), speed)?;
+            speed = doc.embedded_speed();
+            if inputs.speak(session, &doc.clause_codes(), &voices, &[], true, callback) {
                 break;
             }
         }
@@ -1989,7 +2050,8 @@ impl EspeakNg {
         next_text: &mut dyn FnMut() -> Option<S>,
         callback: &mut ChunkSink<'_>,
     ) -> Result<()> {
-        let settings = self.ssml_settings();
+        let mut settings = self.ssml_settings();
+        settings.embedded_speed = inputs.carried_speed;
         let table = std::cell::RefCell::new(self.soundicons.for_render(&inputs.budget));
         let base = self.soundicon_base_dir();
         let load = soundicon_loader(&table, &base);
@@ -2007,37 +2069,34 @@ impl EspeakNg {
                 &entering,
             )?;
             entering = doc.ending();
-            voices.extend(
-                doc.clauses
-                    .iter()
-                    .filter_map(|c| c.voice_after.as_deref())
-                    .filter_map(|id| {
-                        self.voice_params_for_id(id, installed, &catalog)
-                            .map(|p| (id.to_string(), p))
-                    }),
-            );
-            let mut codes = doc.clause_codes();
-            renumber_marks(
-                &mut codes,
-                |v| doc.mark_name(v).unwrap_or_default().to_string(),
-                &mut inputs.names,
-            );
-            let loaded = table.borrow().len();
-            if loaded != icons.len() {
-                icons = (0..loaded)
-                    .map(|ix| table.borrow().samples(ix).to_vec())
-                    .collect();
-                session.set_icons(&icons);
-            }
-            let mut held: Vec<i16> = Vec::new();
-            let stopped = session.render(&codes, &voices, &mut |pcm, last| {
-                hold_input_end(&mut held, callback, pcm, last, false)
-            });
-            if stopped || inputs.end_input(session, &held, callback) {
+            settings.embedded_speed = Some(doc.embedded_speed());
+            self.load_input_voices(&doc, installed, &catalog, &mut voices);
+            let (codes, names) = renumbered_codes(&doc);
+            refresh_icons(&table, &mut icons, session);
+            if inputs.speak(session, &codes, &voices, &names, false, callback) {
                 break;
             }
         }
         Ok(())
+    }
+
+    /// Adds to `voices` the parameters of each `<voice>` that `doc` switches to.
+    fn load_input_voices(
+        &self,
+        doc: &crate::translate::ssml_driver::SsmlDocument<'_>,
+        installed: &[VoiceEntry],
+        catalog: &OnceCell<Vec<VoiceEntry>>,
+        voices: &mut std::collections::HashMap<String, VoiceParams>,
+    ) {
+        voices.extend(
+            doc.clauses
+                .iter()
+                .filter_map(|c| c.voice_after.as_deref())
+                .filter_map(|id| {
+                    self.voice_params_for_id(id, installed, catalog)
+                        .map(|p| (id.to_string(), p))
+                }),
+        );
     }
 
     /// Each input spoken from scratch as one chunk (or one per clause), for the
@@ -2097,7 +2156,7 @@ impl EspeakNg {
         )
         .map_err(|_| Error::VoiceNotFound(self.voice_spec.effective_lang().to_string()))?;
 
-        let clauses = translator.translate_plain_clauses(text)?;
+        let clauses = translator.translate_plain_clauses(text, self.starting_embedded_speed())?;
         let voice = self.make_voice_params(&installed);
         let synth = Synthesizer::new(voice)
             .with_globals(&self.call_globals())
@@ -2190,7 +2249,15 @@ impl EspeakNg {
             pitch: self.pitch as i32,
             range: self.range as i32,
             base_variant: self.voice_spec.variant.clone().unwrap_or_default(),
+            embedded_speed: self.call_globals().carried_embedded_speed(),
         }
+    }
+
+    /// C's `embedded_value[EMBED_S]` as the call starts: the carried speed, else the rate.
+    fn starting_embedded_speed(&self) -> i32 {
+        self.call_globals()
+            .carried_embedded_speed()
+            .unwrap_or(self.rate as i32)
     }
 
     fn uri_hook(&self) -> Option<&crate::translate::readclause::ssml_tag::UriCallback> {
@@ -2208,7 +2275,7 @@ impl EspeakNg {
                 language: Some(lang.to_string()),
                 ..Default::default()
             };
-            language_voice(installed, lang)
+            crate::voices::language_entry(installed, lang)
                 .or_else(|| crate::voices::find_voice(installed, &query))
                 .cloned()
         })
@@ -2270,7 +2337,7 @@ impl EspeakNg {
         installed: &[VoiceEntry],
     ) -> VoiceParams {
         let (rate, pitch, volume) = (self.rate, self.pitch, self.volume);
-        let language = language_voice(installed, spec.effective_lang());
+        let language = crate::voices::language_entry(installed, spec.effective_lang());
         let data_pitch = file_pitch.or_else(|| language.and_then(|v| v.pitch));
         let variant = spec
             .variant
@@ -2384,6 +2451,7 @@ impl EspeakNg {
             no_final_pause: self.no_final_pause,
             rand_seed: self.rand_seed,
             user_rate_wpm: rate,
+            rate_after_voice: self.rate_after_voice,
             user_pitch: pitch,
             user_volume: volume,
             user_range: self.range,
@@ -2417,13 +2485,6 @@ impl EspeakNg {
             ..VoiceParams::default()
         }
     }
-}
-
-/// The first installed voice whose language is `lang`.
-fn language_voice<'a>(installed: &'a [VoiceEntry], lang: &str) -> Option<&'a VoiceEntry> {
-    installed
-        .iter()
-        .find(|v| v.language.eq_ignore_ascii_case(lang))
 }
 
 /// The language's stress lengths (`base`, from `SelectTranslator`) after the
@@ -2527,6 +2588,11 @@ pub struct MarkupSynthesis {
     pub voice_switched: bool,
     /// `voice_switched` once the reader had read each clause.
     pub clause_voice_switched: Vec<bool>,
+    /// The id of the voice the last `<voice>` or closing tag selected, which C keeps in effect
+    /// for the next call; `None` when the text selected none.
+    pub ending_voice: Option<String>,
+    /// `ending_voice` once the reader had read each clause.
+    pub clause_voices: Vec<Option<String>>,
 }
 
 struct MarkupParts {
@@ -2540,6 +2606,8 @@ struct MarkupParts {
     clause_tone_flags: Vec<Option<i32>>,
     voice_switched: bool,
     clause_voice_switched: Vec<bool>,
+    ending_voice: Option<String>,
+    clause_voices: Vec<Option<String>>,
 }
 
 const WHOLE_MARKUP: Reading<'static> = Reading {
@@ -2591,21 +2659,42 @@ fn final_events(
 type ChunkSink<'a> = dyn FnMut(&[i16], bool, &[SynthEvent]) -> bool + 'a;
 
 /// What [`EspeakNg::synth_streaming_inputs_with_events`] carries from one input to the next:
-/// the sample-rate event still due, the mark names numbered so far and the sound-icon budget
-/// the session plays from.
+/// the sample-rate event still due and the sound-icon budget the session plays from.
+/// `carried_speed` is the embedded speed the last render left, `None` once the rate was set
+/// since; opening the session clears that mark, so it is read before.
 struct InputStream {
     head: Vec<SynthEvent>,
     rate: u32,
-    names: Vec<String>,
     budget: IconBudget,
+    carried_speed: Option<i32>,
 }
 
 impl InputStream {
-    /// Hands `callback` the input's last chunk with its events; `true` when it stopped.
+    /// Renders one input's `clauses` and then its final chunk, leaving out empty chunks before
+    /// the final one when `skip_empty`; `true` when `callback` stopped.
+    fn speak(
+        &mut self,
+        session: &mut crate::synthesize::cgen::ClauseSession<'_>,
+        clauses: &[crate::synthesize::cgen::phlist::ClauseCodes],
+        voices: &std::collections::HashMap<String, VoiceParams>,
+        names: &[String],
+        skip_empty: bool,
+        callback: &mut ChunkSink<'_>,
+    ) -> bool {
+        let mut held: Vec<i16> = Vec::new();
+        let stopped = session.render(clauses, voices, &mut |pcm, last| {
+            hold_input_end(&mut held, callback, pcm, last, skip_empty)
+        });
+        stopped || self.end_input(session, &held, names, callback)
+    }
+
+    /// Hands `callback` the input's last chunk with its events, each mark named from the
+    /// input's own `names`; `true` when it stopped.
     fn end_input(
         &mut self,
         session: &mut crate::synthesize::cgen::ClauseSession<'_>,
         held: &[i16],
+        names: &[String],
         callback: &mut ChunkSink<'_>,
     ) -> bool {
         let raw = session.take_events();
@@ -2614,7 +2703,7 @@ impl InputStream {
             raw.iter().map(|e| {
                 let name = usize::try_from(e.marker.value)
                     .ok()
-                    .and_then(|ix| self.names.get(ix))
+                    .and_then(|ix| names.get(ix))
                     .map(String::as_str);
                 marker_event(e, name, 1.0, self.rate)
             }),
@@ -2639,8 +2728,41 @@ fn hold_input_end(
     !(skip_empty && pcm.is_empty()) && callback(pcm, false, &[])
 }
 
+/// The clauses of `doc` with their marks renumbered into the returned names.
+fn renumbered_codes(
+    doc: &crate::translate::ssml_driver::SsmlDocument<'_>,
+) -> (
+    Vec<crate::synthesize::cgen::phlist::ClauseCodes>,
+    Vec<String>,
+) {
+    let mut codes = doc.clause_codes();
+    let mut names = Vec::new();
+    renumber_marks(
+        &mut codes,
+        |v| doc.mark_name(v).unwrap_or_default().to_string(),
+        &mut names,
+    );
+    (codes, names)
+}
+
+/// Copies every icon of `table` into `icons` and `session` when the table's count differs
+/// from `icons`.
+fn refresh_icons(
+    table: &std::cell::RefCell<crate::soundicon::SoundIconTable>,
+    icons: &mut Vec<Vec<i16>>,
+    session: &mut crate::synthesize::cgen::ClauseSession<'_>,
+) {
+    let loaded = table.borrow().len();
+    if loaded != icons.len() {
+        *icons = (0..loaded)
+            .map(|ix| table.borrow().samples(ix).to_vec())
+            .collect();
+        session.set_icons(icons);
+    }
+}
+
 /// Give each `<mark>` and `<audio>` of `clauses` a value that indexes `names` across every
-/// document of one stream; a document's own values are offsets into its own name data.
+/// document that shares `names`; a document's own values are offsets into its own name data.
 fn renumber_marks(
     clauses: &mut [crate::synthesize::cgen::phlist::ClauseCodes],
     name_of: impl Fn(i32) -> String,
@@ -2705,6 +2827,7 @@ fn variant_formant_pct(
 pub struct Builder {
     lang: String,
     rate: u32,
+    rate_set: bool,
     volume: u32,
     pitch: u32,
     range: u32,
@@ -2716,6 +2839,7 @@ impl Default for Builder {
         Builder {
             lang: "en".to_string(),
             rate: 175,
+            rate_set: false,
             volume: 100,
             pitch: 50,
             range: 50,
@@ -2734,9 +2858,11 @@ impl Builder {
         self
     }
 
-    /// Speaking rate in words-per-minute (80–450, default 175).
+    /// Speaking rate in words-per-minute (80–450, default 175), set after the voice, so a voice
+    /// file's `speed` keyword does not scale it.
     pub fn rate(mut self, wpm: u32) -> Self {
         self.rate = wpm.clamp(80, 450);
+        self.rate_set = true;
         self
     }
 
@@ -2777,6 +2903,7 @@ impl Builder {
 
         let mut engine = EspeakNg::with_data_dir(&self.lang, &dir)?;
         engine.rate = self.rate;
+        engine.rate_after_voice = self.rate_set;
         engine.volume = self.volume;
         engine.pitch = self.pitch;
         engine.range = self.range;

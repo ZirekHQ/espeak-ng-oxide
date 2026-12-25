@@ -1,0 +1,12 @@
+call=1 samples=0 fnv=14650fb0739d0383 rate_events=2
+current=French (France)|roa/fr
+call=3 samples=19314 fnv=8a031d02aa92753a rate_events=0
+call=5 samples=19331 fnv=5218d463097386b2 rate_events=0
+call=7 samples=25966 fnv=5c7d33cbb5d0a9c8 rate_events=1
+current=English (Great Britain)|gmw/en
+setvoice=0
+current=English (Great Britain)|gmw/en
+call=11 samples=21600 fnv=7bff30e1790b267c rate_events=1
+call=13 samples=21294 fnv=a8d5e7598aef352d rate_events=1
+current=French (France)|roa/fr
+call=15 samples=19314 fnv=f1f5beb3fe77776d rate_events=0

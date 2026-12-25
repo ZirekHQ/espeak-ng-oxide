@@ -35,3 +35,54 @@ fn roman_numerals_read_as_numbers() {
         assert_eq!(t.text_to_ipa(text).unwrap(), ipa, "{text}");
     }
 }
+
+// C turns the spelling test off in a language without a case of its own in
+// `SelectTranslator`, and only Spanish asks its rules, not its relatives.
+#[test]
+fn a_consonant_cluster_is_spelled_only_where_c_tests_it() {
+    for (voice, text, ipa) in [
+        ("es", "psd", "pˌeˌeseðˈe"),
+        ("an", "tres gran flor", "tɾˈes ɣɾˈam flˈoɾ"),
+        ("ca", "tres gran flor", "tɾˈɛz ɣɾˈaɱ flˈɔ"),
+        ("ia", "tres gran flor", "trˈes ɡrˈan flˈor"),
+        ("pap", "tres gran flor", "trˈes ɡrˈaŋ flˈor"),
+        ("lij", "ch’o", "kˈu"),
+        ("lij", "psd", "pzd"),
+        ("ab", "psd", "(en)pˈiː ˈɛs dˈiː(ab)"),
+        ("crh", "psd", "psd"),
+        ("haw", "kt", "kt"),
+        ("kaa", "ch", "tʃ"),
+        ("lb", "sst", "st"),
+        ("mto", "psd", "pʰ s dˈe"),
+        ("nci", "ch", "tʃ"),
+        ("qdb", "sst", "ssʔ"),
+        ("sjn", "ch", "χ"),
+        ("tk", "psd", "pθθ"),
+        ("lfn", "psd", "pˌeˌesdˈe"),
+    ] {
+        let Some(t) = repo_data::load(|dir| Translator::new(voice, Some(dir))) else {
+            return;
+        };
+        assert_eq!(t.text_to_ipa(text).unwrap(), ipa, "{voice} {text}");
+    }
+}
+
+#[test]
+fn an_apostrophe_after_a_spelled_letter_ends_the_vowel_search() {
+    for (voice, text, ipa) in [
+        ("an", "ch'o", "θˌeˈatʃeˈo"),
+        ("ia", "st'a", "ˌestˈeˈa"),
+        ("pap", "dh'a", "dˌehˈaʔˈa"),
+        ("cs", "ch'o", "tsˈeːhˌaːˈo"),
+        ("fi", "st'a", "ˈæstˌeːˈa"),
+        ("gd", "st'a", "ˌɛstˈiːˈa"),
+        ("ru", "вз'а", "vˌɛzˈɛˈɑ"),
+        ("ga", "ch'o", "sˌiːˈeɪtʃˈɔ"),
+        ("ga", "b'fhearr", "bˈar"),
+    ] {
+        let Some(t) = repo_data::load(|dir| Translator::new(voice, Some(dir))) else {
+            return;
+        };
+        assert_eq!(t.text_to_ipa(text).unwrap(), ipa, "{voice} {text}");
+    }
+}

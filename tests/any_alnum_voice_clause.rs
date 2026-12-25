@@ -16,7 +16,7 @@ mod repo_data;
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 
-use mask_rows::{assert_rows, Row, ALL, IPA, X};
+use mask_rows::{assert_rows, Row, ALL};
 
 const ROWS: &[Row] = &[
     (
@@ -447,7 +447,7 @@ const ROWS: &[Row] = &[
         39920,
         0x9b0b2d3827d82595,
         0xb2ae07222a194890,
-        X | IPA,
+        ALL,
     ),
     (
         "ru",
@@ -597,7 +597,7 @@ const ROWS: &[Row] = &[
         64964,
         0x64d13aaeb81c991f,
         0x209346909e4af28b,
-        X | IPA,
+        ALL,
     ),
     (
         "uk",
@@ -687,7 +687,7 @@ const ROWS: &[Row] = &[
         46828,
         0xb031efb443562209,
         0x1414b26c4074500c,
-        X | IPA,
+        ALL,
     ),
     (
         "el",
@@ -947,7 +947,7 @@ const ROWS: &[Row] = &[
         36822,
         0x6789f440d2737341,
         0xddc9e7dddfd43e46,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -957,7 +957,7 @@ const ROWS: &[Row] = &[
         46440,
         0x9ef89dae3e165d08,
         0xd112f3201691ace8,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -967,7 +967,7 @@ const ROWS: &[Row] = &[
         39554,
         0xcdebefedb692539b,
         0x4542782a7f853f0c,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -977,7 +977,7 @@ const ROWS: &[Row] = &[
         20676,
         0xd5c1f214a376cd44,
         0x11e7fc4ad95ca978,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -987,7 +987,7 @@ const ROWS: &[Row] = &[
         52786,
         0xc2ead8a737f243f2,
         0x0dbfa1dd5b01e274,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -997,7 +997,7 @@ const ROWS: &[Row] = &[
         52828,
         0x8d182c2f311ae9eb,
         0xa20a4a197b64adf3,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -1007,7 +1007,7 @@ const ROWS: &[Row] = &[
         53728,
         0xf518681ca6ff3125,
         0xab54d3120704fea7,
-        X | IPA,
+        ALL,
     ),
     (
         "cmn",
@@ -1017,7 +1017,7 @@ const ROWS: &[Row] = &[
         53728,
         0xf518681ca6ff3125,
         0x76be31a656d67bb1,
-        X | IPA,
+        ALL,
     ),
     (
         "ko",
@@ -1087,7 +1087,7 @@ const ROWS: &[Row] = &[
         49302,
         0xc34f1eb17ed5572b,
         0x2e394b545da18870,
-        X | IPA,
+        ALL,
     ),
     (
         "ko",

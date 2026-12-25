@@ -29,6 +29,7 @@ fn words_reproduce_the_flat_rendering() {
         ("en-us", "well-known co-operate"),
         ("en-us", "Mr. Smith went to Washington D.C. on Jan. 3rd"),
         ("en-us", "a ( b ) c"),
+        ("en", "8-a go a-8b well-8a 5%x"),
         ("en", "[[h@l'oU]] world"),
         ("en", "~ ~ ~ ~"),
         ("en", "његов hello"), // a word this language's rules can't read
@@ -132,6 +133,48 @@ fn the_engine_exposes_it_too() {
         format!("{} {}", words[0].phonemes, words[1].phonemes),
         e.text_to_phonemes("hello world").unwrap()
     );
+}
+
+#[test]
+fn a_number_glued_to_the_next_word_keeps_its_own_pair() {
+    let Some(t) = tr("en") else { return };
+    type Pair = (&'static str, &'static str, usize);
+    let cases: &[(&str, &[Pair])] = &[
+        (
+            "8a go",
+            &[("8", "ˈeɪt", 0), ("a", "ˈeɪ", 1), ("go", "ɡˈəʊ", 3)],
+        ),
+        (
+            "5% go",
+            &[("5", "fˈaɪv", 0), ("%", "pəsˈɛnt", 1), ("go", "ɡˈəʊ", 3)],
+        ),
+        (
+            "ab8cd go",
+            &[
+                ("ab", "ˈab", 0),
+                ("8", "ˈeɪt", 2),
+                ("cd", "sˌiːdˈiː", 3),
+                ("go", "ɡˈəʊ", 6),
+            ],
+        ),
+        (
+            "8x10 by",
+            &[
+                ("8", "ˈeɪt", 0),
+                ("x", "ˈɛks", 1),
+                ("10", "tˈɛn", 2),
+                ("by", "bˈaɪ", 5),
+            ],
+        ),
+    ];
+    for (text, want) in cases {
+        let words = t.text_to_ipa_words(text).unwrap();
+        let got: Vec<(&str, &str, usize)> = words
+            .iter()
+            .map(|w| (w.word.as_str(), w.phonemes.as_str(), w.offset))
+            .collect();
+        assert_eq!(got, want.to_vec(), "{text}");
+    }
 }
 
 #[test]

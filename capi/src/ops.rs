@@ -13,14 +13,14 @@ use espeak_ng::translate::{
 };
 use espeak_ng::voices::select::{select_voice as select_voice_request, VoiceRequest};
 use espeak_ng::voices::{
-    find_catalog_voice, list_catalog, listed_voices, load_variant, load_voice_file, resolve_voice,
-    variant_file_name, voice_file_entry, VoiceEntry,
+    find_catalog_voice, list_catalog, listed_voices, load_variant, load_voice_file,
+    named_voice_entry, resolve_voice, variant_file_name, voice_file_entry, VoiceEntry,
 };
 use espeak_ng::{EspeakNg, MarkupSynthesis, VoiceSpec};
 
 use crate::blocks::{buffer_samples, build, Block, Ev};
 use crate::ptr::VoiceCriteria;
-use crate::settings::Settings;
+use crate::settings::{MarkupVoice, Settings};
 use crate::state::CANCEL;
 use crate::types::{
     UriCallback, ENDPAUSE, PHONEMES, POS_CHARACTER_VALUE, POS_SENTENCE_VALUE, POS_WORD_VALUE, SSML,
@@ -46,11 +46,12 @@ fn known_voice(data: &std::path::Path, name: &str) -> bool {
 /// `espeak_SetVoiceByName`: true when the voice exists and is now selected.
 pub fn select_voice(settings: &mut Settings, name: &str) -> bool {
     let (base, variant) = split_voice_variant(name);
-    let entry = voice_file_entry(&settings.data_dir, base);
+    let entry = named_voice_entry(&settings.data_dir, base);
     if entry.is_none() && !known_voice(&settings.data_dir, base) {
         return false;
     }
-    let spelled = spelled_name(name, entry.is_some());
+    let names_a_file = voice_file_entry(&settings.data_dir, base).is_some();
+    let spelled = spelled_name(name, names_a_file);
     let Some(voice) = resolve_voice(&spelled, &settings.data_dir) else {
         return false;
     };
@@ -273,6 +274,10 @@ pub struct MarkupReport {
     pub voice_switched: bool,
     /// `voice_switched` once the reader had read each clause.
     pub clause_voice_switched: Vec<bool>,
+    /// The id of the voice the text left in effect, when it selected one.
+    pub ending_voice: Option<String>,
+    /// `ending_voice` once the reader had read each clause.
+    pub clause_voices: Vec<Option<String>>,
 }
 
 pub struct Rendered {
@@ -440,6 +445,8 @@ fn render_clauses(
         clause_tone_flags: done.clause_tone_flags,
         voice_switched: done.voice_switched,
         clause_voice_switched: done.clause_voice_switched,
+        ending_voice: done.ending_voice,
+        clause_voices: done.clause_voices,
         replaced: done.replace_lines,
     };
     Ok(Rendered {
@@ -476,6 +483,40 @@ pub fn keep_tone_flags_through(settings: &mut Settings, rendered: &Rendered, cla
     if let Some(flags) = markup.and_then(|m| m.clause_tone_flags.get(clause).copied().flatten()) {
         settings.set_tone_flags(flags);
     }
+}
+
+/// C's `InitText2` keeps the voice a `<voice>` loaded, so the next call starts in it. `stopped`
+/// is the clause the synth callback stopped the call in, `None` for a completed call. `rate_set`
+/// is true when the callback set the rate after the call was last rendered, or cancelled the call.
+pub fn keep_markup_voice(
+    settings: &mut Settings,
+    rendered: &Rendered,
+    rate_set: bool,
+    stopped: Option<usize>,
+) {
+    let left = rendered.markup.as_ref().and_then(|m| match stopped {
+        Some(clause) => m.clause_voices.get(clause)?.as_deref(),
+        None => m.ending_voice.as_deref(),
+    });
+    if let Some(id) = left {
+        enter_markup_voice(settings, id, rate_set);
+    }
+}
+
+fn enter_markup_voice(settings: &mut Settings, id: &str, rate_set: bool) {
+    let (base, variant) = split_voice_variant(id);
+    let entry = voice_file_entry(&settings.data_dir, base);
+    let resolved = resolve_voice(id, &settings.data_dir);
+    let (Some(entry), Some(voice)) = (entry, resolved) else {
+        return;
+    };
+    let before = std::mem::replace(&mut settings.voice, voice);
+    adopt_entry(settings, Some(entry), base, variant);
+    settings.rate_after_voice = rate_set;
+    settings.markup_voice = Some(MarkupVoice {
+        selected: settings.markup_voice.take().map_or(before, |m| m.selected),
+        id: id.to_string(),
+    });
 }
 
 fn uri_calls(log: &UriLog, clauses: &[usize]) -> Vec<UriCall> {

@@ -348,11 +348,19 @@ pub extern "C" fn espeak_ng_SpeakCharacter(character: WChar) -> c_int {
     guard(ENS_NOT_SUPPORTED, || speak_character(character as u32))
 }
 
+/// `espeak_Cancel` and `espeak_ng_Cancel`: stops the call. C then sets every saved parameter
+/// again, so the volume and the rate count as set after the current voice.
+fn cancel() {
+    CANCEL.store(true, Ordering::SeqCst);
+    crate::settings::process_globals().mark_volume_set();
+    crate::settings::process_globals().mark_rate_set();
+    with_state(|s| s.settings.rate_after_voice = true);
+}
+
 #[no_mangle]
 pub extern "C" fn espeak_Cancel() -> c_int {
     guard(EE_INTERNAL_ERROR, || {
-        CANCEL.store(true, Ordering::SeqCst);
-        crate::settings::process_globals().mark_volume_set();
+        cancel();
         EE_OK
     })
 }
@@ -360,8 +368,7 @@ pub extern "C" fn espeak_Cancel() -> c_int {
 #[no_mangle]
 pub extern "C" fn espeak_ng_Cancel() -> c_int {
     guard(ENS_NOT_INITIALIZED, || {
-        CANCEL.store(true, Ordering::SeqCst);
-        crate::settings::process_globals().mark_volume_set();
+        cancel();
         ENS_OK
     })
 }
@@ -397,6 +404,9 @@ fn set_parameter(parameter: c_int, value: c_int, relative: c_int) -> c_int {
         Some(true) => {
             if ix == crate::settings::PARAM_VOLUME {
                 crate::settings::process_globals().mark_volume_set();
+            }
+            if ix == crate::settings::PARAM_RATE {
+                crate::settings::process_globals().mark_rate_set();
             }
             ENS_OK
         }

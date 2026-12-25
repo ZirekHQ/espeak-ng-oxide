@@ -87,6 +87,9 @@ pub struct LookupCtx {
     pub clause_terminator: u32,
     /// True if at end of clause (for FLAG_ATEND check)
     pub at_clause_end: bool,
+    /// Bit `n` is set when the word `n` places after this one (0 = this word) ends the
+    /// clause, for FLAG_ATEND on a multi-word entry.
+    pub clause_end_words: u32,
     /// True if first word of clause (for FLAG_ATSTART)
     pub is_first_word: bool,
     /// Bit `n` is set when the word `n` places after this one (0 = this word) is
@@ -186,7 +189,7 @@ pub fn lookup_dict2_follow(
         let (phonemes, flags_start) = read_phonemes(data, p, entry_end, no_phonemes);
         let decoded = decode_flag_bytes(data, flags_start, entry_end, ctx, follow);
 
-        if decoded.condition_failed || entry_rejected(&decoded.flags1, &decoded.flags2, ctx) {
+        if decoded.condition_failed || entry_rejected(&decoded, ctx) {
             pos = entry_end;
             continue;
         }
@@ -321,10 +324,11 @@ fn apply_flag(decoded: &mut DecodedFlags, flag: u8, ctx: &LookupCtx) {
     }
 }
 
-fn entry_rejected(flags1: &DictFlags1, flags2: &DictFlags2, ctx: &LookupCtx) -> bool {
+fn entry_rejected(decoded: &DecodedFlags, ctx: &LookupCtx) -> bool {
+    let (flags1, flags2) = (&decoded.flags1, &decoded.flags2);
     rejected_by_affix(flags2, ctx.end_flags)
         || rejected_by_word_shape(flags1, flags2, ctx)
-        || rejected_by_position(flags2, ctx)
+        || rejected_by_position(flags2, decoded.skipwords, ctx)
         || rejected_by_grammar(flags2, ctx)
 }
 
@@ -346,8 +350,18 @@ fn rejected_by_word_shape(flags1: &DictFlags1, flags2: &DictFlags2, ctx: &Lookup
         || (flags1.contains(super::FLAG_NEEDS_DOT) && (ctx.word_flags & super::FLAG_HAS_DOT == 0))
 }
 
-fn rejected_by_position(flags2: &DictFlags2, ctx: &LookupCtx) -> bool {
-    (flags2.contains(DictFlags2::ATEND) && !ctx.at_clause_end && !ctx.lookup_symbol)
+fn phrase_ends_clause(skipwords: usize, ctx: &LookupCtx) -> bool {
+    if skipwords == 0 {
+        ctx.at_clause_end
+    } else {
+        ctx.clause_end_words >> skipwords.min(31) & 1 != 0
+    }
+}
+
+fn rejected_by_position(flags2: &DictFlags2, skipwords: usize, ctx: &LookupCtx) -> bool {
+    (flags2.contains(DictFlags2::ATEND)
+        && !phrase_ends_clause(skipwords, ctx)
+        && !ctx.lookup_symbol)
         || (flags2.contains(DictFlags2::ATSTART) && !ctx.is_first_word)
         || (flags2.contains(DictFlags2::SENTENCE)
             && (ctx.clause_terminator & CLAUSE_TYPE_SENTENCE == 0))

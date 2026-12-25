@@ -8,8 +8,8 @@
     "wav": 1
   },
   "am": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "an": {
     "events": 4,
@@ -20,8 +20,8 @@
     "wav": 0
   },
   "as": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "az": {
     "events": 0,
@@ -40,12 +40,12 @@
     "wav": 0
   },
   "bn": {
-    "events": 2,
-    "wav": 1
+    "events": 1,
+    "wav": 0
   },
   "bpy": {
-    "events": 3,
-    "wav": 1
+    "events": 2,
+    "wav": 0
   },
   "bs": {
     "events": 2,
@@ -68,16 +68,16 @@
     "wav": 4
   },
   "chr": {
-    "events": 26,
-    "wav": 26
+    "events": 20,
+    "wav": 20
   },
   "cmn": {
-    "events": 12,
-    "wav": 12
+    "events": 1,
+    "wav": 1
   },
   "cmn-latn-pinyin": {
-    "events": 15,
-    "wav": 15
+    "events": 4,
+    "wav": 4
   },
   "crh": {
     "events": 3,
@@ -244,8 +244,8 @@
     "wav": 0
   },
   "hy": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "hyw": {
     "events": 3,
@@ -272,8 +272,8 @@
     "wav": 0
   },
   "ja": {
-    "events": 3,
-    "wav": 3
+    "events": 2,
+    "wav": 2
   },
   "jbo": {
     "events": 4,
@@ -344,8 +344,8 @@
     "wav": 1
   },
   "mi": {
-    "events": 2,
-    "wav": 1
+    "events": 1,
+    "wav": 0
   },
   "mk": {
     "events": 2,
@@ -356,12 +356,12 @@
     "wav": 0
   },
   "mn": {
-    "events": 37,
-    "wav": 37
+    "events": 0,
+    "wav": 0
   },
   "mr": {
-    "events": 3,
-    "wav": 1
+    "events": 2,
+    "wav": 0
   },
   "ms": {
     "events": 3,
@@ -376,8 +376,8 @@
     "wav": 2
   },
   "my": {
-    "events": 11,
-    "wav": 11
+    "events": 10,
+    "wav": 10
   },
   "nb": {
     "events": 0,
@@ -388,16 +388,16 @@
     "wav": 2
   },
   "ne": {
-    "events": 3,
-    "wav": 2
+    "events": 2,
+    "wav": 1
   },
   "nl": {
     "events": 0,
     "wav": 0
   },
   "nog": {
-    "events": 3,
-    "wav": 3
+    "events": 2,
+    "wav": 2
   },
   "om": {
     "events": 0,
@@ -408,8 +408,8 @@
     "wav": 0
   },
   "pa": {
-    "events": 3,
-    "wav": 2
+    "events": 2,
+    "wav": 1
   },
   "pap": {
     "events": 0,
@@ -424,8 +424,8 @@
     "wav": 0
   },
   "ps": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "ps-x-northwest": {
     "events": 3,
@@ -492,12 +492,12 @@
     "wav": 0
   },
   "shn": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "si": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "sjn": {
     "events": 5,
@@ -544,8 +544,8 @@
     "wav": 20
   },
   "ti": {
-    "events": 2,
-    "wav": 2
+    "events": 1,
+    "wav": 1
   },
   "tk": {
     "events": 1,
@@ -560,16 +560,16 @@
     "wav": 0
   },
   "tt": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "ug": {
     "events": 3,
     "wav": 3
   },
   "uk": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "ur": {
     "events": 0,
@@ -596,8 +596,8 @@
     "wav": 2
   },
   "yue": {
-    "events": 5,
-    "wav": 5
+    "events": 4,
+    "wav": 4
   },
   "yue-latn-jyutping": {
     "events": 4,

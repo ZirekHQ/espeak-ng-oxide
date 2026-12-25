@@ -712,13 +712,6 @@ fn build_letter_bits(lang: &str) -> Box<[u8; 256]> {
                 for &idx in offsets {
                     or_bits(bits, idx, 1 << group);
                 }
-                // The rules match lower-case text, but accept the capitals too:
-                // in Greek they sit 0x20 below their lower-case form.
-                for &idx in offsets {
-                    if let Some(capital) = idx.checked_sub(0x20) {
-                        or_bits(bits, capital, 1 << group);
-                    }
-                }
             }
             const EL_VOWELS: &[usize] = &[
                 0x10, 0x2c, 0x2d, 0x2e, 0x2f, 0x30, 0x31, 0x35, 0x37, 0x39, 0x3f, 0x45, 0x49, 0x4a,
@@ -792,16 +785,9 @@ fn build_letter_bits(lang: &str) -> Box<[u8; 256]> {
             // Latin/default: use the English letter bits
             let en = crate::translate::english_letter_bits();
             bits.copy_from_slice(en.as_slice());
-            if letter_bits_offset_for(lang) > 0 {
-                bits.iter_mut()
-                    .take(usize::from(b'Z') + 1)
-                    .skip(usize::from(b'A'))
-                    .for_each(|b| *b = 0);
-            }
             if lang == "en" {
                 for &c in b"aeiouy" {
                     or_bits(&mut bits, usize::from(c), 1 << 6);
-                    or_bits(&mut bits, usize::from(c.to_ascii_uppercase()), 1 << 6);
                 }
             }
             latin_vowel_letters(lang)
@@ -896,13 +882,11 @@ fn override_letter_group(bits: &mut [u8; 256], group: u8, letters: &[u8]) {
     }
 }
 
-/// Makes c (either case) a vowel: sets groups A and VOWEL2, clears all other groups, keeps front-vowel group Y.
+/// Makes c a vowel: sets groups A and VOWEL2, clears all other groups, keeps front-vowel group Y.
 fn set_letter_vowel(bits: &mut [u8; 256], c: u8) {
-    [c, c.to_ascii_uppercase()].iter().for_each(|&ch| {
-        if let Some(slot) = bits.get_mut(usize::from(ch)) {
-            *slot = (*slot & 0x40) | 0x81;
-        }
-    });
+    if let Some(slot) = bits.get_mut(usize::from(c)) {
+        *slot = (*slot & 0x40) | 0x81;
+    }
 }
 
 fn or_bits(bits: &mut [u8; 256], ix: usize, mask: u8) {

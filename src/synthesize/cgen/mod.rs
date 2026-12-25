@@ -170,6 +170,16 @@ pub fn apply_embedded(cur: i32, sign: i32, value: i32, max: i32) -> i32 {
     v.clamp(0, max)
 }
 
+/// `embedded_value[EMBED_S]` after `DoEmbedded2` runs the speed command `cmd` on `wpm`.
+pub fn embedded_speed_after(wpm: i32, cmd: &crate::translate::EmbeddedCmd) -> i32 {
+    let sign = match cmd.relative {
+        1 => 0x40,
+        -1 => 0x60,
+        _ => 0,
+    };
+    apply_embedded(wpm, sign, cmd.value, 2000)
+}
+
 fn read_tunes_line(data_dir: &Path, lang: &str) -> Option<Vec<String>> {
     let entry = crate::voices::list_voices(data_dir)
         .into_iter()
@@ -246,31 +256,35 @@ pub fn wvoice(voice: &VoiceParams) -> WVoice {
 }
 
 /// The translator options and generator voice a voice's files give.
-fn load_voice(data_dir: &Path, params: &VoiceParams, tunes: &[Tune]) -> (LangSynth, WVoice) {
+fn load_voice(data_dir: &Path, params: &VoiceParams, tunes: &[Tune]) -> voicefile::Loaded {
     match voicefile::load(&params.voice_files, tunes) {
-        Some(l) => (with_dictionary_flags(l.tr, data_dir, &params.lang), l.voice),
-        None => (lang_synth(data_dir, params, tunes), wvoice(params)),
+        Some(l) => voicefile::Loaded {
+            tr: with_dictionary_flags(l.tr, data_dir, &params.lang),
+            ..l
+        },
+        None => voicefile::Loaded {
+            tr: lang_synth(data_dir, params, tunes),
+            voice: wvoice(params),
+            speed_voice: None,
+        },
     }
 }
 
-fn speeds_along(list: &[Ph], wpm: &mut i32, voice: &WVoice) -> Vec<Speed> {
-    let mut sp = Speed::default();
-    sp.set(3, *wpm, voice);
+/// `CalcLengths`' speed at each phoneme: each embedded speed command runs `SetSpeed(1)`, and the
+/// speed after the last one carries to the next clause.
+fn speeds_along(list: &[Ph], speed: &mut Speed, wpm: &mut i32, voice: &WVoice) -> Vec<Speed> {
+    let mut sp = *speed;
     let mut out = Vec::with_capacity(list.len());
     for p in list {
         if p.synthflags & SFLAG_EMBEDDED != 0 {
             for c in p.embedded.iter().filter(|c| c.letter == 'S') {
-                let sign = match c.relative {
-                    1 => 0x40,
-                    -1 => 0x60,
-                    _ => 0,
-                };
-                *wpm = apply_embedded(*wpm, sign, c.value, 2000);
+                *wpm = embedded_speed_after(*wpm, c);
                 sp.set(1, *wpm, voice);
             }
         }
         out.push(sp);
     }
+    *speed = sp;
     out
 }
 
@@ -292,6 +306,9 @@ pub struct Renderer<'a> {
     tunes: Vec<Tune>,
     wavegen: Wavegen,
     speed: Speed,
+    /// The voice that C's `LoadVoice` ran `SetSpeed(3)` with; `None` when its files have no
+    /// `speed` keyword or the rate was set after the voice.
+    load_speed_voice: Option<WVoice>,
     wpm_s: i32,
     wpm_s2: i32,
     no_final_pause: bool,
@@ -316,6 +333,14 @@ struct Restart {
 /// The `amp` and pitches of one slot of C's static `phoneme_list`.
 type Leftover = (i32, i32, i32);
 
+/// The changes the next call applies when it starts: a selected voice, a set volume, a set rate.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PendingChanges {
+    voice: bool,
+    volume: bool,
+    rate: bool,
+}
+
 /// What C keeps in file-scope statics between `espeak_Synth` calls: the slots of
 /// `phoneme_list` and the wave generator. A clone shares the state; `default` starts empty.
 #[derive(Clone, Default)]
@@ -328,6 +353,10 @@ struct Carried {
     /// A voice was selected since the last call: `DoVoiceChange` queued it, and the wave
     /// generator installs it, and reports the sample rate, when the next call starts.
     voice_changed: bool,
+    /// A voice was selected in the callback that stopped the last call: `WcmdqStop` dropped its
+    /// queued `WCMD_VOICE`, so the next call gets only the roughness, the breath reset and the
+    /// speeds that `LoadVoice` sets directly.
+    voice_loaded: bool,
     /// `SetParameter(espeakVOLUME)` ran (`espeak_Cancel` runs it for every parameter), which
     /// recomputes the generator's amplitude and drops the echo's share of it.
     volume_set: bool,
@@ -342,6 +371,9 @@ struct Carried {
     /// The embedded speed (`speed`, `wpm_s`, `wpm_s2`) the last render ended with; `None` until
     /// a render stores one.
     speed: Option<(Speed, i32, i32)>,
+    /// `SetParameter(espeakRATE)` ran since the last call (`espeak_Cancel` runs it for every
+    /// parameter), so the next call starts from the caller's rate, not the carried speed.
+    rate_set: bool,
 }
 
 impl Default for Carried {
@@ -350,11 +382,13 @@ impl Default for Carried {
             slots: Vec::new(),
             wavegen: None,
             voice_changed: true,
+            voice_loaded: false,
             volume_set: false,
             tone_flags: None,
             group_dropped: false,
             sourceix: 0,
             speed: None,
+            rate_set: false,
         }
     }
 }
@@ -387,17 +421,54 @@ impl SynthGlobals {
 
     /// `espeak_Initialize` after a `Terminate`: `WavegenInit` resets part of the wave generator
     /// and the first call selects the default voice again; `phoneme_list` keeps its slots.
+    /// `SetParameter(espeakRATE, espeakRATE_NORMAL)` drops a speed the last call carried.
     pub fn reinitialize(&self) {
         let mut carried = self.lock();
         if let Some(wavegen) = carried.wavegen.as_mut() {
             wavegen.reinit();
         }
         carried.voice_changed = true;
+        carried.rate_set = true;
     }
 
     /// `espeak_SetParameter(espeakVOLUME, ...)` or `espeak_Cancel` ran since the last call.
     pub fn mark_volume_set(&self) {
         self.lock().volume_set = true;
+    }
+
+    /// The rate was set (`espeak_SetParameter(espeakRATE, ...)` or `Parameter::Rate`), or
+    /// `espeak_Cancel` ran, since the last call.
+    pub fn mark_rate_set(&self) {
+        self.lock().rate_set = true;
+    }
+
+    /// What was selected or set since the last render, without consuming it.
+    pub fn pending_changes(&self) -> PendingChanges {
+        let carried = self.lock();
+        PendingChanges {
+            voice: carried.voice_changed,
+            volume: carried.volume_set,
+            rate: carried.rate_set,
+        }
+    }
+
+    /// Marks the `changes` made in the callback that stopped the call, on top of what is already
+    /// marked. `WcmdqStop` clears C's queue, so a voice in them is loaded but never installed.
+    pub fn mark_stopped_changes(&self, changes: PendingChanges) {
+        let mut carried = self.lock();
+        carried.voice_loaded |= changes.voice;
+        carried.volume_set |= changes.volume;
+        carried.rate_set |= changes.rate;
+    }
+
+    /// The `embedded_value[EMBED_S]` the next call starts with: what the last render left,
+    /// `None` before any render or once the rate was set since.
+    pub fn carried_embedded_speed(&self) -> Option<i32> {
+        let carried = self.lock();
+        carried
+            .speed
+            .filter(|_| !carried.rate_set)
+            .map(|(_, wpm_s, _)| wpm_s)
     }
 
     /// A call's markup selected a voice whose `intonation` keyword set `option_tone_flags`,
@@ -459,7 +530,11 @@ fn apply_intonation_param(tr: &mut LangSynth, p: crate::synthesize::IntonationPa
 impl<'a> Renderer<'a> {
     pub fn new(phdata: &'a PhonemeData, data_dir: &Path, params: &VoiceParams) -> Self {
         let tunes = parse_tunes(&phdata.intonations);
-        let (mut tr, voice) = load_voice(data_dir, params, &tunes);
+        let voicefile::Loaded {
+            mut tr,
+            voice,
+            speed_voice,
+        } = load_voice(data_dir, params, &tunes);
         if let Some(v) = params.intonation_param {
             apply_intonation_param(&mut tr, v);
         }
@@ -470,8 +545,9 @@ impl<'a> Renderer<'a> {
         ev[EMBED_P] = params.user_pitch.min(99) as i32;
         ev[EMBED_A] = params.user_volume as i32;
         ev[EMBED_R] = params.user_range.min(99) as i32;
+        let load_speed_voice = speed_voice.filter(|_| !params.rate_after_voice);
         let mut speed = Speed::default();
-        speed.set(3, rate, &voice);
+        speed.set(3, rate, load_speed_voice.as_ref().unwrap_or(&voice));
         let wavegen = Wavegen::new(voice.clone(), ev, params.rand_seed);
         Renderer {
             phdata,
@@ -489,6 +565,7 @@ impl<'a> Renderer<'a> {
             tunes,
             wavegen,
             speed,
+            load_speed_voice,
             wpm_s: rate,
             wpm_s2: rate,
             no_final_pause: params.no_final_pause,
@@ -506,25 +583,36 @@ impl<'a> Renderer<'a> {
 
     /// Continues from the state the previous call left in `globals`.
     pub fn with_globals(self, globals: &SynthGlobals) -> Self {
-        self.with_restart(globals, None)
+        self.with_restart(globals, Resumed::default())
     }
 
-    /// [`Self::with_globals`] for a pass that goes on after a callback wrote `written`: only
-    /// those parameters replace the embedded values the globals hold, and once the carried
-    /// clauses are replayed the speed they left comes back, as C's `SetParameter` leaves
-    /// everything else alone.
-    pub fn with_restart(mut self, globals: &SynthGlobals, written: Option<Written>) -> Self {
+    /// [`Self::with_globals`] for a pass that first replays the clauses of `carried`. The replay
+    /// starts from the configured speed, and the speed those clauses left comes back after it.
+    /// Only the parameters in `carried.written` replace the embedded values the globals hold, as
+    /// C's `SetParameter` leaves everything else alone.
+    pub fn with_restart(mut self, globals: &SynthGlobals, carried: Resumed) -> Self {
+        let replays = carried.clauses > 0;
+        let written = carried.written.filter(|_| replays);
         self.globals = globals.clone();
-        let (stored, voice_changed, volume_set, speed) = {
+        let (stored, speed, (voice_changed, voice_loaded, volume_set, rate_set)) = {
             let mut carried = self.globals.lock();
             let flags = (
                 std::mem::take(&mut carried.voice_changed),
+                std::mem::take(&mut carried.voice_loaded),
                 std::mem::take(&mut carried.volume_set),
+                std::mem::take(&mut carried.rate_set),
             );
             self.sourceix = carried.sourceix;
-            (carried.wavegen.take(), flags.0, flags.1, carried.speed)
+            (carried.wavegen.take(), carried.speed, flags)
         };
+        if let Some(carried) = speed.filter(|_| !replays && !rate_set) {
+            self.carry_speed(carried, voice_changed || voice_loaded);
+        }
         if let Some(mut wavegen) = stored {
+            if voice_loaded {
+                wavegen.set_global_roughness(self.voice.roughness);
+                wavegen.reset_breath();
+            }
             match written {
                 Some(w) => {
                     wavegen.resume_written(self.voice.clone(), self.embedded, w, voice_changed)
@@ -535,8 +623,23 @@ impl<'a> Renderer<'a> {
             }
             self.wavegen = wavegen;
         }
-        self.restart = written.map(|written| Restart { written, speed });
+        let written = written.unwrap_or(Written {
+            rate: rate_set,
+            ..Written::default()
+        });
+        self.restart = replays.then_some(Restart { written, speed });
         self
+    }
+
+    /// C keeps `speed` and `embedded_value[EMBED_S]` between calls until `SetParameter(espeakRATE)`
+    /// runs. A voice selected since the last call runs `SetSpeed(3)` on the carried value when
+    /// its files have a `speed` keyword.
+    fn carry_speed(&mut self, (speed, wpm_s, wpm_s2): (Speed, i32, i32), voice_changed: bool) {
+        (self.speed, self.wpm_s, self.wpm_s2) = (speed, wpm_s, wpm_s2);
+        (self.embedded[EMBED_S], self.embedded[EMBED_S2]) = (wpm_s, wpm_s2);
+        if let Some(voice) = self.load_speed_voice.as_ref().filter(|_| voice_changed) {
+            self.speed.set(3, wpm_s, voice);
+        }
     }
 
     /// A written rate takes precedence over the restored speed.
@@ -663,24 +766,30 @@ impl<'a> Renderer<'a> {
         next: &VoiceParams,
     ) -> Vec<i16> {
         let loaded = load_voice(&self.data_dir, next, &self.tunes);
-        self.wavegen.set_global_roughness(loaded.1.roughness);
+        self.wavegen.set_global_roughness(loaded.voice.roughness);
         self.wavegen.reset_breath();
-        self.pending_wvoice = Some(loaded.1.clone());
+        self.pending_wvoice = Some(loaded.voice.clone());
         let pcm = self.clause(clause, start_sentence);
         self.install_voice(next, loaded);
         pcm
     }
 
-    fn install_voice(&mut self, params: &VoiceParams, (mut tr, voice): (LangSynth, WVoice)) {
-        let sets_speed = voice.speed_percent != WVoice::default().speed_percent;
+    /// A voice whose files run `SetSpeed(3)` sets the speed even after a caller's rate; a voice
+    /// whose files run none keeps the speed the previous one set.
+    fn install_voice(&mut self, params: &VoiceParams, loaded: voicefile::Loaded) {
+        let voicefile::Loaded {
+            mut tr,
+            voice,
+            speed_voice,
+        } = loaded;
         self.select_table(&params.lang);
         if !tr.sets_tone_flags {
             tr.option_tone_flags = self.tr.option_tone_flags;
         }
         self.tr = tr;
         self.voice = voice;
-        if sets_speed {
-            self.speed.set(3, self.wpm_s, &self.voice);
+        if let Some(v) = speed_voice {
+            self.speed.set(3, self.wpm_s, &v);
         }
     }
 
@@ -712,11 +821,15 @@ impl<'a> Renderer<'a> {
         post_pause: i32,
     ) -> phlist::Clause {
         let clause_type = clause.terminator.intonation() as usize;
-        let phdata = active_table(self.phdata, &self.switched, self.active.as_deref());
+        let tables = phlist::Tables {
+            voice: active_table(self.phdata, &self.switched, self.active.as_deref()),
+            base: self.phdata,
+            base_lang: &self.base_lang,
+            switched: &self.switched,
+        };
         let mut c = phlist::build_list(
             &clause.codes,
-            phdata,
-            &self.switched,
+            &tables,
             post_pause,
             start_sentence,
             self.tr.stress_flags,
@@ -731,8 +844,14 @@ impl<'a> Renderer<'a> {
             }
         }
         Self::inherit_closing_pauses(&self.globals.lock().slots, &mut c.list);
-        pitches::calc_pitches(&mut c.list, &self.tr, &self.tunes, clause_type, phdata);
-        let speeds = speeds_along(&c.list, &mut self.wpm_s, &self.voice);
+        pitches::calc_pitches(
+            &mut c.list,
+            &self.tr,
+            &self.tunes,
+            clause_type,
+            tables.voice,
+        );
+        let speeds = speeds_along(&c.list, &mut self.speed, &mut self.wpm_s, &self.voice);
         lengths::calc_lengths(&mut c.list, &self.tr, &|i| {
             speeds.get(i).or(speeds.last()).copied().unwrap_or_default()
         });
@@ -796,9 +915,7 @@ impl<'a> Renderer<'a> {
     }
 
     pub fn clause(&mut self, clause: &ClauseCodes, start_sentence: bool) -> Vec<i16> {
-        let empty = clause.codes.iter().all(|c| {
-            c.marker.is_none() && (c.code == 0 || c.code == crate::phoneme::PHON_END_WORD)
-        });
+        let empty = phlist::only_word_ends(&clause.codes);
         // Wordless: no speech, or only a word end that C leaves before the clause's own.
         let wordless = !phlist::has_speech(&clause.codes) || (empty && clause.codes.len() < 2);
         let post_pause = self.clause_pause(
@@ -927,8 +1044,8 @@ pub struct ClauseExtras<'a> {
 
 /// The leading clauses of a call that an earlier render already spoke, for a call that goes on
 /// with new settings from the generator state that render left in the globals.  The clauses are
-/// run for the voice, the table and the embedded speed they leave, and nothing else changes that
-/// state; `samples` is how much audio they made, so event positions go on from there.
+/// replayed without audio, for the voice, the table and the embedded speed they leave.
+/// `samples` is how much audio they made, so event positions go on from there.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Resumed {
     pub clauses: usize,
@@ -945,12 +1062,6 @@ pub struct Written {
     pub volume: bool,
     pub pitch: bool,
     pub range: bool,
-}
-
-impl Resumed {
-    fn restart(self) -> Option<Written> {
-        self.written.filter(|_| self.clauses > 0)
-    }
 }
 
 /// Synthesize clauses as the SSML reader ended them (C `SpeakNextClause`): each keeps its
@@ -974,7 +1085,7 @@ pub fn render_clauses(
         unspoken,
         carried,
     } = extras;
-    let mut r = Renderer::new(phdata, data_dir, params).with_restart(globals, carried.restart());
+    let mut r = Renderer::new(phdata, data_dir, params).with_restart(globals, carried);
     r.emitted = carried.samples;
     r.set_icons(icons);
     r.icon_budget = icon_budget;
@@ -1023,8 +1134,7 @@ impl<'a> ClauseSession<'a> {
         carried: Resumed,
     ) -> Self {
         // `carried`: see [`Resumed`].
-        let mut r =
-            Renderer::new(phdata, data_dir, params).with_restart(globals, carried.restart());
+        let mut r = Renderer::new(phdata, data_dir, params).with_restart(globals, carried);
         r.icon_budget = icon_budget;
         r.emitted = carried.samples;
         ClauseSession {
@@ -1103,21 +1213,32 @@ impl<'a> ClauseSession<'a> {
     }
 }
 
-/// Synthesize a whole code stream; `sink` is that of [`render_clauses`].
+/// Synthesize a whole code stream; `sink` is that of [`render_clauses`].  The `carried` clauses
+/// yield empty audio; see [`Resumed`].
 pub fn render(
     codes: &[PhonemeCode],
     phdata: &PhonemeData,
     data_dir: &Path,
     params: &VoiceParams,
     globals: &SynthGlobals,
+    carried: Resumed,
     sink: &mut dyn FnMut(&[i16], bool) -> bool,
 ) -> (Vec<usize>, Vec<usize>) {
     let clauses = phlist::split_clauses(codes);
-    let mut r = Renderer::new(phdata, data_dir, params).with_globals(globals);
+    let mut r = Renderer::new(phdata, data_dir, params).with_restart(globals, carried);
+    r.emitted = carried.samples;
     r.switched = switched_tables(codes, data_dir, &params.lang);
     let mut start_sentence = true;
     for (ix, c) in clauses.iter().enumerate() {
-        let pcm = r.clause(c, start_sentence);
+        let pcm = if ix < carried.clauses {
+            r.replay_clause(c, start_sentence, false, None);
+            if ix + 1 == carried.clauses {
+                r.end_replay();
+            }
+            Vec::new()
+        } else {
+            r.clause(c, start_sentence)
+        };
         start_sentence = c.terminator.is_sentence();
         if sink(&pcm, ix + 1 == clauses.len()) {
             break;

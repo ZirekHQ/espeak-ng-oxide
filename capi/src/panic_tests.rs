@@ -8,11 +8,14 @@
 use std::ffi::{c_int, c_uint, c_void, CString};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use espeak_ng::synthesize::cgen::SynthGlobals;
+
 use crate::api::{
     espeak_Initialize, espeak_SetParameter, espeak_SetSynthCallback, espeak_SetVoiceByName,
     espeak_Synth, espeak_Terminate,
 };
 use crate::repo_data;
+use crate::settings::process_globals;
 use crate::state::fault;
 use crate::types::{EspeakEvent, AUDIO_OUTPUT_SYNCHRONOUS, CHARS_UTF8, EE_INTERNAL_ERROR, EE_OK};
 
@@ -89,8 +92,12 @@ fn same_length(got: &[i16], baseline: &[i16]) -> bool {
     got.len().abs_diff(baseline.len()) * 100 <= baseline.len()
 }
 
+/// Restarts the library from C's start-up synth state. That state outlives `espeak_Terminate`,
+/// and what the calls before left in it moves the audio length by a few samples, enough to move
+/// the last block edge and change the number of fault points a call passes.
 fn restart(parent: &CString) {
     espeak_Terminate();
+    process_globals().restore(&SynthGlobals::default());
     assert!(initialize(parent) > 0);
 }
 
@@ -104,26 +111,25 @@ fn count_fault_points(parent: &CString) -> usize {
     accesses
 }
 
-/// Panics at fault point `n`, asserts that the next call matches `baseline`, and returns the
-/// samples delivered first.
-///
-/// Returns `None` when the call passed fewer than `n` fault points, so the fault never fired.
-fn panic_at(parent: &CString, n: usize, accesses: usize, baseline: &[i16]) -> Option<usize> {
+/// Makes a call panic at fault point `n`, asserts that the next call matches `baseline`, and
+/// returns how many samples the call delivered before the panic.
+fn panic_at(parent: &CString, n: usize, accesses: usize, baseline: &[i16]) -> usize {
     restart(parent);
     fault::reset_visits();
     fault::arm(n);
     let (status, partial) = synth();
     fault::disarm();
-    if status == EE_OK && fault::visits() < n {
-        assert_usable_after_panic_at(n, baseline);
-        return None;
-    }
+    assert!(
+        fault::visits() >= n,
+        "the call passed {} of {accesses} fault points, so point {n} never fired",
+        fault::visits()
+    );
     assert_eq!(
         status, EE_INTERNAL_ERROR,
         "panic at fault point {n} of {accesses} became an error code"
     );
     assert_usable_after_panic_at(n, baseline);
-    Some(partial.len())
+    partial.len()
 }
 
 fn assert_usable_after_panic_at(n: usize, baseline: &[i16]) {
@@ -139,7 +145,7 @@ fn assert_usable_after_panic_at(n: usize, baseline: &[i16]) {
 
 /// The audio of an undisturbed call on a fresh library.
 fn baseline_audio(parent: &CString) -> Vec<i16> {
-    assert!(initialize(parent) > 0);
+    restart(parent);
     let (status, baseline) = synth();
     assert_eq!(status, EE_OK);
     assert!(!baseline.is_empty());
@@ -167,7 +173,7 @@ fn a_panic_at_any_fault_point_of_synth_leaves_the_library_usable() {
 
     let accesses = count_fault_points(&parent);
     let delivered: Vec<usize> = (1..=accesses)
-        .filter_map(|n| panic_at(&parent, n, accesses, &baseline))
+        .map(|n| panic_at(&parent, n, accesses, &baseline))
         .collect();
     assert_sweep_reached_delivery(accesses, &delivered, baseline.len());
     espeak_Terminate();

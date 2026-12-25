@@ -43,6 +43,12 @@ fn alias_at_the_clause_end() {
             20504,
             0xcd3c57f81657b8b6,
         ),
+        (
+            &["-m", "-v", "ru"],
+            "<speak>a <sub alias=\"foo\">x</sub><mark name=\"m\"/></speak>",
+            15324,
+            0xa9d9af1b3e85370c,
+        ),
     ]);
 }
 

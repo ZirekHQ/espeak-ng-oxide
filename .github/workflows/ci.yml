@@ -140,6 +140,49 @@ jobs:
       - name: Tests
         run: cargo test --locked --release --no-fail-fast -p espeak-ng-oxide
 
+  # Keep the dev profile (no --release): its overflow checks catch 32-bit usize overflow that 64-bit runs miss.
+  test-32bit:
+    name: test (i686-unknown-linux-gnu)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+      CARGO_PROFILE_DEV_OPT_LEVEL: 1
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        shell: bash
+        run: |
+          rustup toolchain install stable --profile minimal --no-self-update --target i686-unknown-linux-gnu
+          rustup default stable
+
+      - name: Cache cargo artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+        with:
+          tool: cargo-nextest
+
+      - name: Install 32-bit linker support
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib
+
+      - name: Library tests
+        id: library-tests
+        run: cargo nextest run --locked --no-fail-fast -p espeak-ng-oxide --target i686-unknown-linux-gnu
+
+      - name: C API tests
+        if: success() || steps.library-tests.outcome == 'failure'
+        run: cargo test --locked -p espeak-ng-oxide-capi --target i686-unknown-linux-gnu
+
   wasm:
     name: build (${{ matrix.target }})
     runs-on: ubuntu-latest

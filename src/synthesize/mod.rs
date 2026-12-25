@@ -29,6 +29,7 @@ pub mod bytecode;
 pub mod cgen;
 pub mod engine;
 pub mod envelopes;
+mod harmonic;
 pub mod intonation;
 pub mod klatt;
 pub mod phondata;
@@ -207,6 +208,9 @@ pub struct VoiceParams {
     /// Inline embedded commands (`\x01<n>S`) set these *absolutely*, so the
     /// render loop needs the baseline to turn one into a relative change.
     pub user_rate_wpm: u32,
+    /// The rate was set after the voice was loaded, so C's last `SetSpeed` scaled it by the
+    /// voice's final `speed_percent` rather than by the one in effect at its `speed` keyword.
+    pub rate_after_voice: bool,
     pub user_pitch: u32,
     pub user_volume: u32,
     /// The utterance's pitch range (0-99, 50 = the voice's own range), C's
@@ -308,6 +312,7 @@ impl Default for VoiceParams {
             no_final_pause: false,
             rand_seed: 0,
             user_rate_wpm: 175,
+            rate_after_voice: false,
             user_pitch: 50,
             user_volume: 100,
             user_range: 50,
@@ -439,10 +444,9 @@ impl Synthesizer {
     }
 
     /// Skip the leading clauses that an earlier render with other settings spoke; see
-    /// [`cgen::Resumed`].  The globals must hold the state that render left.  Only the
-    /// clause-list and session renders of a voice with a data directory honour it;
-    /// `synthesize_codes`, its streaming counterpart, and a voice without one render every
-    /// clause.
+    /// [`cgen::Resumed`].  The globals must hold the state that render left.  A voice without
+    /// a data directory has no such state: it renders the clauses after the skipped ones from
+    /// scratch.
     #[must_use]
     pub fn with_carried(mut self, carried: cgen::Resumed) -> Self {
         self.carried = carried;
@@ -571,12 +575,9 @@ impl Synthesizer {
         icons: &[Vec<i16>],
     ) -> Result<(PcmBuffer, Vec<cgen::RawEvent>)> {
         let Some(dir) = self.voice.data_dir.clone() else {
-            let codes: Vec<_> = clauses
-                .iter()
-                .flat_map(|c| c.codes.iter().cloned())
-                .collect();
+            let codes = self.uncarried_codes(clauses);
             return self
-                .synthesize_codes(&codes, phdata)
+                .render_harmonic(&codes, phdata, &mut Vec::new(), &mut Vec::new(), &mut None)
                 .map(|pcm| (pcm, Vec::new()));
         };
         let mut out = Vec::new();
@@ -605,11 +606,10 @@ impl Synthesizer {
         sink: &mut dyn FnMut(&[i16], bool) -> bool,
     ) -> Result<(PcmBuffer, Vec<cgen::RawEvent>)> {
         let Some(dir) = self.voice.data_dir.clone() else {
-            let codes: Vec<_> = clauses
-                .iter()
-                .flat_map(|c| c.codes.iter().cloned())
-                .collect();
-            let (tail, _, _) = self.synthesize_codes_streaming_with_marks(&codes, phdata, sink)?;
+            let codes = self.uncarried_codes(clauses);
+            let mut sink = Some(sink);
+            let tail =
+                self.render_harmonic(&codes, phdata, &mut Vec::new(), &mut Vec::new(), &mut sink)?;
             return Ok((tail, Vec::new()));
         };
         let mut held: Vec<i16> = Vec::new();
@@ -624,6 +624,17 @@ impl Synthesizer {
             &mut emit,
         );
         Ok((held, events))
+    }
+
+    fn uncarried_codes(
+        &self,
+        clauses: &[cgen::phlist::ClauseCodes],
+    ) -> Vec<crate::translate::PhonemeCode> {
+        clauses
+            .iter()
+            .skip(self.carried.clauses)
+            .flat_map(|c| c.codes.iter().cloned())
+            .collect()
     }
 
     /// A session that renders batches of clauses on this synthesizer's voice and carried state,
@@ -870,7 +881,11 @@ impl Synthesizer {
     /// **sentence** (clause) begins — the timing needed for `EventKind::Word` and
     /// `EventKind::Sentence` events.  Element `[i]` is the first sample of the
     /// `i`-th word / sentence (word/sentence 0 starts at 0, so `sentence_marks`
-    /// holds only the *subsequent* sentence starts).
+    /// holds only the *subsequent* sentence starts).  For a voice with a data
+    /// directory and carried clauses (see [`with_carried`](Self::with_carried)),
+    /// the offsets go on from the carried `samples`, where word 0 then starts.
+    /// Sentence 0 is then the sentence that holds the first clause after the carried
+    /// ones, including when a carried clause began it.
     pub fn synthesize_codes_with_marks(
         &self,
         codes: &[crate::translate::PhonemeCode],
@@ -969,386 +984,32 @@ impl Synthesizer {
         if let Some(dir) = self.voice.data_dir.clone() {
             return Ok(self.render_c(codes, phdata, &dir, word_marks, sentence_marks, sink));
         }
+        let codes = cgen::phlist::after_clauses(codes, self.carried.clauses);
+        self.render_harmonic(codes, phdata, word_marks, sentence_marks, sink)
+    }
+
+    /// The harmonic back end for a voice without a data directory.  It renders every code it
+    /// receives; callers drop the carried clauses first.
+    fn render_harmonic(
+        &self,
+        codes: &[crate::translate::PhonemeCode],
+        phdata: &crate::phoneme::PhonemeData,
+        word_marks: &mut Vec<usize>,
+        sentence_marks: &mut Vec<usize>,
+        sink: &mut PcmSink<'_>,
+    ) -> Result<PcmBuffer> {
         if codes.is_empty() {
             return Ok(Vec::new());
         }
 
-        // `VoiceParams::speed_percent` is derived from upstream's `speed_lookup`
-        // curve (`setlengths::speed_duration_factor`) and already carries the
-        // calibration against the C reference, so this is the whole factor.
-        let speed_factor = 100.0 / self.voice.speed_percent.max(1) as f64;
-
-        // ── Pass 1: annotate each code with synthesis context ─────────────
-        let annotated = annotate_codes(codes, phdata);
-
-        // ── Pass 2: synthesize ─────────────────────────────────────────────
-        let mut output_i16: Vec<i16> = Vec::new();
-        let mut wavephase: i32 = i32::MAX;
-        // Consecutive formant phonemes render as one run so frames interpolate
-        // across phoneme boundaries; a WAV consonant or silence flushes it.
-        // `run_amps` and `run_pitch` parallel `run_frames`.
-        let mut run_frames: Vec<phondata::SpectFrame> = Vec::new();
-        let mut run_amps: Vec<f64> = Vec::new();
-        let mut run_pitch: Vec<f64> = Vec::new();
-        // Per-frame duration multiplier from inline `\x01<n>S` commands.
-        let mut run_speed: Vec<f64> = Vec::new();
-        // Absolute frame indices of each vowel's centre within the current run
-        // (syllable anchors for SmoothSpect).
-        let mut run_centres: Vec<usize> = Vec::new();
-
-        // Clause intonation (`intonation.rs`, port of `CalcPitches`): one syllable
-        // entry per vowel with its stress; the tune assigns each a pitch span and
-        // contour.
-        let total_phonemes = annotated
-            .iter()
-            .filter(|a| matches!(a, AnnCode::Phoneme(_)))
-            .count();
-        let clause_type = match codes.iter().rev().find_map(|c| c.clause_char) {
-            Some('.') => 0usize,
-            Some(',') | Some(';') | Some(':') => 1,
-            Some('?') => 2,
-            Some('!') => 3,
-            _ => 0,
-        };
-        let mut syllables: Vec<intonation::Syllable> = annotated
-            .iter()
-            .filter_map(|a| match a {
-                AnnCode::Phoneme(info) if info.ph_type == 2 /* phVOWEL */ => {
-                    Some(intonation::Syllable::new(info.stress_level))
-                }
-                _ => None,
-            })
-            .collect();
-        intonation::calc_pitches(
-            &mut syllables,
-            intonation::tone_for_clause(self.voice.intonation_group, clause_type),
-            None,
-        );
-        let mut syllable_idx = 0usize;
-        let mut phoneme_idx = 0usize;
-        let base_pitch = self.voice.pitch_hz as f64;
-        // Pitch carried across consonants from the syllable around them.
-        let mut carried_pitch = base_pitch;
-
-        // Silences follow the rate too, including an inline `\x01<n>S` change.
-        let sil_samples =
-            |ms: f64, embed: f64| -> usize { sat((ms / 1000.0) * 22050.0 * speed_factor * embed) };
-
-        const WORD_GAP_MS: f64 = 10.0;
-        // Base lengths already match the lengthened final word, so shorten
-        // non-final words. This approximates, not models, C's per-syllable
-        // final lengthening.
-        const NONFINAL_LEN: f64 = 0.85;
-        let total_words = annotated
-            .iter()
-            .filter(|a| matches!(a, AnnCode::WordBoundary))
-            .count()
-            + 1;
-        let mut word_idx = 0usize;
-
-        // Word 0 begins at the start of the audio; each later `WordBoundary`
-        // records the first sample of the next word (for `EventKind::Word`).
-        word_marks.push(0);
-        // Samples already handed to `sink`; marks are absolute, so they are
-        // offset by everything flushed so far.
-        let mut flushed = 0usize;
-        // Set when the sink asks to stop; the loop then unwinds cleanly.
-        let mut stopped = false;
-
-        // Inline embedded commands take effect from where they appear, so these
-        // run alongside the loop rather than being folded into `VoiceParams`.
-        // 1.0 = the utterance's own rate / pitch / amplitude.
-        let mut embed_speed = 1.0f64;
-        let mut embed_pitch = 1.0f64;
-        let mut embed_amp = 1.0f64;
-        let mut embed_rate = self.voice.user_rate_wpm as i32;
-        let mut embed_pitch_v = self.voice.user_pitch as i32;
-        let mut embed_volume = self.voice.user_volume as i32;
-
-        for ann in &annotated {
-            match ann {
-                AnnCode::Embedded(cmd) => {
-                    // Values use the `-s`/`-p`/`-a` units: track the running value
-                    // and clamp to the parameter range, or `\x01 20S` stretches
-                    // the audio 8× where C stops at 2.2×.
-                    let next = |cur: i32| -> i32 {
-                        let v = cmd.value.max(0);
-                        match cmd.relative {
-                            1 => cur.saturating_add(v),
-                            -1 => cur.saturating_sub(v),
-                            _ => v,
-                        }
-                    };
-                    match cmd.letter {
-                        'S' => {
-                            embed_rate = next(embed_rate).clamp(80, 450);
-                            // Through the same `speed_lookup` curve the voice's
-                            // own rate uses, or a scoped `<prosody rate>` would
-                            // stretch further than the whole-utterance form.
-                            let f = setlengths::speed_duration_factor(embed_rate as u32);
-                            let base = setlengths::speed_duration_factor(self.voice.user_rate_wpm);
-                            embed_speed = if base > 0.0 { f / base } else { 1.0 };
-                        }
-                        'P' => {
-                            embed_pitch_v = next(embed_pitch_v).clamp(0, 100);
-                            let base = intonation::base_pitch_hz(82.0, self.voice.user_pitch);
-                            let now = intonation::base_pitch_hz(82.0, embed_pitch_v as u32);
-                            embed_pitch = if base > 0.0 { now / base } else { 1.0 };
-                        }
-                        'A' => {
-                            embed_volume = next(embed_volume).clamp(0, 200);
-                            embed_amp = if self.voice.user_volume > 0 {
-                                embed_volume as f64 / self.voice.user_volume as f64
-                            } else {
-                                1.0
-                            };
-                        }
-                        _ => {}
-                    }
-                }
-                AnnCode::Pause(ms) => {
-                    flush_run(
-                        &mut run_frames,
-                        &mut run_amps,
-                        &mut run_pitch,
-                        &mut run_speed,
-                        &mut run_centres,
-                        &mut output_i16,
-                        &self.voice,
-                        &mut wavephase,
-                    );
-                    let n = sil_samples(*ms, embed_speed);
-                    output_i16.extend(std::iter::repeat_n(0i16, n));
-                }
-                AnnCode::ClauseBoundary(ms) => {
-                    // Same audio as a `Pause(200)` clause gap, including `word_idx`
-                    // for non-final lengthening; the next clause starts a new
-                    // sentence and word mark.
-                    flush_run(
-                        &mut run_frames,
-                        &mut run_amps,
-                        &mut run_pitch,
-                        &mut run_speed,
-                        &mut run_centres,
-                        &mut output_i16,
-                        &self.voice,
-                        &mut wavephase,
-                    );
-                    let n = sil_samples(*ms, embed_speed);
-                    output_i16.extend(std::iter::repeat_n(0i16, n));
-                    let start = flushed + output_i16.len();
-                    sentence_marks.push(start);
-                    word_marks.push(start);
-                    // Stream each finished clause. Echo rings across clause
-                    // boundaries, so a voice with echo emits one final chunk.
-                    if let Some(sink) = sink.as_mut().filter(|_| self.voice.echo_amp == 0) {
-                        if sink(&output_i16, false) {
-                            stopped = true;
-                            break;
-                        }
-                        flushed += output_i16.len();
-                        output_i16.clear();
-                    }
-                }
-                AnnCode::WordBoundary => {
-                    // Small inter-word gap.  espeak lets words flow together
-                    // (the perceived gap comes mostly from stop prepauses), so
-                    // this is short; a large fixed gap over-lengthens sentences.
-                    flush_run(
-                        &mut run_frames,
-                        &mut run_amps,
-                        &mut run_pitch,
-                        &mut run_speed,
-                        &mut run_centres,
-                        &mut output_i16,
-                        &self.voice,
-                        &mut wavephase,
-                    );
-                    let n = sil_samples(WORD_GAP_MS, embed_speed);
-                    output_i16.extend(std::iter::repeat_n(0i16, n));
-                    word_idx += 1;
-                    // Start sample of the word that follows this boundary.
-                    word_marks.push(flushed + output_i16.len());
-                }
-                AnnCode::PrepauseSamples(n) => {
-                    flush_run(
-                        &mut run_frames,
-                        &mut run_amps,
-                        &mut run_pitch,
-                        &mut run_speed,
-                        &mut run_centres,
-                        &mut output_i16,
-                        &self.voice,
-                        &mut wavephase,
-                    );
-                    output_i16.extend(std::iter::repeat_n(0i16, *n));
-                }
-                AnnCode::Phoneme(info) => {
-                    let _ = total_phonemes;
-                    phoneme_idx += 1;
-                    // A vowel takes its syllable's pitch contour; a consonant
-                    // carries the neighbouring syllable's pitch, as C does by
-                    // holding `wdata.pitch` between vowels.
-                    let syllable = if info.ph_type == 2 {
-                        let syl = syllables.get(syllable_idx).copied();
-                        syllable_idx += 1;
-                        syl
-                    } else {
-                        None
-                    };
-                    if let Some(syl) = syllable {
-                        carried_pitch = intonation::pitch_to_hz(
-                            syl.pitch_at(0.5),
-                            base_pitch,
-                            self.voice.pitch_range_units,
-                        );
-                    }
-                    // A vowel glides through its syllable's pitch envelope: C advances
-                    // `wdata.pitch` every STEPSIZE samples, and one value per
-                    // syllable gives a stepped contour.
-                    let glide = syllable;
-                    // `+variant` pitch flutter (no-op unless a variant set it).
-                    let ph_pitch = carried_pitch.max(25.0)
-                        * flutter_factor(phoneme_idx, self.voice.flutter)
-                        * embed_pitch;
-                    // Shorten non-final words (approximate final-word lengthening).
-                    let ph_speed = if word_idx + 1 < total_words {
-                        speed_factor * NONFINAL_LEN
-                    } else {
-                        speed_factor
-                    } * embed_speed;
-                    let is_vowel = info.ph_type == 2;
-                    match synthesize_phoneme_info(
-                        info,
-                        phdata,
-                        ph_speed,
-                        self.voice.formant_factor,
-                        self.voice.stress_lengths.as_ref(),
-                    ) {
-                        PhonemeRender::Frames {
-                            frames,
-                            amp_factor,
-                            lead_silence,
-                            trail_silence,
-                        } => {
-                            // `PauseBefore <ms>`: a real gap, so the formant run
-                            // ends here (German puts 15-30 ms before /r/ after a
-                            // stop).
-                            if lead_silence > 0 {
-                                flush_run(
-                                    &mut run_frames,
-                                    &mut run_amps,
-                                    &mut run_pitch,
-                                    &mut run_speed,
-                                    &mut run_centres,
-                                    &mut output_i16,
-                                    &self.voice,
-                                    &mut wavephase,
-                                );
-                                output_i16.extend(std::iter::repeat_n(0i16, lead_silence));
-                            }
-                            // `+variant` per-stress amplitude override (no-op by default).
-                            let amp_factor = amp_factor
-                                * self.voice.stress_amp_ratio(info.stress_level)
-                                * embed_amp;
-                            // A vowel is a syllable centre for SmoothSpect: anchor
-                            // on its most stable (highest-RMS) frame.
-                            if is_vowel {
-                                if let Some((rel, _)) =
-                                    frames.iter().enumerate().max_by_key(|(_, f)| f.rms)
-                                {
-                                    run_centres.push(run_frames.len() + rel);
-                                }
-                            }
-                            run_amps.extend(std::iter::repeat_n(amp_factor, frames.len()));
-                            match glide {
-                                Some(syl) if frames.len() > 1 => {
-                                    let last = (frames.len() - 1) as f64;
-                                    let scale = flutter_factor(phoneme_idx, self.voice.flutter)
-                                        * embed_pitch;
-                                    for i in 0..frames.len() {
-                                        let hz = intonation::pitch_to_hz(
-                                            syl.pitch_at(i as f64 / last),
-                                            base_pitch,
-                                            self.voice.pitch_range_units,
-                                        );
-                                        run_pitch.push(hz.max(25.0) * scale);
-                                    }
-                                    // Carry the syllable's *end* pitch into the
-                                    // following consonants, as C does by holding
-                                    // `wdata.pitch` between vowels.
-                                    carried_pitch = intonation::pitch_to_hz(
-                                        syl.pitch_at(1.0),
-                                        base_pitch,
-                                        self.voice.pitch_range_units,
-                                    );
-                                }
-                                _ => run_pitch.extend(std::iter::repeat_n(ph_pitch, frames.len())),
-                            }
-                            run_speed.extend(std::iter::repeat_n(embed_speed, frames.len()));
-                            run_frames.extend(frames);
-                            if trail_silence > 0 {
-                                flush_run(
-                                    &mut run_frames,
-                                    &mut run_amps,
-                                    &mut run_pitch,
-                                    &mut run_speed,
-                                    &mut run_centres,
-                                    &mut output_i16,
-                                    &self.voice,
-                                    &mut wavephase,
-                                );
-                                output_i16.extend(std::iter::repeat_n(0i16, trail_silence));
-                            }
-                        }
-                        PhonemeRender::Pcm(pcm) => {
-                            flush_run(
-                                &mut run_frames,
-                                &mut run_amps,
-                                &mut run_pitch,
-                                &mut run_speed,
-                                &mut run_centres,
-                                &mut output_i16,
-                                &self.voice,
-                                &mut wavephase,
-                            );
-                            output_i16.extend_from_slice(&pcm);
-                        }
-                    }
-                }
-            }
-        }
-        // Flush any trailing formant run.
-        flush_run(
-            &mut run_frames,
-            &mut run_amps,
-            &mut run_pitch,
-            &mut run_speed,
-            &mut run_centres,
-            &mut output_i16,
+        Ok(harmonic::render(
             &self.voice,
-            &mut wavephase,
-        );
-
-        // End-of-utterance trailing silence (only when there was speech, and
-        // not when a streaming sink asked to stop early).
-        // Suppressed by `-z` (`no_final_pause`).
-        if (!output_i16.is_empty() || flushed > 0) && !self.voice.no_final_pause && !stopped {
-            output_i16.extend(std::iter::repeat_n(
-                0i16,
-                sil_samples(END_SILENCE_MS, embed_speed),
-            ));
-        }
-
-        // `+variant` echo post-pass (no-op unless a variant set it) — applied last
-        // so the echo tail can ring into the trailing silence.
-        apply_echo(
-            &mut output_i16,
-            self.voice.echo_delay_samples,
-            self.voice.echo_amp,
-        );
-
-        Ok(output_i16)
+            codes,
+            phdata,
+            word_marks,
+            sentence_marks,
+            sink,
+        ))
     }
 
     /// The C-faithful back end (`cgen`); clauses stream to `sink` except the
@@ -1370,14 +1031,33 @@ impl Synthesizer {
                 false
             }
         };
-        let (words, sentences) =
-            cgen::render(codes, phdata, dir, &self.voice, &self.globals, &mut emit);
-        *word_marks = if words.is_empty() { vec![0] } else { words };
+        let (words, sentences) = cgen::render(
+            codes,
+            phdata,
+            dir,
+            &self.voice,
+            &self.globals,
+            self.carried,
+            &mut emit,
+        );
+        let start = self.carried.samples;
+        *word_marks = if words.is_empty() { vec![start] } else { words };
         if let Some(first) = word_marks.first_mut() {
-            *first = 0;
+            *first = start;
         }
-        *sentence_marks = sentences.into_iter().skip(1).collect();
+        let implied = usize::from(self.carried_ends_sentence(codes));
+        *sentence_marks = sentences.into_iter().skip(implied).collect();
         held
+    }
+
+    /// Whether the last carried clause ends a sentence; also true when `codes` holds no
+    /// such clause or none is carried.
+    fn carried_ends_sentence(&self, codes: &[crate::translate::PhonemeCode]) -> bool {
+        self.carried.clauses.checked_sub(1).is_none_or(|last| {
+            cgen::phlist::split_clauses(codes)
+                .get(last)
+                .is_none_or(|clause| clause.terminator.is_sentence())
+        })
     }
 
     /// Return the sample rate used by this synthesizer.

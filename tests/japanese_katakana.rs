@@ -3,8 +3,8 @@
 // Japanese katakana support.  Full-width katakana (U+30A1–U+30F6) is
 // phonetically identical to hiragana (カ = か); the ja rules/dict are keyed on
 // hiragana, so katakana is folded onto hiragana before translation.  Without
-// this, katakana loanwords and katakana emoji descriptions produced no
-// phonemes at all (upstream #2464 — "descriptions silent even when pure kana").
+// this, katakana loanwords produced no phonemes at all.  C does not fold the
+// names of symbols, so katakana emoji names stay silent (upstream #2464).
 
 mod repo_data;
 
@@ -77,17 +77,13 @@ fn voiced_and_semivoiced_kana_are_pronounced() {
 }
 
 #[test]
-fn katakana_emoji_descriptions_are_spoken() {
-    // #2464: emoji whose Japanese CLDR name is katakana used to be silent.
+fn katakana_emoji_names_are_silent_as_in_c() {
     let Some(t) = ja() else {
         return;
     };
     let ipa = |s: &str| t.text_to_ipa(s).unwrap();
-    // ⭐ "スター", 👍 "サムズアップ" — katakana descriptions now produce phonemes.
-    for emo in ["⭐", "👍"] {
-        assert!(
-            !ipa(emo).trim().is_empty(),
-            "ja {emo} should be spoken, not silent"
-        );
+    for (emoji, name) in [("⭐", "スター"), ("👍", "サムズアップ")] {
+        assert_eq!(ipa(emoji).trim(), "", "ja {emoji} is silent in C");
+        assert!(!ipa(name).trim().is_empty(), "ja {name} is spoken");
     }
 }

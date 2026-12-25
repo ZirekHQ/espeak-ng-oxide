@@ -85,6 +85,22 @@ fn a_name_that_is_the_whole_clause_starts_no_word() {
     assert_eq!(named("ru", "!"), "vV#skl;its'At;ilnyjzn'Ak\n");
 }
 
+/// C `MakePhonemeList` starts the clause at the first phoneme with a nonzero `sourceix`. An
+/// internal `||` gives the next phoneme `sourceix` 1, so in a run of sourceless symbol names the
+/// clause starts after the first `||` inside a name, not at the next name.
+#[test]
+fn a_symbol_run_starts_the_clause_at_the_first_break_inside_a_name() {
+    let named = |voice, text| spoken(&["-v", voice, "--punct", "-x", "--", text]);
+    assert_eq!(named("fr", "/:/"), "barobl'ikd'Ypw'E~barobl'ik\n");
+    assert_eq!(named("fr", "/;/"), "barobl'ikpwE~virg'ylbarobl'ik\n");
+    assert_eq!(
+        named("fr", "/:/:/"),
+        "barobl'ikd'Ypw'E~barobl'ikd'Y pw'E~barobl'ik\n"
+    );
+    assert_eq!(named("en", "/:/"), "sl'aSk'oUl@nsl'aS\n");
+    assert_eq!(named("en", "a != b"), "a# ,Ekskl@m'eIS@n 'i:kw@Lz b'i:\n");
+}
+
 /// C `TranslateWord2` speaks the English fallback of `LookupCharName` as words of its own,
 /// each inside a switch to `en`, and `MakePhonemeList` keeps only the last of two adjacent
 /// language switches.

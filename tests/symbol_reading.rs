@@ -10,7 +10,11 @@
 
 mod repo_data;
 
+#[path = "common/mask_rows.rs"]
+mod mask_rows;
+
 use espeak_ng::Translator;
+use mask_rows::{assert_rows, Row, IPA, WAV, X};
 
 fn tr(lang: &str) -> Option<Translator> {
     repo_data::load(|dir| Translator::new(lang, Some(dir)))
@@ -215,31 +219,27 @@ fn no_abbreviation_is_the_word_no() {
 }
 
 #[test]
-fn dimension_x_reads_by() {
+fn an_x_or_a_caret_between_numbers_reads_as_in_c() {
     let Some(t) = en() else {
         return;
     };
-    let ipa = |s: &str| t.text_to_ipa(s).unwrap();
-    // A lowercase x between two numbers is a dimension: "8x10" → "eight by ten".
-    for (dim, spelled) in [("8x10", "8 by 10"), ("2x4", "2 by 4"), ("5 x 7", "5 by 7")] {
-        assert_eq!(ipa(dim), ipa(spelled), "{dim} → {spelled}");
+    let cases: &[(&str, &str)] = &[
+        ("8x10", "ˈeɪt ˈɛks tˈɛn"),
+        ("2x4", "tˈuː ˈɛks fˈɔː"),
+        ("5 x 7", "fˈaɪv ˈɛks sˈɛvən"),
+        (
+            "1920x1080",
+            "nˈaɪntiːnhˈʌndɹɪdən twˈɛnti ˈɛks wˈɒn θˈaʊzənd ən ˈeɪti",
+        ),
+        ("2x=4", "tˈuː ˈɛks ˈiːkwəlz fˈɔː"),
+        ("3x faster", "θɹˈiː ˈɛks fˈastə"),
+        ("0x1F", "zˈiəɹəʊ ˈɛks wˈɒn ˈɛf"),
+        ("2^10", "tˈuː tˈɛn"),
+        ("x^2", "ˈɛks tˈuː"),
+    ];
+    for (input, want) in cases {
+        assert_eq!(t.text_to_ipa(input).unwrap(), *want, "{input}");
     }
-    // With no number after the x (algebra, multipliers) it stays the letter.
-    assert!(
-        ipa("2x=4").contains("ˈɛks"),
-        "2x= stays letter x: {}",
-        ipa("2x=4")
-    );
-    assert!(
-        ipa("3x faster").contains("ˈɛks"),
-        "3x faster stays letter x"
-    );
-    // A `0` side means it's not a dimension (hex literal `0x1F`).
-    assert!(
-        ipa("0x1F").contains("ˈɛks"),
-        "0x1F stays letter x (hex): {}",
-        ipa("0x1F")
-    );
 }
 
 #[test]
@@ -316,31 +316,23 @@ fn units_in_other_languages() {
 }
 
 #[test]
-fn decades_read_as_plurals() {
+fn an_s_after_a_number_reads_as_in_c() {
     let Some(t) = en() else {
         return;
     };
-    let ipa = |s: &str| t.text_to_ipa(s).unwrap();
-    // "1980s" used to read "…eighty ess"; now it's a spoken decade.
     let cases: &[(&str, &str)] = &[
-        ("1980s", "nineteen eighties"),
-        ("1990s", "nineteen nineties"),
-        ("1900s", "nineteen hundreds"),
-        ("1850s", "eighteen fifties"),
-        ("80s", "eighties"),
-        ("90s", "nineties"),
-        ("20s", "twenties"),
-        // The possessive-apostrophe spelling is also a decade.
-        ("1990's", "nineteen nineties"),
-        ("80's", "eighties"),
+        ("1980s", "nˈaɪntiːnhˈʌndɹɪdən ˈeɪti z"),
+        ("1900s", "nˈaɪntiːnhˈʌndɹɪd z"),
+        ("80s", "ˈeɪti z"),
+        ("1980's", "nˈaɪntiːnhˈʌndɹɪdən ˈeɪti z"),
+        ("'90s", "nˈaɪnti z"),
+        ("2010s", "tˈuː θˈaʊzənd ən tˈɛn z"),
+        ("5s", "fˈaɪv z"),
+        ("2000s", "tˈuː θˈaʊzənd z"),
     ];
-    for (digit, word) in cases {
-        assert_eq!(ipa(digit), ipa(word), "{digit} should read as {word}");
+    for (input, want) in cases {
+        assert_eq!(t.text_to_ipa(input).unwrap(), *want, "{input}");
     }
-    // Not a decade: a non-round number keeps its normal reading + trailing 's'.
-    assert_eq!(ipa("1985"), ipa("1985"), "sanity");
-    assert_eq!(ipa("5s"), "fˈaɪv z");
-    assert_eq!(ipa("2000s"), "tˈuː θˈaʊzənd z");
 }
 
 #[test]
@@ -594,4 +586,976 @@ fn degree_sign_reads_across_languages() {
         };
         assert_eq!(&t.text_to_ipa(text).unwrap(), want, "{lang} {text:?}");
     }
+}
+
+// Values from C f0fb11a8: the Japanese name of each symbol starts with kanji that has no rule.
+// C splits Korean syllables only while it reads the text, so the list entry for the name of `🔢` never matches.
+const SILENT_NAME_ROWS: &[Row] = &[
+    (
+        "ko",
+        "🔢",
+        "",
+        "",
+        13274,
+        0xc3bc_f1d6_f6c0_0dcd,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "5 🔢",
+        "'o_!",
+        "ˈo",
+        24802,
+        0x1d71_c2ab_9397_0f59,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "😀",
+        "",
+        "",
+        13274,
+        0xc3bc_f1d6_f6c0_0dcd,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "😀 かな",
+        "k'ana",
+        "kˈänä",
+        29896,
+        0xc368_428d_2468_dab2,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "かな ❄.",
+        "k'ana",
+        "kˈänä",
+        29896,
+        0xc368_428d_2468_dab2,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+#[test]
+fn a_symbol_name_without_a_sound_is_silent_like_c() {
+    assert_rows(SILENT_NAME_ROWS, |row| row.7);
+}
+
+// Values from C f0fb11a8: `TranslateWord2` gives the replacement text, not the symbol, to the language it names.
+const SWITCHED_NAME_ROWS: &[Row] = &[
+    (
+        "ms",
+        "€",
+        "(en)j'U@roU(id)",
+        "(en)jˈʊəɹəʊ(id)",
+        28814,
+        0x9257_249b_b03b_f7e5,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ms",
+        "5€",
+        "l'im@ (en)j'U@roU(id)",
+        "lˈimə (en)jˈʊəɹəʊ(id)",
+        40518,
+        0x0b1d_e3b1_5748_f813,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ms",
+        "a € b",
+        "'e: (en)j'U@roU(id) b'i:",
+        "ˈeː (en)jˈʊəɹəʊ(id) bˈiː",
+        48376,
+        0x1893_b6c1_6f8a_cd15,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "vi",
+        "a € b",
+        "'a:1_| (en)j'U@1roU1(vi)_| b'e7_|",
+        "ˈaː1 (en)jˈʊə1ɹəʊəʊ(vi) bˈe7",
+        46844,
+        0xe054_c095_55ec_de1f,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "vi",
+        "a ₿ b",
+        "'a:1_| (en)b'I1tkOI1n(vi)_| b'e7_|",
+        "ˈaː1 (en)bˈɪ1tkɔɪ1n(vi) bˈe7",
+        55594,
+        0xb3c9_aff6_81bf_690e,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "de",
+        "a © b",
+        "_!'A: b'e:",
+        "ˈɑː bˈeː",
+        34950,
+        0x56c3_9092_3c58_ef70,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "be",
+        "📀",
+        "(en)d,i:v,i:d'i:(be)",
+        "(en)dˌiːvˌiːdˈiː(be)",
+        34576,
+        0x67bc_3ecf_9a64_201d,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "be",
+        "x 📀 y",
+        "(en)'Eks d,i:v,i:d'i: w'aI(be)",
+        "(en)ˈɛks dˌiːvˌiːdˈiː wˈaɪ(be)",
+        55666,
+        0x58b0_090b_6566_bc44,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "kk",
+        "5📀",
+        "b'es (en)d,i:v,i:d'i:(kk)",
+        "bˈes (en)dˌiːvˌiːdˈiː(kk)",
+        46866,
+        0x3ea2_91a6_1a7b_e19a,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "x 🧬 y",
+        "(en)'Eks d,i:;,En'eI w'aI(ko)",
+        "(en)ˈɛks dˌiːˌɛnˈeɪ wˈaɪ(ko)",
+        57316,
+        0x3026_c861_9c30_78ab,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "de",
+        "🛹",
+        "(en)'Esk'eItbo@d(de)",
+        "(en)ˈɛskˈeɪtbɔːd(de)",
+        45412,
+        0x3daa_1de9_d4c8_3b98,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "de",
+        "🏙",
+        "(en)'Esk'aIlaIn(de)",
+        "(en)ˈɛskˈaɪlaɪn(de)",
+        40576,
+        0x2a44_a99f_32ce_7e3f,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "de",
+        "🏂",
+        "(en)'Esn'oUbo@d3r-,In(de)",
+        "(en)ˈɛsnˈəʊbɔːdəɹˌɪn(de)",
+        48252,
+        0x348e_8436_e018_3979,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "de",
+        "das 🛹 ist",
+        "das (en)'Esk'eItbo@d(de) _|Ist",
+        "das (en)ˈɛskˈeɪtbɔːd(de) ɪst",
+        61638,
+        0xaec9_e87a_fefd_748f,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+#[test]
+fn a_symbol_name_in_another_language_is_read_there_like_c() {
+    assert_rows(SWITCHED_NAME_ROWS, |row| row.7);
+}
+
+// Values from C f0fb11a8: `TranslateWord` joins the words of a name before `TranslateWord2` reads
+// the language from its first one, so more words leave no language that C can load.
+const SWITCHED_FIRST_WORD_ROWS: &[Row] = &[
+    (
+        "fr",
+        "🌭",
+        "",
+        "",
+        13274,
+        0xc3bc_f1d6_f6c0_0dcd,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "fr",
+        "🏈",
+        "",
+        "",
+        13274,
+        0xc3bc_f1d6_f6c0_0dcd,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "fr",
+        "🏓",
+        "",
+        "",
+        13274,
+        0xc3bc_f1d6_f6c0_0dcd,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "fr",
+        "la 🏈 la",
+        "la- l'a-",
+        "la- lˈa-",
+        25834,
+        0x467e_098f_bd70_974c,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "el",
+        "💜",
+        "",
+        "",
+        13274,
+        0xc3bc_f1d6_f6c0_0dcd,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "uk",
+        "💯",
+        "",
+        "",
+        19006,
+        0xbfc2_3187_61c0_809d,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "da",
+        "👌",
+        "",
+        "",
+        13274,
+        0xc3bc_f1d6_f6c0_0dcd,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "af",
+        "🆎",
+        "",
+        "",
+        13274,
+        0xc3bc_f1d6_f6c0_0dcd,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+#[test]
+fn a_longer_name_that_opens_in_another_language_is_silent_like_c() {
+    assert_rows(SWITCHED_FIRST_WORD_ROWS, |row| row.7);
+}
+
+// Values from C f0fb11a8: a word of a symbol's name can be a number, or have replacement text too.
+const NESTED_NAME_ROWS: &[Row] = &[
+    (
+        "cs",
+        "🔞",
+        "z'a:kaz fst'upu 'osoba:m ml'atSi:m 'osumna:tst l'et",
+        "zˈaːkaz fstˈupu ˈosobaːm mlˈatʃiːm ˈosumnaːtst lˈet",
+        127946,
+        0xe91e_d690_dcb6_2b86,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "es",
+        "🕐",
+        "'uno 'em p'unto",
+        "ˈuno ˈem pˈunto",
+        46518,
+        0x57e0_783b_4c58_fffd,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "cmn",
+        "☀",
+        "th'ai51_| j'iA35N_|",
+        "thˈai5 jˈiɑɜŋ",
+        40106,
+        0x33b6_532d_598d_ad7b,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "cmn",
+        "☀☁",
+        "th'ai51_| j'iA35N_| j'y@35n_|",
+        "thˈai5 jˈiɑɜŋ jˈyəɜn",
+        51664,
+        0xa82b_5842_b8e8_3f1e,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "cmn",
+        "⏭",
+        "S;'iA51_| ji51s.'ou214_|",
+        "ɕˈiɑ5 ji5s.ˈou2",
+        47254,
+        0x46ba_ab21_d370_ec6c,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "de",
+        "🔟",
+        "t'aste: ts'e:n",
+        "tˈasteː tsˈeːn",
+        48076,
+        0x50b2_642b_b960_ae7c,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "de",
+        "🕙",
+        "ts'e:n _!'u:r",
+        "tsˈeːn ˈuːɾ",
+        41814,
+        0x4310_27cc_275a_2bde,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "et",
+        "🔞",
+        "'alla k'aheks,ateist k'e:latud",
+        "ˈalla kˈaheksˌateist kˈeːlatud",
+        96062,
+        0x42f4_504f_f252_69d3,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "el",
+        "🥇",
+        "met'al^o 'ena T'esis",
+        "metˈaʎo ˈena θˈesis",
+        62856,
+        0xdd32_9057_105c_b57c,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "cmn",
+        "💯",
+        "ji51p'ai21_| f'@55n_|",
+        "ji5pˈai2 fˈə5n",
+        43874,
+        0x55f4_eaa0_5056_f286,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "🕙",
+        "d_z'u_!",
+        "dzˈɯᵝ",
+        28836,
+        0x6354_22d6_0c08_3d9e,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "💯",
+        ",it_si_!C'aku",
+        "ˌitsiçˈäkɯᵝ",
+        43982,
+        0x29ed_21e3_8e49_1e65,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "🔞",
+        "d_zu_!h'at_si_!",
+        "dzɯᵝhˈätsi",
+        42422,
+        0xd43b_30b3_9670_1114,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ti",
+        "♉",
+        "X'ademit'i",
+        "χˈademitˈi",
+        47202,
+        0x20fe_e16a_95a9_7fa1,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "sd",
+        "🕢",
+        "s'at:a",
+        "sˈatːa",
+        33198,
+        0x4e58_90c3_7ede_da7d,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "quc",
+        "☀",
+        "q 'ih",
+        "q ˈih",
+        26270,
+        0xba51_6aa1_a5f3_2b69,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "quc",
+        "😀",
+        "kts'e n p,alah'ah",
+        "ktsˈe n pˌalahˈah",
+        56072,
+        0xd80a_2a13_ff6e_a35a,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "el",
+        "🇸🇲",
+        "sim'e 'ajos mar'inos",
+        "simˈe ˈajos marˈinos",
+        59684,
+        0x5f79_8f39_8472_1b8f,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "el",
+        "🇳🇫",
+        "sim'ea n'isos n'orfolk",
+        "simˈea nˈisos nˈorfolk",
+        67748,
+        0x4adc_0aee_3d3f_a412,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "it",
+        "🆙",
+        "pUls'ante",
+        "pʊlsˈante",
+        39212,
+        0x9f56_11b0_4033_b5a9,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "da",
+        "🆒",
+        "s,e,o,o'El kn'Ap",
+        "sˌeˌoˌoˈɛl knˈɑp",
+        46730,
+        0xb84d_8b0e_05df_60ad,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "tr",
+        "🆔",
+        ",@d'E dy:mes'I",
+        "ˌɯdˈɛ dyːmesˈɪ",
+        50936,
+        0x2a56_5a00_1685_8566,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "qu",
+        "🆒",
+        "ts,a:,o:,o:l'a: n^it'ina",
+        "tsˌaːˌoːˌoːlˈaː ɲitˈina",
+        66836,
+        0x49fa_1794_9a27_723f,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ca",
+        "©",
+        "d**'Edz D'e @wt'o2",
+        "dɾˈɛdz ðˈe əwtˈo",
+        48508,
+        0x8dd0_9544_1ace_33e4,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "pap",
+        "😀",
+        "k'aRa d'i sm'ile",
+        "kˈara dˈi smˈile",
+        49342,
+        0xf0d5_a0d0_fcbf_37cc,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ia",
+        "😀",
+        "vis'aZe k'on gR'ande suR'iso",
+        "visˈaʒe kˈon ɡrˈande surˈiso",
+        80922,
+        0xab55_e9cc_c846_fc72,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "lij",
+        "😀",
+        "muR'iN k u Rj'e f'O:Rte",
+        "murˈiŋ k u rjˈe fˈɔːrte",
+        70876,
+        0x7af4_f63a_20b7_c5b7,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+#[test]
+fn a_word_of_a_name_is_read_like_any_other_word() {
+    assert_rows(NESTED_NAME_ROWS, |row| row.7);
+}
+
+// Values from C f0fb11a8: the name opens in another language and goes on, so C reads each
+// character of the symbol by its own name.
+const SPLIT_SYMBOL_ROWS: &[Row] = &[
+    (
+        "ps",
+        "🇸🇦",
+        "l'et@_|j'aw_|'ef_|j'aw_|'ef_|'at@_: l'et@_|j'aw_|'ef_|j'aw_|'i:_|Sp'aQ_:",
+        "lˈetəjˈawˈefjˈawˈefˈatə lˈetəjˈawˈefjˈawˈiːʃpˈaʁ",
+        161858,
+        0xba38_bade_a5dd_3494,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ps",
+        "👨‍🍳",
+        "s,ar.a'i: p@Xla'i:",
+        "sˌaɽaˈiː pəχlaˈiː",
+        68272,
+        0x2fc9_d589_e282_94e9,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ps",
+        "a 👨‍🍳 b",
+        "_:(en)'eI(ps) s,ar.a'i: p@Xla'i: _:(en)b'i:(ps)",
+        "(en)ˈeɪ(ps) sˌaɽaˈiː pəχlaˈiː (en)bˈiː(ps)",
+        96472,
+        0x3c43_279b_11b0_1670,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "nl",
+        "dag 🇱🇨 dag",
+        "d'Ax s'imbo:l_|'e:n_|'Ef_|'e:n_|'Ef_|'e:n_: s'imbo:l_|'e:n_|'Ef_|'e:n_|'e:_|'Axt_: d'Ax",
+        "dˈɑx sˈimboːlˈeːnˈɛfˈeːnˈɛfˈeːn sˈimboːlˈeːnˈɛfˈeːnˈeːˈɑxt dˈɑx",
+        154478,
+        0x857c_0c4f_36ce_e81a,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ga",
+        "🧟‍♀",
+        "(en)z'0mbaI(ga) l'et@_|@d['o:_|@n'A:idZ_|@n'A:idZ_|d'i:_: k'o:@rh@ bu1'In;a#n",
+        "(en)zˈɒmbaɪ(ga) lˈetəəd̪ˈoːənˈɑːi̯dʒənˈɑːi̯dʒdˈiː kˈoːərhə bŭˈɪnʲɐn",
+        137576,
+        0xbe5c_b0b8_3cba_daa3,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+#[test]
+fn a_symbol_whose_name_opens_in_another_language_is_read_by_character() {
+    assert_rows(SPLIT_SYMBOL_ROWS, |row| row.7);
+}
+
+// Values from C f0fb11a8: these voices borrow the English name, and C reads only its first word.
+const BORROWED_NAME_ROWS: &[Row] = &[
+    (
+        "tn",
+        "🔟",
+        "_:(en)k'i:kap(tn)",
+        "(en)kˈiːkap(tn)",
+        39716,
+        0x8927_c4b4_a5e7_2122,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "tn",
+        "🟡",
+        "_:(en)j'EloU(tn)",
+        "(en)jˈɛləʊ(tn)",
+        32324,
+        0x1073_b437_070a_d25a,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ug",
+        "x 🥰 y",
+        "X _:(en)sm'aIlIN(ug) j",
+        "χ (en)smˈaɪlɪŋ(ug) j",
+        46682,
+        0xec42_2cc7_e4ba_f4ff,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+#[test]
+fn a_borrowed_name_is_read_up_to_its_first_word() {
+    assert_rows(BORROWED_NAME_ROWS, |row| row.7);
+}
+
+// Values from C f0fb11a8: a symbol with a soundless name is still a word, so a bracket before it pauses.
+const PAUSE_BEFORE_SILENT_NAME_ROWS: &[Row] = &[
+    (
+        "ja",
+        ")☃",
+        "_:_:",
+        "",
+        18122,
+        0x1498_f3e9_9b16_0e8d,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "a )☃",
+        "_:(en)'eI(ja)_:_:",
+        "(en)ˈeɪ(ja)",
+        31768,
+        0x3598_df16_8cbc_ead8,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "a ) ☃",
+        "_:(en)'eI(ja)_:_:",
+        "(en)ˈeɪ(ja)",
+        31768,
+        0x3598_df16_8cbc_ead8,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "a - ☃",
+        "_:(en)'eI(ja)_:_:",
+        "(en)ˈeɪ(ja)",
+        31768,
+        0x3598_df16_8cbc_ead8,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "a '☃",
+        "_:(en)'eI(ja)_:_:",
+        "(en)ˈeɪ(ja)",
+        31768,
+        0x3598_df16_8cbc_ead8,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "[[]] )☃",
+        "_:_:",
+        "",
+        18122,
+        0x1498_f3e9_9b16_0e8d,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "[[t]] )☃",
+        "t_:_:",
+        "t",
+        21604,
+        0x4940_958d_a1de_41ac,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "[[]] ) ☃",
+        "",
+        "",
+        13274,
+        0xc3bc_f1d6_f6c0_0dcd,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "[[t]] )©",
+        "t",
+        "t",
+        16756,
+        0xf08d_f290_0acb_bcac,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ja",
+        "a ☃",
+        "_:(en)'eI(ja)",
+        "(en)ˈeɪ(ja)",
+        26920,
+        0xef5d_7ce2_3e2b_c0d8,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+#[test]
+fn a_bracket_before_a_silent_symbol_name_pauses_like_c() {
+    assert_rows(PAUSE_BEFORE_SILENT_NAME_ROWS, |row| row.7);
+}
+
+const HYPHENATED_BRACKET_ROWS: &[Row] = &[
+    (
+        "en",
+        "(a)-(b)",
+        "_:_:a#_:_: b'i:",
+        "ɐ bˈiː",
+        38672,
+        0xa54b_bc51_cf43_e3ca,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "\"a\"-\"b\"",
+        "_:_:a#_:_: b'i:",
+        "ɐ bˈiː",
+        38672,
+        0xa54b_bc51_cf43_e3ca,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "es",
+        "a)-(b",
+        "a_:_: b'e",
+        "a bˈe",
+        31144,
+        0x7ab7_4c57_a15e_1941,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "es",
+        "b )-(-)a",
+        "b'e_:_: 'a",
+        "bˈe ˈa",
+        31904,
+        0x07a4_80a0_14da_6245,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "b (-(‘a",
+        "b'i:_:_: 'eI",
+        "bˈiː ˈeɪ",
+        37194,
+        0x676d_21e2_814b_29c5,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "es",
+        "[[]] )-(a",
+        "_:_:'a",
+        "ˈa",
+        26116,
+        0x443b_40d8_4998_139e,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+#[test]
+fn brackets_with_a_hyphen_between_them_share_one_pause_like_c() {
+    assert_rows(HYPHENATED_BRACKET_ROWS, |row| row.7);
+}
+
+const CLAUSE_MARK_BETWEEN_BRACKETS_ROWS: &[Row] = &[
+    (
+        "es",
+        "(,(a",
+        "_:_:'a",
+        "ˈa",
+        26116,
+        0x443b_40d8_4998_139e,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "es",
+        "(!(a",
+        "_:_:'a",
+        "ˈa",
+        26116,
+        0x443b_40d8_4998_139e,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "es",
+        "(…(a",
+        "_:_:'a",
+        "ˈa",
+        26116,
+        0x443b_40d8_4998_139e,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "es",
+        "(;-(a",
+        "_:_:'a",
+        "ˈa",
+        26116,
+        0x443b_40d8_4998_139e,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "es",
+        "(,) a",
+        "_:_:'a",
+        "ˈa",
+        26116,
+        0x443b_40d8_4998_139e,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "(:)-(a",
+        "k'oUl@n_:_: 'eI",
+        "kˈəʊlən ˈeɪ",
+        46110,
+        0xe722_2be5_e4b6_8fb3,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "es",
+        "(.(a",
+        "_:_:_:_:'a",
+        "ˈa",
+        30964,
+        0xd0e4_cf27_a638_56de,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "es",
+        "(!, (a",
+        "_:_:_:_:'a",
+        "ˈa",
+        30964,
+        0xd0e4_cf27_a638_56de,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "—’ a",
+        "_:_:'eI",
+        "ˈeɪ",
+        28530,
+        0x0791_f834_5682_bcfc,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "—) a",
+        "_:_:'eI",
+        "ˈeɪ",
+        28530,
+        0x0791_f834_5682_bcfc,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "—-(a",
+        "_:_:'eI",
+        "ˈeɪ",
+        28530,
+        0x0791_f834_5682_bcfc,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+#[test]
+fn brackets_with_a_clause_mark_between_them_before_any_word_share_one_pause_like_c() {
+    assert_rows(CLAUSE_MARK_BETWEEN_BRACKETS_ROWS, |row| row.7);
 }

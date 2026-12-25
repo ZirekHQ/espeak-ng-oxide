@@ -64,6 +64,74 @@ fn catalogue_names_that_share_a_language_keep_their_own_dictrules() {
     );
 }
 
+/// A data directory with English and one voice file whose name has no dictionary.
+fn data_with_custom_voice(dir: &std::path::Path, extra_line: &str) {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("espeak-ng-data");
+    let data = dir.join("espeak-ng-data");
+    std::fs::create_dir_all(data.join("lang/gmw")).expect("create lang");
+    std::fs::create_dir_all(data.join("voices/test")).expect("create voices");
+    for file in [
+        "phontab",
+        "phonindex",
+        "phondata",
+        "intonations",
+        "en_dict",
+        "lang/gmw/en",
+    ] {
+        std::fs::copy(repo.join(file), data.join(file)).expect(file);
+    }
+    std::fs::write(
+        data.join("voices/test/customvoice"),
+        format!("name Testvoice\nlanguage en 9\n{extra_line}\n"),
+    )
+    .expect("write voice");
+}
+
+#[test]
+fn a_custom_voice_without_its_own_dictionary_speaks_its_language() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
+        return;
+    }
+    for extra_line in ["pitch 90 120", "dictrules 3"] {
+        let dir = Scratch::new();
+        data_with_custom_voice(&dir, extra_line);
+        let out = cli::espeak_cli()
+            .env("ESPEAK_DATA_PATH", dir.join("espeak-ng-data"))
+            .args(["-q", "-x", "-v", "Testvoice", "--", "hello"])
+            .output()
+            .expect("run");
+        assert!(out.status.success(), "{extra_line}: {out:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim(),
+            "h@l'oU",
+            "{extra_line}"
+        );
+    }
+}
+
+#[test]
+fn a_custom_voice_keeps_its_pitch_however_it_is_named() {
+    if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {
+        return;
+    }
+    let dir = Scratch::new();
+    data_with_custom_voice(&dir, "pitch 90 120");
+    let path = dir.join("custom.wav");
+    let want = (42_918, 0xacbf_723f_ab74_55b4);
+    for voice in ["Testvoice", "customvoice", "test/customvoice"] {
+        let status = cli::espeak_cli()
+            .env("ESPEAK_DATA_PATH", dir.join("espeak-ng-data"))
+            .args(["-v", voice, "-w"])
+            .arg(&path)
+            .args(["--", "Hello there."])
+            .status()
+            .expect("run");
+        assert!(status.success(), "{voice}");
+        let bytes = std::fs::read(&path).expect("read wav");
+        assert_eq!((bytes.len(), fnv::fnv1a(&bytes)), want, "{voice}");
+    }
+}
+
 #[test]
 fn the_pitch_range_option_changes_the_audio_as_in_c() {
     if repo_data::load(|dir| std::fs::metadata(dir.join("en_dict"))).is_none() {

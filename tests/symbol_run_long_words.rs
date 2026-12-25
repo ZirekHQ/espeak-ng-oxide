@@ -11,10 +11,10 @@
 // C's N_WORD_BYTES (160) limit shows only with two-byte letters in the languages where an
 // accented Latin letter has no rule of its own (tr, th, he, ...).  A word of 80 "é" (160
 // bytes) is read whole and a word of 81 or more is cut to those 80; with N_WORD_BYTES of
-// 100 C already cuts at 50.  `BOUNDARY_ROWS` pin the rows up to 160 bytes, which Rust
-// reads like C.  `CUT_ROWS` pin the cut above 160 bytes, which Rust does not make: it
-// reads the whole word (ignored until the difference is fixed).  Rust's own `N_WORD_BYTES`
-// only gates the dictionary lookup, so changing it moves none of these rows.
+// 100 C already cuts at 50.  `BOUNDARY_ROWS` pin the rows up to 160 bytes.  `CUT_ROWS` pin
+// the cut above 160 bytes: C's `TranslateRules` restores only the first 159 bytes of the
+// word it folded, so the word handed on keeps the folded tail, and in th and he the
+// language switch reads those bytes, a stray continuation byte included.
 //
 // Each row is (language, text before the word, filler, filler count, text after the word,
 // byte length of the output including its newline, FNV-1a 64 of that output): the
@@ -123,9 +123,17 @@ const CUT_ROWS: &[Row] = &[
     ("th", "", "é", 81, "", 328, 0x6272f5e8492db71f),
     ("th", "x //", "é", 81, "// y", 368, 0x410d796dbc19c3fe),
     ("th", "a :// ", "é", 81, "", 358, 0x2ba9615412cd5187),
+    ("th", "", "é", 82, "", 328, 0x74d4e1658209a1b7),
+    ("th", "x //", "é", 82, "// y", 368, 0x5f988b71dd7ca5c6),
+    ("th", "", "é", 100, "", 363, 0x505e5ed67748072f),
+    ("th", "x //", "é", 100, "// y", 403, 0x75c8bb80e60e9e96),
     ("he", "", "é", 81, "", 328, 0xd299f8882c983b80),
     ("he", "x //", "é", 81, "// y", 368, 0xdc54c5c70f5d953d),
     ("he", "a :// ", "é", 81, "", 358, 0xe617f477d0b7a468),
+    ("he", "", "é", 82, "", 328, 0xda56f37c048442b8),
+    ("he", "x //", "é", 82, "// y", 368, 0x44baa84f0ae3e065),
+    ("he", "", "é", 100, "", 363, 0x40bea27d736b1d70),
+    ("he", "x //", "é", 100, "// y", 403, 0x5b19d968dae63595),
 ];
 
 fn cli_output(lang: &str, text: &str) -> Option<String> {
@@ -145,7 +153,6 @@ fn two_byte_letter_words_up_to_the_word_limit_read_as_in_c() {
 }
 
 #[test]
-#[ignore = "Rust does not cut a word at C's N_WORD_BYTES (160 bytes), issue #27; see the header"]
 fn two_byte_letter_words_beyond_the_word_limit_are_cut_as_in_c() {
     check(CUT_ROWS);
 }

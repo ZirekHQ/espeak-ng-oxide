@@ -17,7 +17,7 @@ mod repo_data;
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 
-use mask_rows::{assert_rows, Row, ALL, IPA, X};
+use mask_rows::{assert_rows, Row, ALL};
 
 const ROWS: &[Row] = &[
     ("en", "~ ~ ~ ~. ~ ~ ~ ~", "t'Ild@ t'Ild@ t'Ild@", "tˈɪldə tˈɪldə tˈɪldə", 62118, 0x33fbba39824cf1c3, 0x628b1a85137e096c, ALL),
@@ -94,7 +94,7 @@ const ROWS: &[Row] = &[
     ("ru", "~.\n\n~", "t;'ilda#\nt;'ilda#", "tʲˈiɭda\ntʲˈiɭda", 58162, 0x099f240fe71e50da, 0x6a948c83a47c6677, ALL),
     ("ru", "². ~", "dv'A\nt;'ilda#", "dvˈɑ\ntʲˈiɭda", 49538, 0xecd0be2a4d2cef36, 0xd10a6d973f824d66, ALL),
     ("ru", "Hi. . ?~", "(en)h'aI(ru)\nt;'ilda#", "(en)hˈaɪ(ru)\ntʲˈiɭda", 52668, 0x89dd189d063eca3f, 0x48ac729d482e5a12, ALL),
-    ("ru", "Mr. . ?~", "(en)m'Ist3(ru)\nt;'ilda#", "(en)mˈɪstə(ru)\ntʲˈiɭda", 39920, 0x9b0b2d3827d82595, 0xb2ae07222a194890, X | IPA),
+    ("ru", "Mr. . ?~", "(en)m'Ist3(ru)\nt;'ilda#", "(en)mˈɪstə(ru)\ntʲˈiɭda", 39920, 0x9b0b2d3827d82595, 0xb2ae07222a194890, ALL),
     ("ru", "~.", "t;'ilda#", "tʲˈiɭda", 24088, 0x6eee9d313d1566a1, 0x97e4ea6ce5c4cb90, ALL),
     ("ru", "+.", "pl;'u\"s", "pɭʲˈu\"s", 29310, 0xbb1df1fada658c5a, 0x7af3360088b2a157, ALL),
     ("ru", "/ .  ...", "kV#s'Aja tS;irt'A", "kʌsˈɑja tʃʲirtˈɑ", 44168, 0xb9196caa8c024d18, 0xe8b7c9bf5a6e2978, ALL),
@@ -109,18 +109,18 @@ const ROWS: &[Row] = &[
     ("ja", "~.", "(en)t'Ild@(ja)", "(en)tˈɪldə(ja)", 32384, 0xb4915f89ed1ee553, 0xc152c9186b77b531, ALL),
     ("ja", "+.", "(en)pl'Vs(ja)", "(en)plˈʌs(ja)", 30124, 0xba5c9b8fb1584f4e, 0xc013c64e877fb116, ALL),
     ("ja", "/ .  ...", "(en)sl'aS(ja)", "(en)slˈaʃ(ja)", 30370, 0xed65d042a40591fe, 0x49b74bd5e029c38f, ALL),
-    ("cmn", "~ ~ ~ ~. ~ ~ ~ ~", "(en)t'I55ld@55_| t'I55ld@55_| t'I55ld@55_| t'I55ld@55_| t'I55ld@55_| t'I55ld@55_| t'I55ld@55_| t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5(cmn)", 134920, 0x08ed4f62e54d8a5e, 0x99c03ab27b987044, X | IPA),
-    ("cmn", ". ~", "(en)t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5(cmn)", 30308, 0x59d346affd522f68, 0x87f6a17bd6d3213f, X | IPA),
-    ("cmn", "Hi. . ~", "(en)h'aI55(cmn)_|\n(en)t'I55ld@55(cmn)_|", "(en)hˈaɪ5(cmn)\n(en)tˈɪ5ldə5(cmn)", 53728, 0xf518681ca6ff3125, 0x40a3eab339a73679, X | IPA),
-    ("cmn", "~. ?", "(en)t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5(cmn)", 30308, 0x59d346affd522f68, 0x252e46fb2a5954fc, X | IPA),
-    ("cmn", "~.\n~", "(en)t'I55ld@55(cmn)_|\n(en)t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5(cmn)\n(en)tˈɪ5ldə5(cmn)", 60614, 0x69b579c77b0eca8a, 0x4c8f30670d2ba9b7, X | IPA),
-    ("cmn", "~.\n\n~", "(en)t'I55ld@55(cmn)_|\n(en)t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5(cmn)\n(en)tˈɪ5ldə5(cmn)", 70580, 0x863d92c0201be64a, 0x3e61b76bd8c09d36, X | IPA),
-    ("cmn", "². ~", "'@r51_|\n(en)t'I55ld@55(cmn)_|", "ˈər5\n(en)tˈɪ5ldə5(cmn)", 52758, 0xfb8f5ffc9fc7d56b, 0xa4257b5b8be24875, X | IPA),
-    ("cmn", "Hi. . ?~", "(en)h'aI55(cmn)_|\n(en)t'I55ld@55(cmn)_|", "(en)hˈaɪ5(cmn)\n(en)tˈɪ5ldə5(cmn)", 53728, 0xf518681ca6ff3125, 0xab54d3120704fea7, X | IPA),
-    ("cmn", "Mr. . ?~", "(en)m'I55st355(cmn)_|\n(en)t'I55ld@55(cmn)_|", "(en)mˈɪ5stəə(cmn)\n(en)tˈɪ5ldə5(cmn)", 46898, 0x3060bb6392b972c5, 0xcdf5f8d60abaf1f6, X | IPA),
-    ("cmn", "~.", "(en)t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5(cmn)", 30308, 0x59d346affd522f68, 0x547763670a0f1256, X | IPA),
-    ("cmn", "+.", "(en)pl'V55s(cmn)_|", "(en)plˈʌ5s(cmn)", 27836, 0xf15b60db2d3f65c8, 0x0b6724f48efdfaf9, X | IPA),
-    ("cmn", "/ .  ...", "(en)sl'a55S(cmn)_|", "(en)slˈa5ʃ(cmn)", 28106, 0x22e166ac6af49a38, 0xa9358157c6dfc0e5, X | IPA),
+    ("cmn", "~ ~ ~ ~. ~ ~ ~ ~", "(en)t'I55ld@55_| t'I55ld@55_| t'I55ld@55_| t'I55ld@55_| t'I55ld@55_| t'I55ld@55_| t'I55ld@55_| t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5 tˈɪ5ldə5(cmn)", 134920, 0x08ed4f62e54d8a5e, 0x99c03ab27b987044, ALL),
+    ("cmn", ". ~", "(en)t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5(cmn)", 30308, 0x59d346affd522f68, 0x87f6a17bd6d3213f, ALL),
+    ("cmn", "Hi. . ~", "(en)h'aI55(cmn)_|\n(en)t'I55ld@55(cmn)_|", "(en)hˈaɪ5(cmn)\n(en)tˈɪ5ldə5(cmn)", 53728, 0xf518681ca6ff3125, 0x40a3eab339a73679, ALL),
+    ("cmn", "~. ?", "(en)t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5(cmn)", 30308, 0x59d346affd522f68, 0x252e46fb2a5954fc, ALL),
+    ("cmn", "~.\n~", "(en)t'I55ld@55(cmn)_|\n(en)t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5(cmn)\n(en)tˈɪ5ldə5(cmn)", 60614, 0x69b579c77b0eca8a, 0x4c8f30670d2ba9b7, ALL),
+    ("cmn", "~.\n\n~", "(en)t'I55ld@55(cmn)_|\n(en)t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5(cmn)\n(en)tˈɪ5ldə5(cmn)", 70580, 0x863d92c0201be64a, 0x3e61b76bd8c09d36, ALL),
+    ("cmn", "². ~", "'@r51_|\n(en)t'I55ld@55(cmn)_|", "ˈər5\n(en)tˈɪ5ldə5(cmn)", 52758, 0xfb8f5ffc9fc7d56b, 0xa4257b5b8be24875, ALL),
+    ("cmn", "Hi. . ?~", "(en)h'aI55(cmn)_|\n(en)t'I55ld@55(cmn)_|", "(en)hˈaɪ5(cmn)\n(en)tˈɪ5ldə5(cmn)", 53728, 0xf518681ca6ff3125, 0xab54d3120704fea7, ALL),
+    ("cmn", "Mr. . ?~", "(en)m'I55st355(cmn)_|\n(en)t'I55ld@55(cmn)_|", "(en)mˈɪ5stəə(cmn)\n(en)tˈɪ5ldə5(cmn)", 46898, 0x3060bb6392b972c5, 0xcdf5f8d60abaf1f6, ALL),
+    ("cmn", "~.", "(en)t'I55ld@55(cmn)_|", "(en)tˈɪ5ldə5(cmn)", 30308, 0x59d346affd522f68, 0x547763670a0f1256, ALL),
+    ("cmn", "+.", "(en)pl'V55s(cmn)_|", "(en)plˈʌ5s(cmn)", 27836, 0xf15b60db2d3f65c8, 0x0b6724f48efdfaf9, ALL),
+    ("cmn", "/ .  ...", "(en)sl'a55S(cmn)_|", "(en)slˈa5ʃ(cmn)", 28106, 0x22e166ac6af49a38, 0xa9358157c6dfc0e5, ALL),
     ("ko", "~ ~ ~ ~. ~ ~ ~ ~", "(en)t'Ild@ t'Ild@ t'Ild@ t'Ild@ t'Ild@ t'Ild@ t'Ild@ t'Ild@(ko)", "(en)tˈɪldə tˈɪldə tˈɪldə tˈɪldə tˈɪldə tˈɪldə tˈɪldə tˈɪldə(ko)", 139494, 0x7dbe659528c5a7e5, 0x2aba6ec545a36e81, ALL),
     ("ko", ". ~", "(en)t'Ild@(ko)", "(en)tˈɪldə(ko)", 32596, 0xcd095f32665d0aaa, 0xef0fb8ccd65c3051, ALL),
     ("ko", "Hi. . ~", "(en)h'aI(ko)\n(en)t'Ild@(ko)", "(en)hˈaɪ(ko)\n(en)tˈɪldə(ko)", 61166, 0x45c5cef9a486af72, 0xa28f43fef7ace6bf, ALL),
@@ -129,7 +129,7 @@ const ROWS: &[Row] = &[
     ("ko", "~.\n\n~", "(en)t'Ild@(ko)\n(en)t'Ild@(ko)", "(en)tˈɪldə(ko)\n(en)tˈɪldə(ko)", 75160, 0xcaf68572315253d3, 0xa0776be6e84f1663, ALL),
     ("ko", "². ~", "'i_!\n(en)t'Ild@(ko)", "ˈi\n(en)tˈɪldə(ko)", 55874, 0xb09a40520e00f373, 0xac62a78f4444bf29, ALL),
     ("ko", "Hi. . ?~", "(en)h'aI(ko)\n(en)t'Ild@(ko)", "(en)hˈaɪ(ko)\n(en)tˈɪldə(ko)", 61166, 0x45c5cef9a486af72, 0xfe664ed3ef78e5d1, ALL),
-    ("ko", "Mr. . ?~", "(en)m'Ist3(ko)\n(en)t'Ild@(ko)", "(en)mˈɪstə(ko)\n(en)tˈɪldə(ko)", 49302, 0xc34f1eb17ed5572b, 0x2e394b545da18870, X | IPA),
+    ("ko", "Mr. . ?~", "(en)m'Ist3(ko)\n(en)t'Ild@(ko)", "(en)mˈɪstə(ko)\n(en)tˈɪldə(ko)", 49302, 0xc34f1eb17ed5572b, 0x2e394b545da18870, ALL),
     ("ko", "~.", "(en)t'Ild@(ko)", "(en)tˈɪldə(ko)", 32596, 0xcd095f32665d0aaa, 0x3e057ae561dd5808, ALL),
     ("ko", "+.", "(en)pl'Vs(ko)", "(en)plˈʌs(ko)", 30314, 0xd2d59be3e738c514, 0x59af12171fee2e92, ALL),
     ("ko", "/ .  ...", "(en)sl'aS(ko)", "(en)slˈaʃ(ko)", 30722, 0xceb1fa53867d0ea5, 0x0d9e0490a860493e, ALL),

@@ -109,6 +109,30 @@ fn inputs_count_event_offsets_from_the_first_input_with_and_without_the_post_pas
 }
 
 #[test]
+fn each_input_reports_its_own_marks_on_its_final_chunk() {
+    let mut e = engine();
+    e.set_markup(true);
+    let inputs: Vec<String> = (0..40)
+        .map(|i| format!("<mark name=\"m{i}\"/>Hello. <mark name=\"n{i}\"/>"))
+        .collect();
+    let mut per_input: Vec<Vec<String>> = vec![Vec::new()];
+    e.synth_streaming_inputs_with_events(&inputs, |_, fin, ev| {
+        let current = per_input.last_mut().expect("input");
+        current.extend(kinds(ev, mark).into_iter().map(String::from));
+        if fin {
+            per_input.push(Vec::new());
+        }
+        false
+    })
+    .expect("synth");
+    assert_eq!(per_input.pop(), Some(Vec::new()));
+    let expected: Vec<Vec<String>> = (0..40)
+        .map(|i| vec![format!("m{i}"), format!("n{i}")])
+        .collect();
+    assert_eq!(per_input, expected);
+}
+
+#[test]
 fn sample_rate_event_comes_once_per_voice_change() {
     let e = engine();
     let rate_events = |events: &[SynthEvent]| {

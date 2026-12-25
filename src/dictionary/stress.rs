@@ -8,6 +8,7 @@
 
 use crate::cast::{sat, wrap_i8, wrap_u8};
 use crate::phoneme::load::PhonemeData;
+use crate::phoneme::PHON_SCHWA;
 
 // ──────────────────────────────────────────────────────────────────────────────
 // Constants — mirror synthesize.h / phoneme.h
@@ -327,10 +328,10 @@ impl StressOpts {
         opts.stress_flags = stress_flags_for(primary);
         // `LOPT_REDUCE`.  Italian is the only language that sets bit 0
         // ("reduce vowels even if phonemes are specified in it_list");
-        // Bulgarian, Icelandic and Russian set bit 1.
+        // Bulgarian, Icelandic and `Translator_Russian` (Russian, Ukrainian) set bit 1.
         opts.reduce = match primary {
             "it" => 1,
-            "bg" | "is" | "ru" => 2,
+            "bg" | "is" | "ru" | "uk" => 2,
             _ => 0,
         };
 
@@ -431,7 +432,7 @@ impl StressOpts {
             "pl" => opts.regressive_voicing = 0x09, // propagates through liquids/nasals
             "ru" | "uk" => {
                 // `Translator_Russian`: `LOPT_REGRESSIVE_VOICING = 0x03`, and
-                // Russian additionally sets `LOPT_REDUCE = 2`.
+                // `LOPT_REDUCE = 2` (set above).
                 opts.regressive_voicing = 0x03;
             }
             // (Turkish used to get an invented "upgrade e→E, o→O under primary
@@ -793,6 +794,13 @@ pub fn set_word_stress(
             usize::MAX
         } else {
             N_WORD_PHONEMES
+        })
+        .map(|b| {
+            if phdata.get(b).is_some() {
+                b
+            } else {
+                PHON_SCHWA
+            }
         })
         .collect();
     phonetic.push(0);
@@ -1280,71 +1288,68 @@ pub fn set_word_stress(
         let is_vowel = !is_pause
             && (ph_type == PH_VOWEL && ph_flags & PH_NONSYLLABIC == 0 || syllabic_consonant);
 
-        if is_vowel {
-            debug_assert!(v <= vowel_count, "v={} vowel_count={}", v, vowel_count);
-            if v <= vowel_count {
-                let mut v_stress = at(&vowel_stress, v) as i32;
+        if is_vowel && v <= vowel_count {
+            let mut v_stress = at(&vowel_stress, v) as i32;
 
-                if v_stress <= STRESS_IS_UNSTRESSED as i32 {
-                    // Decide final stress level for weak/unstressed vowels
-                    if stressflags & S_FINAL_DIM != 0
-                        && v > 1
-                        && max_stress_final >= STRESS_IS_NOT_STRESSED as i32
-                        && v == vowel_count - 1
-                    {
-                        v_stress = STRESS_IS_DIMINISHED as i32;
-                    } else if stressflags & S_NO_DIM != 0
-                        || v == 1
-                        || v == vowel_count - 1
-                        || (v == vowel_count - 2
-                            && at(&vowel_stress, vowel_count - 1) <= STRESS_IS_UNSTRESSED)
-                    {
-                        v_stress = STRESS_IS_UNSTRESSED as i32;
-                    } else {
-                        // Unstressed internal syllable
-                        let prev_vs = at(&vowel_stress, v - 1) as i32;
-                        if prev_vs < STRESS_IS_DIMINISHED as i32 || stressflags & S_MID_DIM == 0 {
-                            v_stress = STRESS_IS_DIMINISHED as i32;
-                            set_at(&mut vowel_stress, v, STRESS_IS_DIMINISHED);
-                        }
-                    }
-                }
-
-                // Emit stress marker if needed
-                // Emit if DIMINISHED (0) or > UNSTRESSED (1)
-                let own_mark = (v_stress == STRESS_IS_DIMINISHED as i32
-                    || v_stress > STRESS_IS_UNSTRESSED as i32)
-                    .then(|| stress_phoneme(v_stress));
-                // A syllabic consonant does not consume the stress that was
-                // pending for it: the next syllable without a mark of its own
-                // takes it too.
-                let mark = own_mark.or(carried_stress);
-                if let Some(m) = mark {
-                    output.push(m);
-                }
-                carried_stress = (syllabic_consonant && ph_type != PH_VOWEL)
-                    .then_some(mark)
-                    .flatten();
-
-                // `LOPT_IT_LENGTHEN`: drop the `:` that follows a vowel which is
-                // not stressed enough to keep it.  Slovenian's rules give every
-                // `o` a length mark; only the stressed one keeps it
-                // (`d'O:bRO`, not `d'O:bRO:`).
-                if opts.opt_length & 1 != 0
-                    && phonetic_slice.get(pi) == Some(&crate::phoneme::PHON_LENGTHEN)
+            if v_stress <= STRESS_IS_UNSTRESSED as i32 {
+                // Decide final stress level for weak/unstressed vowels
+                if stressflags & S_FINAL_DIM != 0
+                    && v > 1
+                    && max_stress_final >= STRESS_IS_NOT_STRESSED as i32
+                    && v == vowel_count - 1
                 {
-                    let shorten = if opts.opt_length & 0x10 != 0 {
-                        v != ms_posn
-                    } else {
-                        v_stress < STRESS_IS_PRIMARY as i32
-                    };
-                    if shorten {
-                        pi += 1;
+                    v_stress = STRESS_IS_DIMINISHED as i32;
+                } else if stressflags & S_NO_DIM != 0
+                    || v == 1
+                    || v == vowel_count - 1
+                    || (v == vowel_count - 2
+                        && at(&vowel_stress, vowel_count - 1) <= STRESS_IS_UNSTRESSED)
+                {
+                    v_stress = STRESS_IS_UNSTRESSED as i32;
+                } else {
+                    // Unstressed internal syllable
+                    let prev_vs = at(&vowel_stress, v - 1) as i32;
+                    if prev_vs < STRESS_IS_DIMINISHED as i32 || stressflags & S_MID_DIM == 0 {
+                        v_stress = STRESS_IS_DIMINISHED as i32;
+                        set_at(&mut vowel_stress, v, STRESS_IS_DIMINISHED);
                     }
                 }
-
-                v += 1;
             }
+
+            // Emit stress marker if needed
+            // Emit if DIMINISHED (0) or > UNSTRESSED (1)
+            let own_mark = (v_stress == STRESS_IS_DIMINISHED as i32
+                || v_stress > STRESS_IS_UNSTRESSED as i32)
+                .then(|| stress_phoneme(v_stress));
+            // A syllabic consonant does not consume the stress that was
+            // pending for it: the next syllable without a mark of its own
+            // takes it too.
+            let mark = own_mark.or(carried_stress);
+            if let Some(m) = mark {
+                output.push(m);
+            }
+            carried_stress = (syllabic_consonant && ph_type != PH_VOWEL)
+                .then_some(mark)
+                .flatten();
+
+            // `LOPT_IT_LENGTHEN`: drop the `:` that follows a vowel which is
+            // not stressed enough to keep it.  Slovenian's rules give every
+            // `o` a length mark; only the stressed one keeps it
+            // (`d'O:bRO`, not `d'O:bRO:`).
+            if opts.opt_length & 1 != 0
+                && phonetic_slice.get(pi) == Some(&crate::phoneme::PHON_LENGTHEN)
+            {
+                let shorten = if opts.opt_length & 0x10 != 0 {
+                    v != ms_posn
+                } else {
+                    v_stress < STRESS_IS_PRIMARY as i32
+                };
+                if shorten {
+                    pi += 1;
+                }
+            }
+
+            v += 1;
         }
 
         // Preserve END_WORD (||) markers — used for word-boundary spacing in numbers.

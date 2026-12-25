@@ -31,6 +31,11 @@ pub struct Settings {
     pub data_dir: PathBuf,
     pub voice: String,
     pub voice_file: Option<VoiceEntry>,
+    /// Set while `voice` is one a `<voice>` in an earlier call's text left in effect.
+    pub markup_voice: Option<MarkupVoice>,
+    /// Bumped on every voice selection, so a call can tell whether a callback selected one while
+    /// it delivered audio.
+    pub voice_seq: u64,
     /// What `espeak_GetCurrentVoice` reports once a voice has been selected.
     pub current: Option<VoiceEntry>,
     pub params: [i32; N_SPEECH_PARAM],
@@ -52,6 +57,18 @@ pub struct Settings {
     pub written_at: [u64; N_SPEECH_PARAM],
     /// C's `option_phoneme_input`: the last synthesis call's `espeakPHONEMES` flag.
     pub phoneme_input: bool,
+    /// C's `SetParameter(espeakRATE)` ran after the current voice was selected: by
+    /// `espeak_SetParameter` or by `espeak_Cancel`, which sets every parameter again.
+    pub rate_after_voice: bool,
+}
+
+/// The voice C's `LoadVoiceVariant` loaded for a `<voice>` and that stays in effect after the call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarkupVoice {
+    /// The voice selected through the API, to which closing tags in later calls go back.
+    pub selected: String,
+    /// The voice file, with any `+variant`.
+    pub id: String,
 }
 
 /// What the engine must replay to reach C's state after `espeak_SetParameter(espeakINTONATION)`.
@@ -74,6 +91,8 @@ impl Settings {
             data_dir,
             voice: "en".to_string(),
             voice_file: None,
+            markup_voice: None,
+            voice_seq: 0,
             current: None,
             params: PARAM_DEFAULTS,
             punct_list: Vec::new(),
@@ -83,6 +102,7 @@ impl Settings {
             params_seq: 0,
             written_at: [0; N_SPEECH_PARAM],
             phoneme_input: false,
+            rate_after_voice: false,
         }
     }
 
@@ -113,6 +133,7 @@ impl Settings {
         };
         let changed = self.params.get(index) != Some(&new_value);
         self.params[index] = new_value;
+        self.rate_after_voice |= index == PARAM_RATE;
         if Self::reaches_running_call(index) && (changed || Self::resets_embedded_value(index)) {
             self.params_seq = self.params_seq.wrapping_add(1);
             self.written_at[index] = self.params_seq;
@@ -198,6 +219,9 @@ impl Settings {
             (None, None) => {}
         }
         self.intonation_seq = self.intonation_seq.wrapping_add(1);
+        self.voice_seq = self.voice_seq.wrapping_add(1);
+        self.markup_voice = None;
+        self.rate_after_voice = false;
         true
     }
 
@@ -222,8 +246,15 @@ impl Settings {
     pub fn build_engine(&self) -> espeak_ng::Result<EspeakNg> {
         let mut engine = EspeakNg::with_data_dir(&self.voice, &self.data_dir)?;
         engine.set_voice_file(self.voice_file.clone());
-        // Take the shared state first: `set_parameter` and `set_intonation_state` clear the
-        // `group_dropped` marker a `<voice>` left, and a later `set_globals` would put it back.
+        if let Some(left) = &self.markup_voice {
+            engine.set_voice_left_by_markup(&left.selected, &left.id);
+        }
+        // Before the shared state: a rate set here would count as a new `espeak_SetParameter`
+        // and drop the speed the last call carried.
+        self.set_speech_params(&mut engine);
+        // Take the shared state before the intonation: `set_parameter` and `set_intonation_state`
+        // clear the `group_dropped` marker a `<voice>` left, and a later `set_globals` would put
+        // it back.
         engine.set_globals(process_globals());
         if let Some(i) = self.intonation {
             engine.set_parameter(Parameter::Intonation, self.params[PARAM_INTONATION]);
@@ -232,7 +263,7 @@ impl Settings {
         // `Settings` carries the flags a call's markup left, so the engine's copy in the shared
         // state must not shadow what `espeak_SetParameter` or a voice selection sets later.
         process_globals().take_tone_flags();
-        self.set_speech_params(&mut engine);
+        engine.set_rate_after_voice(self.rate_after_voice);
         engine.set_punctuation_list(self.punct_chars());
         engine.set_voice_pitch(self.voice_file.as_ref().and_then(|v| v.pitch));
         engine.set_phoneme_events(
@@ -297,6 +328,8 @@ mod tests {
                 clause_tone_flags: vec![None; switched.len()],
                 voice_switched: switched.iter().any(|&s| s),
                 clause_voice_switched: switched,
+                ending_voice: None,
+                clause_voices: Vec::new(),
             }),
         }
     }

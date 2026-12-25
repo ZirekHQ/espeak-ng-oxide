@@ -204,6 +204,9 @@ pub(super) fn codes_to_ipa_with(
     // The table the codes that follow belong to; `None` = the clause's own.
     let mut switched: Option<String> = None;
     for (i, pc) in codes.iter().enumerate() {
+        if pc.ends_word_before_sourceless(codes.get(i + 1..).unwrap_or_default()) {
+            continue;
+        }
         match &pc.marker {
             Some(CodeMarker::Punctuation(c)) => writer.punctuation(*c),
             Some(CodeMarker::LangSwitch(target)) => {
@@ -335,15 +338,15 @@ impl<'a> IpaWriter<'a> {
 
     fn code(&mut self, i: usize, pc: &PhonemeCode, segment: &PhonemeData) {
         if pc.is_boundary || pc.code == PHON_END_WORD {
-            self.word_break(i, pc);
+            self.word_break(pc);
             return;
         }
         match pc.code {
             PHON_STRESS_P | PHON_STRESS_P2 | PHON_STRESS_TONIC => {
                 self.pending_stress.push('\u{2c8}')
             }
-            PHON_STRESS_2 | PHON_STRESS_3 => self.pending_stress.push('\u{2cc}'),
-            PHON_STRESS_U | PHON_STRESS_PREV | PHON_STRESS_D => {}
+            PHON_STRESS_2 | PHON_STRESS_3 | PHON_STRESS_PREV => self.pending_stress.push('\u{2cc}'),
+            PHON_STRESS_U | PHON_STRESS_D => {}
             0 => {}
             code => {
                 let phdata = super::table_for_code(segment, self.phdata, pc);
@@ -352,13 +355,13 @@ impl<'a> IpaWriter<'a> {
         }
     }
 
-    fn word_break(&mut self, i: usize, pc: &PhonemeCode) {
+    fn word_break(&mut self, pc: &PhonemeCode) {
         self.out.push_str(&std::mem::take(&mut self.pending_stress));
         self.after_word_break = true;
         if pc.is_boundary && pc.code == 0 && pc.clause_char.is_some() {
             self.clause_end(pc);
         } else {
-            self.word_gap(i);
+            self.word_gap();
         }
     }
 
@@ -376,8 +379,8 @@ impl<'a> IpaWriter<'a> {
         self.leading_pause = false;
     }
 
-    fn word_gap(&mut self, i: usize) {
-        let line_blank = line_is_blank(&self.out, self.codes.get(..i).unwrap_or_default());
+    fn word_gap(&mut self) {
+        let line_blank = line_is_blank(&self.out);
         // A word that is only pauses still takes its space in C, so
         // mark it to survive the collapsing of doubled spaces below.
         if self.pause_only_word && self.out.ends_with(' ') {
@@ -414,7 +417,7 @@ impl<'a> IpaWriter<'a> {
         }
         let n = self.rank.get(i).copied().unwrap_or(usize::MAX);
         let nb = neighbours_at(self.codes, &self.real, &self.starts, n, phdata);
-        self.track_pause(i, code, phdata);
+        self.track_pause(code, phdata);
         let name = phoneme_ipa_name(self.last_sound.as_ref(), code, phdata, segment, &nb);
         if code != PHON_SYLLABIC && code != PHON_LENGTHEN {
             self.last_sound = Some((code, nb));
@@ -422,7 +425,7 @@ impl<'a> IpaWriter<'a> {
         self.write_name(&name);
     }
 
-    fn track_pause(&mut self, i: usize, code: u8, phdata: &PhonemeData) {
+    fn track_pause(&mut self, code: u8, phdata: &PhonemeData) {
         let is_pause = phdata
             .get(code)
             .is_some_and(|p| p.typ == crate::phoneme::PH_PAUSE);
@@ -430,7 +433,7 @@ impl<'a> IpaWriter<'a> {
         // writes a space before every one but the clause's first.  A
         // silent pause at the clause start is that first phoneme, so a
         // word break after it (a Dutch number word) still gets its space.
-        if is_pause && line_is_blank(&self.out, self.codes.get(..i).unwrap_or_default()) {
+        if is_pause && line_is_blank(&self.out) {
             self.leading_pause = true;
         }
         self.pause_only_word |= self.out.ends_with(' ') && is_pause;
@@ -559,16 +562,12 @@ fn finish_ipa_lines(
     )
 }
 
-/// Whether the last line of `out` holds nothing, or only the word spaces of the silent word
-/// that a fullwidth bracket in `before` stands for.
-fn line_is_blank(out: &str, before: &[PhonemeCode]) -> bool {
-    let fullwidth = |k: &PhonemeCode| matches!(k.marker, Some(CodeMarker::Punctuation(p)) if super::is_fullwidth_bracket(p));
-    let line = match out.chars().next_back() {
-        None | Some('\n') => "",
-        Some(' ') => out.rsplit('\n').next().unwrap_or_default(),
-        Some(_) => return false,
-    };
-    line.is_empty() || line.chars().all(|c| c == ' ') && before.iter().any(fullwidth)
+/// Whether the last line of `out` holds nothing but word spaces.
+fn line_is_blank(out: &str) -> bool {
+    matches!(
+        out.trim_end_matches(' ').chars().next_back(),
+        None | Some('\n')
+    )
 }
 
 /// The neighbour context for the phoneme that is `real[n]`, built the same way
