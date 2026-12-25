@@ -334,6 +334,7 @@ struct ListBuilder<'a> {
     carried: u8,
     split_word: bool,
     held: u8,
+    onset: Option<usize>,
 }
 
 impl<'a> ListBuilder<'a> {
@@ -365,6 +366,7 @@ impl<'a> ListBuilder<'a> {
             carried: 0,
             split_word: false,
             held: 0,
+            onset: None,
         }
     }
 
@@ -398,8 +400,10 @@ impl<'a> ListBuilder<'a> {
             CodeMarker::Embedded(cmd) => self.pending.push(*cmd),
             CodeMarker::PromotedTonic(original) => self.promoted = Some(*original),
             CodeMarker::InsertedPause(units) => self.inserted = Some(*units),
+            CodeMarker::Appended => self.inserted = Some(0),
             CodeMarker::LangSwitch(lang) => self.switch_language(idx, lang),
             CodeMarker::SyllabicAfterVowel(before) => self.lower_vowel(*before),
+            CodeMarker::Syllabic => self.syllabify_last(),
             _ => {}
         }
     }
@@ -507,6 +511,10 @@ impl<'a> ListBuilder<'a> {
     fn lower_vowel(&mut self, before: Option<u8>) {
         if let Some(last) = self.list.last() {
             self.held = before.unwrap_or(last.stresslevel);
+            let onset = self.onset.filter(|_| before.is_some());
+            if let Some(consonant) = onset.and_then(|i| self.list.get_mut(i)) {
+                consonant.held_stress = self.held;
+            }
             self.syllabify_last();
         }
     }
@@ -520,8 +528,9 @@ impl<'a> ListBuilder<'a> {
             return;
         }
         self.held = p.stresslevel;
-        let after_consonant = self.prev_vowel.is_some_and(|v| v + 1 != self.list.len());
-        if let Some(prev) = self.list.last_mut().filter(|_| after_consonant) {
+        let consonant = self.list.len().checked_sub(1);
+        self.onset = consonant.filter(|&i| self.prev_vowel.is_some_and(|v| v != i));
+        if let Some(prev) = self.onset.and_then(|i| self.list.get_mut(i)) {
             prev.held_stress = p.stresslevel;
         }
     }

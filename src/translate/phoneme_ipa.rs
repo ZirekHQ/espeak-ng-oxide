@@ -345,8 +345,8 @@ impl<'a> IpaWriter<'a> {
             PHON_STRESS_P | PHON_STRESS_P2 | PHON_STRESS_TONIC => {
                 self.pending_stress.push('\u{2c8}')
             }
-            PHON_STRESS_2 | PHON_STRESS_3 => self.pending_stress.push('\u{2cc}'),
-            PHON_STRESS_U | PHON_STRESS_PREV | PHON_STRESS_D => {}
+            PHON_STRESS_2 | PHON_STRESS_3 | PHON_STRESS_PREV => self.pending_stress.push('\u{2cc}'),
+            PHON_STRESS_U | PHON_STRESS_D => {}
             0 => {}
             code => {
                 let phdata = super::table_for_code(segment, self.phdata, pc);

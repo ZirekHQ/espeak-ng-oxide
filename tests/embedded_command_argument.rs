@@ -2313,7 +2313,6 @@ const UNMATCHED: &[(&str, &str, u8)] = &[
     ("ru", "\u{1}B1 \u{1}P a", EVENTS),
     ("uk", "a \u{1}R b", ALL),
     ("uk", "\u{1}B1 \u{1}P a", EVENTS),
-    ("ja", "ab \u{1}B0cd", ALL),
     ("ja", "a \u{1}R b", ALL),
     ("ja", "ab \u{1}P cd", ALL),
     ("cmn", "a \u{1}S5 b", X),

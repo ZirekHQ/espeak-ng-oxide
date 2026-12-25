@@ -166,6 +166,46 @@ const ROWS: &[Row] = &[(
     X | IPA | WAV,
 )];
 
+/// A Japanese voice reads a Latin letter after a pause of its own. With the pause of the bracket
+/// before it, two pauses part the switches, and C `MakePhonemeList` keeps both.
+const BRACKET_NAMES_BEFORE_LETTERS: &[PunctRow] = &[
+    (
+        "ja",
+        "„ a",
+        "(en) l'oUkwoUts (ja)_: _:(en)'eI(ja)",
+        "(en) lˈəʊkwəʊts (ja) (en)ˈeɪ(ja)",
+        (57534, 0x5e7fd704d18a6f2a),
+    ),
+    (
+        "ja",
+        "( a",
+        "(en) l'Eftpa#r,En (ja)_: _:(en)'eI(ja)",
+        "(en) lˈɛftpɐɹˌɛn (ja) (en)ˈeɪ(ja)",
+        (56596, 0x5da983e087163db5),
+    ),
+    (
+        "ja",
+        "(„ a",
+        "(en) l'Eftpa#r,En _: l'oUkwoUts (ja)_: _:(en)'eI(ja)",
+        "(en) lˈɛftpɐɹˌɛn  lˈəʊkwəʊts (ja) (en)ˈeɪ(ja)",
+        (86946, 0xc646ed2fd1ea14b1),
+    ),
+    (
+        "ja",
+        "„ dog",
+        "(en) l'oUkwoUts _:d'i: _:'oU _:dZ'i:(ja)",
+        "(en) lˈəʊkwəʊts dˈiː ˈəʊ dʒˈiː(ja)",
+        (75342, 0xc7cb6b4534b5ecc5),
+    ),
+    (
+        "ru",
+        "dog „ a",
+        "(en)d'0g l'oUkwoUts _: 'eI(ru)",
+        "(en)dˈɒɡ lˈəʊkwəʊts  ˈeɪ(ru)",
+        (62984, 0xad06dd19bc83c67f),
+    ),
+];
+
 fn differing(args: &[&str], voice: &str, input: &str, want: &Expected<'_>) -> Vec<String> {
     let args = [&["-v", voice][..], args].concat();
     differing_fields(&args, voice, input, want)
@@ -184,6 +224,11 @@ fn punct_names_start_words_where_c_does() {
 #[test]
 fn a_hyphen_joins_the_switched_word_it_touches() {
     assert_punct_rows(MARK_BEFORE_A_SWITCHED_WORD);
+}
+
+#[test]
+fn a_bracket_pause_before_a_paused_letter_keeps_both_switches() {
+    assert_punct_rows(BRACKET_NAMES_BEFORE_LETTERS);
 }
 
 fn assert_punct_rows(rows: &[PunctRow]) {

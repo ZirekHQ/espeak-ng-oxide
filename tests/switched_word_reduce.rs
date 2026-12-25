@@ -76,8 +76,7 @@ fn switched_words_reduce_with_the_clause_language() {
     assert_rows(ROWS, |row| row.7);
 }
 
-/// C's `option_wordgap` puts a pause between switched words before their programs run, so
-/// English `~` links no `r` to `ac`.
+/// C's `option_wordgap` puts a pause between switched words, so English `~` links no `r` to `ac`.
 #[test]
 fn word_gap_parts_switched_words() {
     let out = cli::espeak_cli()

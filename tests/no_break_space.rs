@@ -96,6 +96,35 @@ const LEFT_OVER_PAUSES: &[Case] = &[
     ("mt", "km\u{202f}(a", "k,i:lom'etrI_:_:_:_: 'a\n", (62762, 0x13e6_d79a_21f3_76fb)),
 ];
 
+/// `TranslateWord2` leaves the bracket's pause for the next word, and `TranslateClause` keeps the
+/// longer of that pause and the one an apostrophe adds.
+#[rustfmt::skip]
+const APOSTROPHES_AFTER_A_SPOKEN_WORD_WITH_A_BRACKET: &[Case] = &[
+    ("en", "~\u{a0}(_'a", "t'Ild@_:_: 'eI\n", (44930, 0xf434_7fa4_b774_cd23)),
+    ("en", "~\u{a0}«_'a", "t'Ild@_:_: 'eI\n", (44930, 0xf434_7fa4_b774_cd23)),
+    ("en", "\u{a0}~\u{a0}«_'a", "t'Ild@_:_: 'eI\n", (44930, 0xf434_7fa4_b774_cd23)),
+    ("en", "~\u{a0}\"_'a", "t'Ild@_:_: 'eI\n", (44930, 0xf434_7fa4_b774_cd23)),
+    ("en", "~\u{a0}(\u{a0}_'a", "t'Ild@_:_: 'eI\n", (44930, 0xf434_7fa4_b774_cd23)),
+    ("en", "~\u{a0}((_'a", "t'Ild@_:_: 'eI\n", (44930, 0xf434_7fa4_b774_cd23)),
+    ("en", "~\u{a0}(__'a", "t'Ild@_:_: 'eI\n", (44930, 0xf434_7fa4_b774_cd23)),
+    ("en", "~\u{a0}(.'a", "t'Ild@_:_: 'eI\n", (44930, 0xf434_7fa4_b774_cd23)),
+    ("en", "~\u{a0}( 'a", "t'Ild@_:_: 'eI\n", (44930, 0xf434_7fa4_b774_cd23)),
+    ("en", "&\u{a0}(_'a", "_'and_:_: 'eI\n", (39314, 0x0353_4473_f9a9_5826)),
+    ("en", "a, ~\u{a0}«_'a", "'eI\nt'Ild@_:_: 'eI\n", (61714, 0x6a34_9b65_b847_8934)),
+    ("en", "%\u{a0}(_'cat", "p3s'Ent_:_: k'at\n", (52650, 0x507b_94fb_2f42_7acb)),
+    ("en", "~\u{a0}(_\"a", "t'Ild@_:_:_:_: 'eI\n", (49778, 0x6c66_a566_18d7_a123)),
+    ("en", "~\u{a0}(_a", "t'Ild@_:_: 'eI\n", (44930, 0xf434_7fa4_b774_cd23)),
+    ("en", "~\u{a0}(-'a", "t'Ild@_:_: 'eI\n", (44930, 0xf434_7fa4_b774_cd23)),
+    ("en", "a\u{a0}(_'a", "a#_:_: 'eI\n", (33094, 0xd85b_9633_56a2_1b9b)),
+    ("en", "§\u{a0}«_'a", "s'EkS@n_:_: 'eI\n", (50394, 0x4dca_44bd_db3a_c4cf)),
+    ("ru", "\u{a0}~\u{a0}«_'a", "t;'ilda#_:_: (en)'eI(ru)\n", (39286, 0xdf31_0104_5d75_b35e)),
+    ("ru", "~\u{a0}(_'a", "t;'ilda#_:_: (en)'eI(ru)\n", (39286, 0xdf31_0104_5d75_b35e)),
+    ("en", "«\u{2009}- '1", "_:_:_:_:w'0n\n", (37842, 0xfb4e_278f_7e9b_83e1)),
+    ("en", "the «\u{2009}｛_'a", "D@_:_:_:_: 'eI\n", (40932, 0x5da1_4baf_6f1d_485c)),
+    ("en", "«\u{2009}｛'a", "_:_:_:_:'eI\n", (33378, 0x3efc_9a18_b9e9_8b3c)),
+    ("ru", "the «\u{2009}｛_'i", "(en)D@(ru)_:_:_:_: (en)'aI(ru)\n", (42244, 0x7133_cd16_09ee_93e1)),
+];
+
 #[rustfmt::skip]
 const SILENT_WORDS_AFTER_A_QUOTE: &[Case] = &[
     ("de", "A´「\u{1}Y〕", "_!'A:_:_: _|\n", (30932, 0x9b4e_b02d_d5d2_4cfa)),
@@ -274,6 +303,11 @@ fn the_brackets_of_one_word_make_one_pause() {
 #[test]
 fn a_no_break_space_takes_the_pause_the_word_before_it_left() {
     assert_cases(LEFT_OVER_PAUSES);
+}
+
+#[test]
+fn an_apostrophe_after_a_spoken_word_with_a_bracket_adds_no_second_pause() {
+    assert_cases(APOSTROPHES_AFTER_A_SPOKEN_WORD_WITH_A_BRACKET);
 }
 
 #[test]

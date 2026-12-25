@@ -287,6 +287,11 @@ impl StreamTail {
         self.at
     }
 
+    /// The table this switch left.
+    pub(super) fn left(&self) -> &str {
+        &self.before
+    }
+
     /// The index of this switch, if it is a word of its own that left `table`.
     pub(super) fn own_word_return_from(&self, codes: &[PhonemeCode], table: &str) -> Option<usize> {
         let own_word = codes.get(self.at).is_some_and(|c| c.own_word);
@@ -353,12 +358,16 @@ pub(super) fn in_inserted_gap(codes: &[PhonemeCode], ix: usize) -> bool {
     inserted(ix) || ix.checked_sub(1).is_some_and(inserted)
 }
 
+fn pauses_after(codes: &[PhonemeCode], at: usize) -> usize {
+    let is_pause = |c: &&PhonemeCode| c.marker.is_none() && c.code == PHON_PAUSE;
+    codes.iter().skip(at + 1).filter(is_pause).count()
+}
+
 /// Whether only word gaps and unspoken marks follow the switch at `at`. Behind one that is a word
 /// of its own, the breaks of a mark may follow too, with one pause at most (C `MakePhonemeList`).
 fn ends_codes(codes: &[PhonemeCode], at: usize) -> bool {
     let own_word = codes.get(at).is_some_and(|c| c.own_word);
     let tail = codes.get(at + 1..).unwrap_or_default();
-    let is_pause = |c: &&PhonemeCode| c.marker.is_none() && c.code == PHON_PAUSE;
     let breaks = |(i, c): (usize, &PhonemeCode)| {
         let unspoken_mark = matches!(c.marker, Some(CodeMarker::Punctuation(_)));
         word_gap(c)
@@ -366,7 +375,7 @@ fn ends_codes(codes: &[PhonemeCode], at: usize) -> bool {
             || own_word && mark_break(c)
             || in_inserted_gap(codes, at + 1 + i)
     };
-    tail.iter().enumerate().all(breaks) && (!own_word || tail.iter().filter(is_pause).count() <= 1)
+    tail.iter().enumerate().all(breaks) && (!own_word || pauses_after(codes, at) <= 1)
 }
 
 /// A switch back to the voice that closed another word's region just before.
@@ -405,7 +414,9 @@ pub(super) fn push_stream(
         *tail = closing_marker(codes, voice);
     }
     if let Some(t) = tail.take() {
-        if ends_codes(codes, t.at) && opens_with_switch(&items) {
+        let pauses =
+            pauses_after(codes, t.at) + usize::from(items.first() == Some(&Item::Ph(PHON_PAUSE)));
+        if ends_codes(codes, t.at) && opens_with_switch(&items) && pauses <= 1 {
             codes.remove(t.at);
             dropped = Some(t.at);
             current = t.before;
@@ -485,7 +496,14 @@ fn in_own_table(ctx: Ctx, bytes: &[u8]) -> Vec<Item> {
         .collect();
     let mut from_dict = vec![true; codes.len()];
     double_lengthened_consonants(&mut codes, &mut from_dict, ctx.phdata, false);
-    resolve_virtual_phonemes_in_codes(&mut codes, ctx.phdata, &from_dict, ctx.stress.reduce, false);
+    resolve_virtual_phonemes_in_codes(
+        &mut codes,
+        ctx.phdata,
+        &from_dict,
+        ctx.stress.reduce,
+        ctx.stress.regressive_voicing,
+        false,
+    );
     apply_list_editing_instructions(
         &mut codes,
         ctx.phdata,
@@ -511,6 +529,7 @@ fn run_programs(items: Vec<Item>, first: Ctx, alts: &AltLangs) -> Vec<Item> {
                 ctx.phdata,
                 &from_dict,
                 ctx.stress.reduce,
+                ctx.stress.regressive_voicing,
                 false,
             );
         }

@@ -164,6 +164,67 @@ pub(super) fn mark_sourceless_words(codes: &mut [PhonemeCode], cut: &[super::c_w
     }
 }
 
+/// Removes the `-g` gap before each word that has no source. C's `MakePhonemeList` puts the gap only
+/// before a list entry with a `sourceix`, which the pause that ends the clause has: with no gap
+/// left behind the word, the gap moves there. `from_dict` stays in step with `codes`.
+pub(super) fn drop_sourceless_word_gaps(codes: &mut Vec<PhonemeCode>, from_dict: &mut Vec<bool>) {
+    let mut gaps: Vec<usize> = (codes.iter().enumerate())
+        .filter(|&(at, c)| c.is_sourceless() && !super::letters::in_inserted_gap(codes, at))
+        .filter_map(|(at, _)| gap_before(codes, first_after_pauses(codes, at)))
+        .collect();
+    gaps.dedup();
+    let last_gap = codes.iter().rposition(is_gap_marker);
+    let moves = last_gap.is_some_and(|last| gaps.last() == Some(&last));
+    let mut moved = Vec::new();
+    for &gap in gaps.iter().rev() {
+        let removed: Vec<PhonemeCode> = codes.drain(gap..(gap + 2).min(codes.len())).collect();
+        from_dict.drain(gap.min(from_dict.len())..(gap + 2).min(from_dict.len()));
+        if moves && moved.is_empty() {
+            moved = removed;
+        }
+    }
+    let silent =
+        |c: &PhonemeCode| c.is_boundary || matches!(c.marker, Some(CodeMarker::Punctuation(_)));
+    let end = codes.len() - codes.iter().rev().take_while(|c| silent(c)).count();
+    if end <= from_dict.len() {
+        from_dict.splice(end..end, moved.iter().map(|_| false));
+    }
+    codes.splice(end..end, moved);
+}
+
+/// The code at `at`, or the first one behind it that is no pause: the pause that opens a clause is
+/// in one group with the word after it.
+fn first_after_pauses(codes: &[PhonemeCode], at: usize) -> usize {
+    let pause = |&i: &usize| {
+        super::letters::in_inserted_gap(codes, i)
+            || (codes.get(i))
+                .is_some_and(|c| c.marker.is_some() || c.code == crate::phoneme::PHON_PAUSE)
+    };
+    let word = (at..codes.len()).find(|i| !pause(i));
+    word.filter(|&i| codes.get(i).is_some_and(|c| !c.is_boundary))
+        .unwrap_or(at)
+}
+
+fn is_gap_marker(c: &PhonemeCode) -> bool {
+    matches!(c.marker, Some(CodeMarker::InsertedPause(n)) if n != 0)
+}
+
+/// The marker of the `-g` gap between the code at `at` and the phoneme before it.
+fn gap_before(codes: &[PhonemeCode], at: usize) -> Option<usize> {
+    let is_gap = |i: usize| codes.get(i).is_some_and(is_gap_marker);
+    let between = |i: usize| {
+        let after_marker = i.checked_sub(1).is_some_and(is_gap);
+        after_marker
+            || codes
+                .get(i)
+                .is_some_and(|c| c.is_boundary || c.marker.is_some())
+    };
+    (0..at)
+        .rev()
+        .take_while(|&i| between(i))
+        .find(|&i| is_gap(i))
+}
+
 fn group_has_source(group: &[PhonemeCode]) -> bool {
     group
         .iter()

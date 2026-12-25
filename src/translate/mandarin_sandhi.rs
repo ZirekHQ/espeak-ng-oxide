@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use super::letters::{AltLangs, LangCtx};
 use super::{is_tone_phoneme, phoneme_mnemonic, CodeMarker, PhonemeCode};
-use crate::phoneme::{PhonemeData, PHON_LENGTHEN};
+use crate::phoneme::{PhonemeData, PHON_END_WORD, PHON_LENGTHEN};
 
 const PHON_DEFAULT_TONE: u8 = 17;
 
@@ -65,7 +65,7 @@ fn collect_slots<I: Iterator<Item = PhonemeCode>>(
             walk.switch(target);
         }
         let vowel = c.marker.is_none() && !c.is_boundary && walk.is_vowel(c.code);
-        if c.is_boundary {
+        if c.is_boundary || (c.code == PHON_END_WORD && c.marker.is_none()) {
             walk.new_word = true;
             walk.pause |= c.clause_char.is_some();
         }

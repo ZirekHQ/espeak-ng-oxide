@@ -175,8 +175,8 @@ impl MnemonicWriter {
         }
         match pc.code {
             PHON_STRESS_P | PHON_STRESS_P2 | PHON_STRESS_TONIC => self.pending_stress.push('\''),
-            PHON_STRESS_2 | PHON_STRESS_3 => self.pending_stress.push(','),
-            PHON_STRESS_U | PHON_STRESS_PREV => {}
+            PHON_STRESS_2 | PHON_STRESS_3 | PHON_STRESS_PREV => self.pending_stress.push(','),
+            PHON_STRESS_U => {}
             PHON_LENGTHEN => self.lengthen(),
             0 if !pc.is_boundary => {}
             c => self.phoneme(c, phdata),

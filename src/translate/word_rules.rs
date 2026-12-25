@@ -5,7 +5,7 @@ use super::{
     accented_letter_phonemes, append_late_suffix, append_raw_phonemes, apply_alt_flags,
     combine_rules_result, confirm_prefix, letters, peel_stacked_suffixes, prefix_with_stem_listed,
     reduce_later_primaries, remove_standard_prefix, remove_standard_suffix, reorder_tone_phonemes,
-    verb_after, word_to_phonemes_inner, PeeledPrefix, PosExpect, WordResult, FLAG_IN_TEXTMODE,
+    verb_after, word_to_phonemes_inner, PeeledPrefix, PosExpect, WordResult,
 };
 use crate::dictionary::lookup::{lookup, LookupCtx, LookupResult};
 use crate::dictionary::rules::{
@@ -66,11 +66,7 @@ pub(super) fn translate_word_rules(
     let (buf, start) = rules_buffer(word, &expect);
     let mut rules = WordRules {
         c,
-        // `FLAG_IN_TEXTMODE` shares its bit with `FLAG_FOUND_ATTRIBUTES`, which the rules read.
-        flags: RuleFlags {
-            word: flags.word & !FLAG_IN_TEXTMODE,
-            ..flags
-        },
+        flags,
         expect,
         buf,
         start,
