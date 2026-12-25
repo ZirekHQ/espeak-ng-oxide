@@ -1299,6 +1299,208 @@ fn a_dash_right_behind_a_colon_takes_no_pause_like_c() {
     assert_rows(COLON_DASH_ROWS, |row| row.7);
 }
 
+/// Phoneme text glued to a run of digits the voice cannot read is part of the run's word.
+#[rustfmt::skip]
+const DIGIT_RUN_SPAN_ROWS: &[Row] = &[
+    ("en", "१२[[a]]", "", "", 13274, 0xc3bc_f1d6_f6c0_0dcd, 0, X | IPA | WAV),
+    ("de", "१२[[a]]", "", "", 13274, 0xc3bc_f1d6_f6c0_0dcd, 0, X | IPA | WAV),
+    ("de", "१२-[[;]] a", "_!'A:", "ˈɑː", 26302, 0x6ab3_ac31_ef5d_176b, 0, X | IPA | WAV),
+];
+
+#[test]
+fn phoneme_text_glued_to_a_digit_run_is_read_like_c() {
+    assert_rows(DIGIT_RUN_SPAN_ROWS, |row| row.7);
+}
+
+/// A phoneme program can delete the first phoneme of a word. C drops the word start with it.
+const DELETED_WORD_START_ROWS: &[Row] = &[
+    (
+        "en",
+        "a-[[;]] b",
+        "eI b'i:",
+        "eɪ bˈiː",
+        32566,
+        0xf398_3117_c8dd_369b,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[ ]] ; [a",
+        "_:_:'eI",
+        "ˈeɪ",
+        28530,
+        0x0791_f834_5682_bcfc,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[;]] [a",
+        "_:_:'eI",
+        "ˈeɪ",
+        28530,
+        0x0791_f834_5682_bcfc,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "b [[;]] [a",
+        "b'i:_:_: 'eI",
+        "bˈiː ˈeɪ",
+        37194,
+        0x676d_21e2_814b_29c5,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[; ;]] [a",
+        "_:_:'eI",
+        "ˈeɪ",
+        28530,
+        0x0791_f834_5682_bcfc,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[;]] [[;]] [a",
+        "_:_:'eI",
+        "ˈeɪ",
+        28530,
+        0x0791_f834_5682_bcfc,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[ ]] ; (a) b",
+        "_:_:a#_:_: b'i:",
+        "ɐ bˈiː",
+        38672,
+        0xa54b_bc51_cf43_e3ca,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[;t]] a",
+        "t'eI",
+        "tˈeɪ",
+        27094,
+        0x5f0a_89d7_2219_db4c,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "b [[;t]] a",
+        "b'i:t 'eI",
+        "bˈiːt ˈeɪ",
+        33824,
+        0x2665_5dfc_d366_374a,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "de",
+        "b [[;]] [a",
+        "b'e:_:_: _!'A:",
+        "bˈeː ˈɑː",
+        40954,
+        0xf0a1_5145_7835_da27,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "fr",
+        "[[ ]] ;  [\u{200b}1,000\u{200b}",
+        "_:_:W~ virgylzerozerozer'o",
+        "œ̃ viʁɡylzeʁozeʁozeʁˈo",
+        75126,
+        0xb2b6_4776_489d_aae3,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ru",
+        "x[[;]][[b]]",
+        "(en)'Eks(ru) b",
+        "(en)ˈɛks(ru) b",
+        28794,
+        0x40e7_cde9_9730_3288,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ar",
+        "x[[;]][[t@]]",
+        "(en)'Eks(ar) t@",
+        "(en)ˈɛks(ar) tə",
+        35228,
+        0x2c3d_7142_592b_e81f,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "x[[;]]%",
+        "(en)'Eks(ko) (en)p3s'Ent(ko)",
+        "(en)ˈɛks(ko) (en)pəsˈɛnt(ko)",
+        49028,
+        0x143d_1ff5_f2fa_398a,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "냇가 좋다",
+        "n'Ed-q-atS;'ot-tha",
+        "nˈɛd-q-ɐtɕˈot-thɐ",
+        58040,
+        0x1327_894b_cd1f_5459,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "냇가 냇가 좋다",
+        "n'Ed-q-an'Ed-q-atS;'ot-tha",
+        "nˈɛd-q-ɐnˈɛd-q-ɐtɕˈot-thɐ",
+        74764,
+        0x726e_3d76_4815_1d03,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "냇가 좋다 냇가 좋다",
+        "n'Ed-q-atS;'ot-than'Ed-q-a tS;'ot-tha",
+        "nˈɛd-q-ɐtɕˈot-thɐnˈɛd-q-ɐ tɕˈot-thɐ",
+        97628,
+        0xe26d_b8af_ba9d_3c68,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "냇가, 냇가 바다",
+        "n'Ed-q-a\nn'Ed-q-ap'ada",
+        "nˈɛd-q-ɐ\nnˈɛd-q-ɐpˈɐdɐ",
+        78744,
+        0xd809_9f9f_593d_a932,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+#[test]
+fn a_deleted_phoneme_takes_the_start_of_its_word_along_like_c() {
+    assert_rows(DELETED_WORD_START_ROWS, |row| row.7);
+}
+
 #[test]
 fn phoneme_span_edges_match_c() {
     assert_rows(ROWS, |row| row.7);

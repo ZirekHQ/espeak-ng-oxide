@@ -259,9 +259,9 @@ fn variant_gender(gender: char) -> i32 {
     }
 }
 
-/// The index of the first word break not followed by a sourceless word, in a clause that opens
-/// with a sourceless word.
-fn first_break_after_sourceless_opening(codes: &[PhonemeCode]) -> Option<usize> {
+/// The word breaks before the first word that has a start, in a clause that opens with a sourceless
+/// word or with a word that lost its start.
+fn breaks_after_unstarted_opening(codes: &[PhonemeCode]) -> Option<std::ops::Range<usize>> {
     let sound =
         |c: &PhonemeCode| c.marker.is_none() && !c.is_boundary && super::is_sound_code(c.code);
     let opening = codes.iter().position(sound)?;
@@ -269,11 +269,29 @@ fn first_break_after_sourceless_opening(codes: &[PhonemeCode]) -> Option<usize> 
         .iter()
         .take(opening + 1)
         .any(PhonemeCode::is_sourceless);
-    let after =
-        codes.iter().enumerate().skip(opening).position(|(i, c)| {
-            c.code == super::PHON_END_WORD && !opens_sourceless_word(codes, i)
-        })?;
-    sourceless.then_some(opening + after)
+    let opening = if sourceless {
+        opening
+    } else {
+        deleted_opening(codes)?
+    };
+    let is_break = |c: &PhonemeCode| c.code == super::PHON_END_WORD;
+    let first = (opening..codes.len())
+        .find(|&i| codes.get(i).is_some_and(is_break) && !opens_sourceless_word(codes, i))?;
+    let run = codes.iter().skip(first);
+    let len = run
+        .take_while(|c| is_break(c) || c.marker.is_some())
+        .count();
+    Some(first..first + len)
+}
+
+/// The index of the first deleted phoneme, when no word start and no language switch comes before it.
+fn deleted_opening(codes: &[PhonemeCode]) -> Option<usize> {
+    let is_deleted = |c: &PhonemeCode| c.marker == Some(super::CodeMarker::Deleted);
+    let is_switch = |c: &PhonemeCode| matches!(c.marker, Some(super::CodeMarker::LangSwitch(_)));
+    let first = codes
+        .iter()
+        .position(|c| is_deleted(c) || is_switch(c) || c.has_source())?;
+    codes.get(first).is_some_and(is_deleted).then_some(first)
 }
 
 /// Whether the first code after `at` that is neither a marker nor a boundary `PHON_END_WORD` is
@@ -288,14 +306,17 @@ fn opens_sourceless_word(codes: &[PhonemeCode], at: usize) -> bool {
 
 /// The codes with the word boundary before each sourceless word removed: C writes no space
 /// where `sourceix` is 0, because that phoneme starts no word. A clause that opens with such
-/// words also writes none before the next one, which starts the clause (`MakePhonemeList`).
+/// words, or with one whose first phoneme was deleted, also writes none before the next one, which
+/// starts the clause (`MakePhonemeList`).
 fn without_sourceless_gaps(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
     let sourceless = Some(super::SourceIx::default());
     let mut gap = vec![false; codes.len()];
     let is_gap = |k: &PhonemeCode| k.is_boundary && k.code == super::PHON_END_WORD;
     let starts_word = |k: &PhonemeCode| k.own_word && k.source.is_some() && k.source != sourceless;
-    if let Some(flag) = first_break_after_sourceless_opening(codes).and_then(|i| gap.get_mut(i)) {
-        *flag = true;
+    for at in breaks_after_unstarted_opening(codes).unwrap_or_default() {
+        if let (Some(flag), Some(k)) = (gap.get_mut(at), codes.get(at)) {
+            *flag = k.code == super::PHON_END_WORD;
+        }
     }
     for at in (0..codes.len()).filter(|&i| codes.get(i).is_some_and(|c| c.source == sourceless)) {
         let run = codes
