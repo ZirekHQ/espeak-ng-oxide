@@ -20314,6 +20314,7 @@ fn with_onset_stress(codes: &[PhonemeCode], level: &[u8]) -> Vec<u8> {
     let ends = |i: usize| codes.get(i).is_none_or(|c| c.is_boundary);
     let is_sound = |i: usize| {
         !is_break(i)
+            && code_at(codes, i) != crate::phoneme::PHON_LENGTHEN
             && !letters::in_inserted_gap(codes, i)
             && (is_vowel(i) || is_sound_code(code_at(codes, i)))
     };
@@ -20824,6 +20825,7 @@ fn ends_word_at(codes: &[PhonemeCode], ix: usize) -> bool {
     codes
         .iter()
         .skip(ix + 1)
+        .filter(|c| !is_phoneme_flag(c))
         .find(|c| c.is_boundary || is_end_word(c) || is_sound_code(c.code))
         .is_none_or(|c| c.is_boundary || is_end_word(c))
 }

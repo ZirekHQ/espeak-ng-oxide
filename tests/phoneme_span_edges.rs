@@ -393,6 +393,74 @@ fn a_syllabic_mark_keeps_the_stress_of_the_consonant_before_like_c() {
     assert_rows(SYLLABIC_ONSET_ROWS, |row| row.7);
 }
 
+const SYLLABIC_ONSET_LENGTH_ROWS: &[Row] = &[
+    (
+        "en",
+        "[[an'a: -ba]]",
+        "an'a: ba",
+        "anˈaː ba",
+        34314,
+        0x5e8d_d4da_a5c6_ec55,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[an'a:- ba]]",
+        "an'a: ba",
+        "anˈaː ba",
+        34314,
+        0x5e8d_d4da_a5c6_ec55,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "de",
+        "[[an'a:-]]",
+        "an'a:",
+        "anˈaː",
+        28282,
+        0xa96d_5e13_6fc7_91c6,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "fr",
+        "[[a:n'a:-]]",
+        "a:n'a:",
+        "aːnˈaː",
+        27860,
+        0x0774_979e_8bc5_5397,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[bant'a:- ba]]",
+        "bant'a: ba",
+        "bantˈaː ba",
+        38876,
+        0xcf1b_ea3f_af23_43f1,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "tr",
+        "[[an'a:-]]",
+        "an'a:",
+        "anˈaː",
+        35536,
+        0xc068_41d5_3175_1464,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+#[test]
+fn a_syllabic_mark_after_a_length_mark_keeps_the_stress_like_c() {
+    assert_rows(SYLLABIC_ONSET_LENGTH_ROWS, |row| row.7);
+}
+
 const SILENT_SPAN_SWITCH_ROWS: &[Row] = &[
     (
         "ru",
