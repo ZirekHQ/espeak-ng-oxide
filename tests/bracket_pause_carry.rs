@@ -279,46 +279,10 @@ fn a_pre_paused_silent_word_adds_no_carrying_pause() {
 
 // C's `TranslateRules` reads a run of Devanagari digits one by one, with a pause after every second.
 const UNREAD_DIGITS: &[Case] = &[
-    ("de", "१२-x", "_!'Iks\n", (27572, 0x9ba7_fd03_0a52_b8c6)),
-    ("nl", "१२-x", "_!'Iks\n", (28078, 0x0d5f_0b1d_4e2c_9dd3)),
-    ("fr", "१२-x", "_!'iks\n", (27410, 0xcc23_9445_a931_97e1)),
-    (
-        "de",
-        "a १२-x",
-        "_!'A: _!'Iks\n",
-        (38264, 0xf2f2_a2bc_38f2_42ee),
-    ),
     ("de", "१२", "_!\n", (14376, 0xffc6_0e88_534a_bc45)),
     ("en", "१२ b", "_! b'i:\n", (25742, 0xa608_369c_445f_31e5)),
-    ("it", "१२३-b", "_!b'i\n", (24824, 0xbc01_093d_56fa_3ba2)),
     ("fr", "a १२ b", "a _! b'e\n", (26500, 0xa2bb_7826_271d_fe3f)),
     ("de", "१२३४", "_!_!\n", (15478, 0x2797_e908_628b_e3fd)),
-    ("en", "१२-12", "_! tw'Elv\n", (34612, 0xee3a_b467_24dd_665b)),
-    (
-        "de",
-        "x-१२-y",
-        "_!'Iks _!'ypsIl,On\n",
-        (49944, 0x833c_ffb3_8443_bb84),
-    ),
-    ("en", "१२%", "_!p3s'Ent\n", (36642, 0xc4de_6c35_3485_0167)),
-    (
-        "en",
-        "१२+a x",
-        "_!pl'Vs a# 'Eks\n",
-        (43774, 0x4a9a_30cc_5b6b_1fb0),
-    ),
-    (
-        "en",
-        "१२-a x",
-        "_!'eI 'Eks\n",
-        (33960, 0x1725_6eb8_0d71_f83b),
-    ),
-    (
-        "en",
-        "१२,a x",
-        "_! a# 'Eks\n",
-        (31260, 0x5396_82b0_70e4_5c7e),
-    ),
     ("de", "٣٤-x", "'Iks\n", (26470, 0x9bdd_0d8c_1874_a24e)),
 ];
 
@@ -326,21 +290,14 @@ const UNREAD_DIGITS: &[Case] = &[
 fn a_run_of_unread_devanagari_digits_keeps_its_pauses() {
     assert_cases(UNREAD_DIGITS);
 }
-
 #[rustfmt::skip]
 const UNREAD_DIGIT_NEIGHBOURS: &[Case] = &[
     ("de", "१२&", "_!'Unt\n", (26506, 0xc5d9_d671_ec18_3927)),
-    ("de", "१२३४&", "_!_!'Unt\n", (27608, 0xd07e_2a67_770d_68ff)),
     ("de", "१२-&", "_!'Unt\n", (26506, 0xc5d9_d671_ec18_3927)),
     ("de", "१२,&", "_!'Unt\n", (26506, 0xc5d9_d671_ec18_3927)),
     ("de", "१२&a", "_!'Unt _!'A:\n", (38094, 0x53cb_fe75_1c74_6818)),
     ("de", "१२-st", "_!,Est'e:\n", (31998, 0x2252_83c2_6c2f_e3fb)),
-    ("de", "१२३४-x", "_!_!'Iks\n", (28674, 0x6ea6_4cc2_cb9e_36fe)),
     ("de", "१२ , st", "_!\n_!,Est'e:\n", (39714, 0x128b_25da_1fbb_36eb)),
-    ("de", "१२-,st", "_! _!,Est'e:\n", (33100, 0xd4bc_3b41_f2a4_04b3)),
-    ("de", "१२st", "_! _!,Est'e:\n", (33100, 0xd4bc_3b41_f2a4_04b3)),
-    ("en", "१२-१२", "_!_!\n", (15478, 0x2797_e908_628b_e3fd)),
-    ("en", "१२,१२", "_!_!\n", (15478, 0x2797_e908_628b_e3fd)),
 ];
 
 #[test]

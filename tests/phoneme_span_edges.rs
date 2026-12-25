@@ -1312,6 +1312,19 @@ fn phoneme_text_glued_to_a_digit_run_is_read_like_c() {
     assert_rows(DIGIT_RUN_SPAN_ROWS, |row| row.7);
 }
 
+/// C's `TranslateClause` reads the word after phoneme text that ends in a blank as phonemes.
+#[rustfmt::skip]
+const CARRIED_DIGIT_RUN_ROWS: &[Row] = &[
+    ("en", "cat [[ ]] १२", "k'at", "kˈat", 27644, 0x8eb1_411e_a474_0c7b, 0, X | IPA | WAV),
+    ("en", "[[ ]] १२ cat", "k'at", "kˈat", 27644, 0x8eb1_411e_a474_0c7b, 0, X | IPA | WAV),
+    ("de", "[[ ]] _ १२३४", "", "", 13274, 0xc3bc_f1d6_f6c0_0dcd, 0, X | IPA | WAV),
+];
+
+#[test]
+fn a_digit_run_that_c_reads_as_phonemes_takes_no_pause() {
+    assert_rows(CARRIED_DIGIT_RUN_ROWS, |row| row.7);
+}
+
 /// A phoneme program can delete the first phoneme of a word. C drops the word start with it.
 const DELETED_WORD_START_ROWS: &[Row] = &[
     (
