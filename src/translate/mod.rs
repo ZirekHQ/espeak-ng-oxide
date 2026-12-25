@@ -11068,7 +11068,7 @@ fn letter_word_phonemes(
             && !r.flags2.contains(crate::dictionary::FLAG_ACCENT)
     });
     let appends_rules = replacement_has_no_entry(entry.as_ref(), dict, options);
-    let Some(r) = entry.filter(&usable) else {
+    let Some(r) = entry.filter(usable) else {
         // C `LookupLetter` reads the rules' result with no dictionary flags: a `$u` entry with no
         // phonemes of its own (es `u`) must not unstress the letter's name.
         let word = if flags_only {
