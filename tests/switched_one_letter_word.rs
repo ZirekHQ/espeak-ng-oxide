@@ -68,3 +68,27 @@ fn a_letter_before_anything_else_is_spelled() {
         ("mn", "a, b", "(en)'eI(mn)_||(en)b'i:(mn)_|"),
     ]);
 }
+
+#[test]
+fn a_letter_after_a_devanagari_digit_the_voice_does_not_read_is_spelled() {
+    cases(&[
+        ("ko", ".१a x", "(en)'eI 'Eks(ko)"),
+        ("ko", "0.१a x", "j'@N_! (en)'eI 'Eks(ko)"),
+        ("bn", "0.,५a x", "S'unjO (en)'eI 'Eks(bn)"),
+        ("bn", ",,१a x", "(en)'eI 'Eks(bn)"),
+        ("ru", ".१ a x", "(en)'eI 'Eks(ru)"),
+        ("ko", "5 a x", "'o_! (en)a# 'Eks(ko)"),
+    ]);
+}
+
+#[test]
+fn a_dropped_dot_hides_the_digit_from_the_next_word() {
+    cases(&[
+        ("ko", ".१. a x", "(en)a# 'Eks(ko)"),
+        ("ko", "0.१. a x", "j'@N_! (en)a# 'Eks(ko)"),
+        ("bn", "0.,५. a x", "S'unjO (en)a# 'Eks(bn)"),
+        ("ru", ".१. a x", "(en)a 'Eks(ru)"),
+        ("te", "५.५. am", "(en)'am(te)"),
+        ("te", "५.५ am", "(en),eI'Em(te)"),
+    ]);
+}

@@ -222,8 +222,9 @@ fn utf8_in(buf: &[u8], pos: usize) -> (u32, usize) {
     })
 }
 
+/// C `IsDigit`: an ASCII or a Devanagari digit.
 pub fn is_digit(c: u32) -> bool {
-    (c >= b'0' as u32 && c <= b'9' as u32) || (0x660..=0x669).contains(&c) // Arabic-Indic
+    (u32::from(b'0')..=u32::from(b'9')).contains(&c) || (0x966..=0x96f).contains(&c)
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

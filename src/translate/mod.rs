@@ -2422,6 +2422,17 @@ fn reads_as_apostrophe(c: char) -> bool {
     matches!(c, '\'' | '\u{92}' | '\u{b4}' | '\u{2019}' | '\u{2032}')
 }
 
+/// Whether the first letter, ASCII digit, blank or word break of `after` is a letter. Em dashes and
+/// digits of other scripts are skipped.
+fn letter_after_symbols(mut after: impl Iterator<Item = char>) -> bool {
+    let breaks_word = |c: char| {
+        c != '\u{2014}' && (matches!(c, '_' | '-') || reads_as_apostrophe(c) || is_bracket(c))
+    };
+    after
+        .find(|&c| is_gap(c) || breaks_word(c) || c.is_ascii_digit() || ucd_alpha::is_alpha(c))
+        .is_some_and(ucd_alpha::is_alpha)
+}
+
 /// Advances `ahead` past an `s` that ends the text or precedes a space, and leaves it unchanged
 /// otherwise.
 fn plural_s_follows(ahead: &mut CountedChars) -> bool {
@@ -2689,7 +2700,7 @@ impl<'text> Tokenizer<'text, '_> {
         let word = if !blanks_only {
             None
         } else if first.is_ascii_digit() {
-            Some(self.carried_digits(first))
+            self.carried_digits(first)
         } else if ucd_lower::is_upper(first) && !self.grammar.caps_mark_stress {
             self.carried_capitals(first)
         } else {
@@ -2796,32 +2807,52 @@ impl<'text> Tokenizer<'text, '_> {
 
     /// The digit run, plus a `.` or `,` that a non-blank follows. Digits after the decimal
     /// separator join too; a `,` separator joins one group only. A separator that joins no
-    /// digits still ends the word.
-    fn carried_digits(&mut self, first: char) -> String {
+    /// digits still ends the word. `None`, with nothing consumed, when [`letter_after_symbols`]
+    /// holds after a separator that does not start an ellipsis, or the next digit group joins
+    /// the number, so the number reads as text.
+    fn carried_digits(&mut self, first: char) -> Option<String> {
         let mut word = String::from(first);
+        let mut rest = self.chars.clone();
         let sep = self.grammar.decimal_separator;
         let mut decimals = 0;
         loop {
-            while let Some(d) = self.chars.next_if(char::is_ascii_digit) {
+            while let Some(d) = rest.next_if(char::is_ascii_digit) {
                 word.push(d);
             }
-            let mut ahead = self.chars.clone();
+            let mut ahead = rest.clone();
             let Some(mark) = ahead.next().filter(|&m| matches!(m, '.' | ',')) else {
-                return word;
+                break;
             };
             if !ahead.peek().is_some_and(|&n| !is_gap(n)) {
-                return word;
+                break;
             }
-            self.chars.next();
+            let ellipsis = mark == '.' && ahead.clone().take(2).eq(['.', '.']);
+            if !ellipsis && letter_after_symbols(ahead.clone())
+                || self.joins_next_group(&word, mark, ahead.clone())
+            {
+                return None;
+            }
             word.push(mark);
+            rest = ahead;
             let goes_on = mark == sep
                 && (sep != ',' || decimals == 0)
-                && ahead.peek().is_some_and(char::is_ascii_digit);
+                && rest.peek().is_some_and(char::is_ascii_digit);
             if !goes_on {
-                return word;
+                break;
             }
             decimals += 1;
         }
+        self.chars = rest;
+        Some(word)
+    }
+
+    /// Whether the digits after `mark`, the voice's group separator, and its repeats join the
+    /// `word` of digits. They never do in a voice that groups digits by thousands.
+    fn joins_next_group(&self, word: &str, mark: char, after: impl Iterator<Item = char>) -> bool {
+        self.grammar.break_numbers != BREAK_THOUSANDS
+            && self.grammar.group_separator == Some(mark)
+            && word.bytes().all(|b| b.is_ascii_digit())
+            && opens_joined_group(after.skip_while(|&c| c == mark))
     }
 
     /// The lower-cased capitals word, ended at a non-letter or before the last of two capitals
@@ -6190,6 +6221,24 @@ fn lakh_group_follows(
     }
 }
 
+/// Whether `group` starts with an ASCII digit and its first three characters are digits or marks
+/// that hold no word break. A `.` or `,` breaks the word before a blank, and as the second character
+/// also before a letter; so does a `,` there before a digit.
+fn opens_joined_group(mut group: impl Iterator<Item = char>) -> bool {
+    let [first, second, third, fourth] = std::array::from_fn(|_| group.next());
+    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    let in_word = |c: Option<char>| c.is_some_and(|c| !is_gap(c));
+    let is_mark = |c: Option<char>| matches!(c, Some('.' | ','));
+    let rest_joins = if is_mark(second) {
+        in_word(third)
+            && !third.is_some_and(ucd_alpha::is_alpha)
+            && !(second == Some(',') && digit(third))
+    } else {
+        digit(second) && (digit(third) || is_mark(third) && in_word(fourth))
+    };
+    digit(first) && rest_joins
+}
+
 /// The unstressed phonemes the translation rules give `word`.
 fn rules_phonemes(word: &str, dict: &Dictionary, lang_opts: &LangOptions) -> Vec<u8> {
     let mut buf = Vec::with_capacity(word.len() + 3);
@@ -8093,7 +8142,7 @@ fn push_stressed_word(out: &mut Vec<u8>, word: &[u8], phdata: &PhonemeData) {
     for &c in word {
         let vowel = waiting
             .filter(|_| c == crate::phoneme::PHON_SYLLABIC)
-            .zip(last_phoneme_vowel(out, phdata));
+            .and_then(|mark| Some((mark, last_phoneme_vowel(out, phdata)?)));
         if let Some((mark, at)) = vowel {
             out.insert(at, mark);
             continue;
@@ -8356,6 +8405,22 @@ fn digits_glued_before(tokens: &[Token], ix: usize) -> Option<&str> {
         Some(Token::Number(NumberToken::Decimal { fractional, .. })) => Some(fractional),
         _ => None,
     }
+}
+
+/// The digit of a script the voice does not read, before the word at `ix` or one blank before it.
+/// C leaves it in the text, where a rule's pre-context reads it.
+fn unread_digit_before(tokens: &[Token], ix: usize) -> Option<char> {
+    let before = tokens.get(..ix)?;
+    unread_digit_at_end(before.strip_suffix(&[Token::Space]).unwrap_or(before))
+}
+
+fn unread_digit_at_end(tokens: &[Token]) -> Option<char> {
+    let digit = match tokens.last()? {
+        Token::Punctuation(c) => *c,
+        Token::Word(w) => lone_char(w)?,
+        _ => return None,
+    };
+    native_digit_to_ascii(digit).map(|_| digit)
 }
 
 /// An apostrophe C blanks when it quotes, which ends the word and pauses the next one.
@@ -10462,6 +10527,33 @@ fn is_vietnamese_vowel(c: char) -> bool {
     SET.contains(&c)
 }
 
+/// The position of the first vowel of `word`, scanning up to a space or a breaking apostrophe.
+/// Returns 9 when the scan finds no vowel, and `None` when it meets a character that is neither
+/// a letter nor an apostrophe.
+fn first_vowel_position(
+    word: &str,
+    spelled: usize,
+    counts_apostrophe: bool,
+    is_vowel: impl Fn(char) -> bool,
+) -> Option<usize> {
+    let mut count = 0usize;
+    for c in word.chars().take_while(|&c| c != ' ') {
+        if !c.is_alphabetic() && c != '\'' {
+            return None;
+        }
+        if c == '\'' && (count > 1 || spelled > 0) {
+            break;
+        }
+        if c != '\'' || counts_apostrophe {
+            count += 1;
+        }
+        if is_vowel(c) {
+            return Some(count);
+        }
+    }
+    Some(9)
+}
+
 /// C's `Unpronouncable`: is the first vowel too far into the word?
 ///
 /// A word with more than `max_initial_consonants` consonants before its first
@@ -10510,26 +10602,11 @@ fn is_unpronounceable(
     if in_other_alphabet(first) || (offset > 0 && (first as u32) < 0x241) {
         return false;
     }
-    let mut count = 0usize;
-    let mut vowel_posn = 9usize;
-    for c in rest.chars() {
-        if c == ' ' {
-            break;
-        }
-        if !c.is_alphabetic() && c != '\'' {
-            return false; // not our alphabet
-        }
-        if c == '\'' && (count > 1 || spelled > 0) {
-            break;
-        }
-        if c != '\'' || lang_opts.unpronouncable != 3 {
-            count += 1;
-        }
-        if is_vowel(c) {
-            vowel_posn = count;
-            break;
-        }
-    }
+    let counts_apostrophe = lang_opts.unpronouncable != 3;
+    let Some(mut vowel_posn) = first_vowel_position(rest, spelled, counts_apostrophe, is_vowel)
+    else {
+        return false;
+    };
 
     // `LOPT_UNPRONOUNCABLE == 2` (English, German, Spanish, …): C hands the
     // decision to the language's own rules — a word no start-of-word rule can
@@ -17589,7 +17666,7 @@ impl<'a> CodeBuilder<'a> {
         let last_in_clause = symbol_ends_clause(tokens, token_ix);
         let digits_before = match item_before(tokens, token_ix) {
             Some(Token::Number(n)) => Some(n.surface().to_string()),
-            _ => None,
+            _ => unread_digit_before(tokens, token_ix).map(String::from),
         };
         let replaced_symbol = match tokens.get(token_ix) {
             Some(Token::Punctuation(c) | Token::Operator(c)) => self
@@ -18138,12 +18215,10 @@ impl<'a> CodeBuilder<'a> {
         })
     }
 
-    fn pause_at_bracket(&mut self, token_ix: usize, c: char, word_end: usize) {
-        let clause = self.clause;
-        let tokens = &clause.tokens;
-        // The pause joins the open run of phonemes: take back every trailing boundary and put one
-        // back after the pause. Markers and syllabic marks can follow the separator, but a `_^_`
-        // switch word of phoneme input keeps the boundary before it.
+    /// Removes the trailing word boundaries and reports whether there was one. Markers and syllabic
+    /// marks can follow a boundary. A `_^_` switch word of phoneme input and a boundary with a
+    /// `clause_char` end the run.
+    fn take_trailing_breaks(&mut self) -> bool {
         let is_entry =
             |k: &PhonemeCode| k.marker.is_none() && k.code != crate::phoneme::PHON_SYLLABIC;
         let mut closed = false;
@@ -18162,6 +18237,26 @@ impl<'a> CodeBuilder<'a> {
             self.codes.remove(i);
             closed = true;
         }
+        closed
+    }
+
+    /// Counts the pauses at the end of the phoneme list, at most `limit`. Markers do not end the run.
+    fn trailing_pauses(&self, limit: usize) -> usize {
+        self.codes
+            .iter()
+            .rev()
+            .filter(|k| k.marker.is_none())
+            .take(limit)
+            .take_while(|k| k.code == crate::phoneme::PHON_PAUSE)
+            .count()
+    }
+
+    fn pause_at_bracket(&mut self, token_ix: usize, c: char, word_end: usize) {
+        let clause = self.clause;
+        let tokens = &clause.tokens;
+        // The pause joins the open run of phonemes, so a boundary removed here can only return
+        // after the pause.
+        let closed = self.take_trailing_breaks();
         let (plain, announced) = self.tr.options.bracket_pause;
         // C `TranslateRules` keeps one pause for all the brackets of a word. `TranslateClause`
         // ends the word at an apostrophe, so two apostrophes with a mark between each pause.
@@ -18207,13 +18302,7 @@ impl<'a> CodeBuilder<'a> {
             && (self.behind_bracket_pause(token_ix)
                 || bracket_word_before(tokens, &clause.silent_words, token_ix));
         let open_pauses = if tight_after_bracket || quote_after_pause || behind_bracket_word {
-            self.codes
-                .iter()
-                .rev()
-                .filter(|k| k.marker.is_none())
-                .take(pauses)
-                .take_while(|k| k.code == crate::phoneme::PHON_PAUSE)
-                .count()
+            self.trailing_pauses(pauses)
         } else {
             0
         };

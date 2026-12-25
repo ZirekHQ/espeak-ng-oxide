@@ -111,7 +111,10 @@ pub(super) fn single_clause(mut tokens: Vec<Token>) -> Vec<Token> {
     let last = tokens.iter().rposition(|t| !matches!(t, Token::Space));
     let closing = last.filter(|&i| matches!(tokens.get(i), Some(Token::ClauseBoundary(_))));
     let kept_dots: Vec<bool> = (0..tokens.len())
-        .map(|i| super::follows_colon_digits(&tokens, i))
+        .map(|i| {
+            super::follows_colon_digits(&tokens, i)
+                || super::unread_digit_at_end(tokens.get(..i).unwrap_or_default()).is_some()
+        })
         .collect();
     for (i, (t, kept_dot)) in tokens.iter_mut().zip(kept_dots).enumerate() {
         match *t {

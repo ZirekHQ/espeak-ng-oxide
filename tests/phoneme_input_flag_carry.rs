@@ -796,3 +796,55 @@ const NUMBER_SIGN_BEFORE_SPAN_ROWS: &[Row] = &[
 fn a_non_ascii_number_before_a_span_joins_its_phoneme_text_like_c() {
     assert_rows(NUMBER_SIGN_BEFORE_SPAN_ROWS, |row| row.7);
 }
+
+#[rustfmt::skip]
+const LETTER_AFTER_DIGIT_WORD_MARK_ROWS: &[Row] = &[
+    ("en", "[[h@ ]] 12,a", "h@ tw'Elv 'eI", "hə twˈɛlv ˈeɪ", 48170, 0x57db_e915_dcdf_9f06, 0, CHECKED),
+    ("en", "[[h@ ]] 12.a", "h@ tw'Elv d0t 'eI", "hə twˈɛlv dɒt ˈeɪ", 54684, 0xff9a_5426_3ba0_ce1d, 0, CHECKED),
+    ("en", "[[h@ ]] 12,A", "h@ tw'Elv 'eI", "hə twˈɛlv ˈeɪ", 48170, 0x57db_e915_dcdf_9f06, 0, CHECKED),
+    ("en", "[[h@ ]] 12,,a", "h@ tw'Elv 'eI", "hə twˈɛlv ˈeɪ", 48170, 0x57db_e915_dcdf_9f06, 0, CHECKED),
+    ("en", "[[h@ ]] 12.!a", "h@ tw'Elv d0t 'eI", "hə twˈɛlv dɒt ˈeɪ", 54684, 0xff9a_5426_3ba0_ce1d, 0, CHECKED),
+    ("en", "[[h@ ]] 12,;a", "h@ tw'Elv 'eI", "hə twˈɛlv ˈeɪ", 48170, 0x57db_e915_dcdf_9f06, 0, CHECKED),
+    ("en", "[[h@ ]] 12.com", "h@ tw'Elv d0t k'0m", "hə twˈɛlv dɒt kˈɒm", 60608, 0xd8b1_d763_8d6c_a3cb, 0, CHECKED),
+    ("en", "[[h@ ]] 1.5,a", "h@ w'0n pOInt f'aIv 'eI", "hə wˈɒn pɔɪnt fˈaɪv ˈeɪ", 68470, 0xfcde_5ddb_4f7b_be24, 0, CHECKED),
+    ("en", "[[h@ ]] 1.2.3,a", "h@ w'0n pOInt t'u:pOInt Tr'i:; 'eI", "hə wˈɒn pɔɪnt tˈuːpɔɪnt θɹˈiː ˈeɪ", 84984, 0xf937_ee42_761a_fa44, 0, X | IPA),
+    ("en", "[[h@ ]] 12,é", "h@ tw'Elv ,i:_|a#kj'u:t_|", "hə twˈɛlv ˌiːɐkjˈuːt", 57554, 0x4559_967f_499d_1fab, 0, CHECKED),
+    ("de", "[[h@ ]] 12,a", "h@ tsv'Wlf _!'A:", "hə tsvˈœlf ˈɑː", 51982, 0x9dca_1f83_0f7c_195a, 0, CHECKED),
+    ("fr", "[[h@ ]] 12.a", "h@ duz _|pwE~ 'a", "hə duz pwɛ̃ ˈa", 45076, 0x2f6f_958c_4581_9459, 0, X | IPA),
+    ("ru", "[[h@ ]] 12,а", "h@ dv;In'A_:tsVt; 'A", "hə dvʲɪnˈɑtsʌtʲ ˈɑ", 53936, 0x299d_9174_a378_9338, 0, CHECKED),
+    ("cmn", "[[h@ ]] 12,a", "h@55_| s.i.35_|'@r51_| (en)eI11(cmn)_|", "hə5 s.i.ɜˈər5 (en)eɪ1(cmn)", 47308, 0x6cb6_e073_5419_8a87, 0, CHECKED),
+    ("en", "[[h@ ]] 12,-a", "h@ 1'eI", "hə 1ˈeɪ", 29666, 0x5d53_7480_95cc_51c7, 0, DIGITS),
+    ("en", "[[h@ ]] 12.\"a", "h'@ 1\n_:_:'eI", "hˈə 1\nˈeɪ", 50032, 0x3968_1ac9_386e_3302, 0, DIGITS),
+    ("en", "[[h@ ]] 12...a", "h'@ 1\n'eI", "hˈə 1\nˈeɪ", 41876, 0x430c_7c56_1ff4_6b32, 0, DIGITS),
+    ("en", "[[h@ ]] 12,٣a", "h@ tw'Elv 'eI", "hə twˈɛlv ˈeɪ", 48170, 0x57db_e915_dcdf_9f06, 0, CHECKED),
+    ("en", "[[h@ ]] 12,٣ a", "h@ 1 'eI", "hə 1 ˈeɪ", 29666, 0x5d53_7480_95cc_51c7, 0, DIGITS),
+    ("hi", "[[h@ ]] 12,٣a", "h@ b'a:r@2H (en)'eI(hi)", "hə bˈaːɾəh (en)ˈeɪ(hi)", 41990, 0x94c5_907e_41c4_2218, 0, CHECKED),
+    ("hi", "[[h@ ]] 12,१a", "h@ 1 'e:k (en)'eI(hi)", "hə 1 ˈeːk (en)ˈeɪ(hi)", 37850, 0x2fbb_4f87_6567_1039, 0, DIGITS),
+];
+
+#[test]
+fn a_letter_after_the_mark_of_a_digit_word_makes_the_number_read_as_text_like_c() {
+    assert_rows(LETTER_AFTER_DIGIT_WORD_MARK_ROWS, |row| row.7);
+}
+
+// Where C groups digits by lakhs or by myriads, it joins `12,` to the digit group after it, and the
+// joined number takes the flags of its last part.
+#[rustfmt::skip]
+const JOINED_DIGIT_GROUP_ROWS: &[Row] = &[
+    ("hi", "[[h@ ]] 12,000", "h@ b'a:r@2H h'VJa:r", "hə bˈaːɾəh hˈʌɟaːɾ", 50292, 0xc51e_9026_19fb_9934, 0, CHECKED),
+    ("hi", "[[h@ ]] 12,,000", "h@ b'a:r@2H h'VJa:r", "hə bˈaːɾəh hˈʌɟaːɾ", 50292, 0xc51e_9026_19fb_9934, 0, CHECKED),
+    ("hi", "[[h@ ]] 1234,567", "h@ b'a:r@2H l'a:k#_! c'O~tis h'VJa:r_! p'a~cs'O: s'Vr.s@t.#", "hə bˈaːɾəh lˈaːkʰ cˈɔ̃tis hˈʌɟaːɾ pˈãcsˈɔː sˈʌr.səʈʰ", 126150, 0x3549_4cd7_26cd_8761, 0, CHECKED),
+    ("hi", "[[h@ ]] 12,00,000 x", "h@ b'a:r@2H l'a:k# (en)'Eks(hi)", "hə bˈaːɾəh lˈaːkʰ (en)ˈɛks(hi)", 58302, 0xd7e7_76ac_6555_1878, 0, CHECKED),
+    ("hi", "[[h@ ]] 12,३४५", "h@ b'a:r@2H h'VJa:r_! t'i:ns'O: paInt'a:lis", "hə bˈaːɾəh hˈʌɟaːɾ tˈiːnsˈɔː paɪntˈaːlis", 98192, 0xc18a_6b0f_e37a_a846, 0, CHECKED),
+    ("ko", "[[h@ ]] 12,345", "h@ m'an_! 'i_! tSh'@n s'am_!p'Eq_! s'a_! s'ip_!'o_!", "hʌ mˈɐn ˈi tʃhˈʌn sˈɐmpˈɛq sˈɐ sˈipˈo", 124906, 0x2beb_9fa5_c310_3ed5, 0, CHECKED),
+    ("ta", "[[h@ ]] 12,345a", "h@ p'Vnnir,Vn.d. a:j,irVttU_! m'unnu:t.t.R,i na:Rp,VttU,aIndU 'e:j", "hə pˈʌnniɹˌʌɳɖ aːjˌiɹʌttʉ mˈunnuːʈʈrˌi naːrpˌʌttʉˌaɪndʉ ˈeːj", 139242, 0x1e61_e626_dedb_2c9e, 0, CHECKED),
+    ("hi", "[[h@ ]] 12,00", "h@ 1 S'u:nj@- S'u:nj@-", "hə 1 ʃˈuːnjə ʃˈuːnjə", 57900, 0x8a11_4f1d_ba75_9e2b, 0, DIGITS),
+    ("bn", "[[ ]] 0,5.१ x", "S'unjO p'a~tS (en)'Eks(bn)", "ʃˈunjɔ pˈãtʃ (en)ˈɛks(bn)", 58962, 0x412d_c773_b9ed_9dac, 0, CHECKED),
+    ("hi", "[[h@ ]] 12.345,678", "h@ 1 c#'VHs'O: VtH'Vt:@r", "hə 1 cʰˈʌhsˈɔː ʌthˈʌtːəɾ", 63580, 0x87d6_430b_0e86_b4b9, 0, CHECKED),
+    ("en", "[[h@ ]] 12,345", "h@ 1 Tr'i:h'VndrI2d@n f'o@ti f'aIv", "hə 1 θɹˈiːhˈʌndɹɪdən fˈɔːti fˈaɪv", 85036, 0xf077_8290_1028_0857, 0, DIGITS),
+];
+
+#[test]
+fn a_digit_word_joined_to_the_next_group_reads_as_text_like_c() {
+    assert_rows(JOINED_DIGIT_GROUP_ROWS, |row| row.7);
+}
