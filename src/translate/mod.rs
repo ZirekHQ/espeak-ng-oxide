@@ -18255,7 +18255,7 @@ impl<'a> CodeBuilder<'a> {
         // A `WordJoin` separator (a hyphen) means the two words are
         // spoken as one, so no boundary goes between them.
         let joined = matches!(item_before(tokens, token_ix), Some(Token::WordJoin));
-        if joined {
+        if joined && !entry.is_swallowed() {
             self.drop_trailing_gap();
         }
         // A run of nothing but pauses is a bracket's pre-pause, which belongs to the word

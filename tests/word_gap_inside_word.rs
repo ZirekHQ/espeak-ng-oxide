@@ -42,6 +42,17 @@ const SYLLABIC_ROWS: &[(&str, &str, &str, usize)] = &[
     ("en", "a [[l]] the", "a#_ l_ D'@_", 38214),
 ];
 
+/// List phrases joined by a hyphen: the gap follows the phrase, unless a hyphen joins the next word.
+const PHRASE_ROWS: &[(&str, &str, &str, usize)] = &[
+    ("nl", "al-qaeda.", "_|Al_:k'AjdA_", 41904),
+    ("nl", "mise-en y", "m'izA~_ _!'EI_", 43582),
+    ("nl", "ja-al-qaeda-ja", "j'a:Al_:k'AjdAj'a:_", 59126),
+    ("da", "check-in", "tjEk'in_", 37818),
+    ("da", "check-in nu", "tjEk'in_ n'?u_", 47898),
+    ("da", "check-in, nu", "tjEk'in_\nn'?u_", 56438),
+    ("da", "check-in-nu", "tjEk'inn'?u_", 45200),
+];
+
 fn run(voice: &str, text: &str, gap: &str, output: &[&str]) -> Vec<u8> {
     let out = cli::espeak_cli()
         .args(["-v", voice, "-g", gap])
@@ -77,6 +88,11 @@ fn a_phoneme_program_reads_past_a_gap_like_c() {
 #[test]
 fn a_syllabic_mark_reaches_past_a_gap_like_c() {
     assert_rows(SYLLABIC_ROWS);
+}
+
+#[test]
+fn a_gap_follows_a_hyphenated_phrase_like_c() {
+    assert_rows(PHRASE_ROWS);
 }
 
 #[test]
