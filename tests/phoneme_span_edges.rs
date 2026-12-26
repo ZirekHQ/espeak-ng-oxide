@@ -1507,7 +1507,36 @@ const DELETED_WORD_START_ROWS: &[Row] = &[
         0,
         X | IPA | WAV,
     ),
+    (
+        "ko",
+        "é 모자",
+        "(en),i:_|a#kj'u:t_|(ko)m'odZ;a",
+        "(en)ˌiːɐkjˈuːt(ko)mˈodʑɐ",
+        51690,
+        0xb7ad_9eab_8460_3a51,
+        0,
+        X | IPA | WAV,
+    ),
 ];
+
+/// C keeps the space in front of the first word when it read the digits it has no name for as a
+/// word of pauses. Expected strings are C's `--ipa` output, untrimmed; C's pauses in `-x` differ
+/// (#333).
+#[test]
+fn unread_digits_after_a_deleted_opening_keep_the_leading_space_like_c() {
+    let Some(mut translator) = repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
+    else {
+        return;
+    };
+    translator.set_phoneme_input(true);
+    for (text, ipa) in [
+        ("[[;]] १२' cat", " kˈat"),
+        ("[[;]] - १२ँ", " hˈɪndi(hi)cˈʌndɾəbˈɪndʊ(en)"),
+        ("[[;]] cat", "kˈat"),
+    ] {
+        assert_eq!(translator.text_to_ipa(text).unwrap(), ipa, "{text:?}");
+    }
+}
 
 #[test]
 fn a_deleted_phoneme_takes_the_start_of_its_word_along_like_c() {

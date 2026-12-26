@@ -260,7 +260,8 @@ fn variant_gender(gender: char) -> i32 {
 }
 
 /// The word breaks before the first word that has a start, in a clause that opens with a sourceless
-/// word or with a word that lost its start.
+/// word or with a word that lost its start. None when a deleted opening precedes an unread digit,
+/// which keeps its own space.
 fn breaks_after_unstarted_opening(codes: &[PhonemeCode]) -> Option<std::ops::Range<usize>> {
     let sound =
         |c: &PhonemeCode| c.marker.is_none() && !c.is_boundary && super::is_sound_code(c.code);
@@ -269,11 +270,12 @@ fn breaks_after_unstarted_opening(codes: &[PhonemeCode]) -> Option<std::ops::Ran
         .iter()
         .take(opening + 1)
         .any(PhonemeCode::is_sourceless);
-    let opening = if sourceless {
-        opening
+    let deleted = if sourceless {
+        None
     } else {
-        deleted_opening(codes)?
+        Some(deleted_opening(codes)?)
     };
+    let opening = deleted.unwrap_or(opening);
     let is_break = |c: &PhonemeCode| c.code == super::PHON_END_WORD;
     let first = (opening..codes.len())
         .find(|&i| codes.get(i).is_some_and(is_break) && !opens_sourceless_word(codes, i))?;
@@ -281,17 +283,31 @@ fn breaks_after_unstarted_opening(codes: &[PhonemeCode]) -> Option<std::ops::Ran
     let len = run
         .take_while(|c| is_break(c) || c.marker.is_some())
         .count();
-    Some(first..first + len)
+    let unread_digits = deleted.is_some_and(|from| {
+        let mut before = codes.iter().take(first + len).skip(from);
+        before.any(is_unread_digit)
+    });
+    (!unread_digits).then_some(first..first + len)
 }
 
-/// The index of the first deleted phoneme, when no word start and no language switch comes before it.
+/// A digit that C reads as a word of pauses, which keeps its own space.
+fn is_unread_digit(c: &PhonemeCode) -> bool {
+    matches!(c.marker, Some(super::CodeMarker::Punctuation(d)) if super::is_devanagari_digit(d))
+}
+
+/// The index of the first deleted phoneme, when no word start, language switch or spelled stretch
+/// comes before it.
 fn deleted_opening(codes: &[PhonemeCode]) -> Option<usize> {
     let is_deleted = |c: &PhonemeCode| c.marker == Some(super::CodeMarker::Deleted);
     let is_switch = |c: &PhonemeCode| matches!(c.marker, Some(super::CodeMarker::LangSwitch(_)));
-    let first = codes
-        .iter()
-        .position(|c| is_deleted(c) || is_switch(c) || c.has_source())?;
+    let first = codes.iter().position(|c| {
+        is_deleted(c) || is_switch(c) || c.has_source() || super::starts_spelling(c)
+    })?;
     codes.get(first).is_some_and(is_deleted).then_some(first)
+}
+
+fn is_dropped_break(c: &PhonemeCode) -> bool {
+    c.marker == Some(super::CodeMarker::DroppedBreak)
 }
 
 /// Whether the first code after `at` that is neither a marker nor a boundary `PHON_END_WORD` is
@@ -307,7 +323,7 @@ fn opens_sourceless_word(codes: &[PhonemeCode], at: usize) -> bool {
 /// The codes with the word boundary before each sourceless word removed: C writes no space
 /// where `sourceix` is 0, because that phoneme starts no word. A clause that opens with such
 /// words, or with one whose first phoneme was deleted, also writes none before the next one, which
-/// starts the clause (`MakePhonemeList`).
+/// starts the clause (`MakePhonemeList`), except before an unread digit. Dropped breaks are removed.
 fn without_sourceless_gaps(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
     let sourceless = Some(super::SourceIx::default());
     let mut gap = vec![false; codes.len()];
@@ -333,7 +349,7 @@ fn without_sourceless_gaps(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
     codes
         .iter()
         .zip(gap)
-        .filter(|(_, g)| !g)
+        .filter(|(c, g)| !g && !is_dropped_break(c))
         .map(|(c, _)| c.clone())
         .collect()
 }
@@ -621,7 +637,9 @@ impl SsmlDocument<'_> {
         let spoken: Vec<PhonemeCode> = clause
             .codes
             .iter()
-            .filter(|c| !(c.code == 0 && c.is_boundary && c.marker.is_none()))
+            .filter(|c| {
+                !(c.code == 0 && c.is_boundary && c.marker.is_none() || is_dropped_break(c))
+            })
             .cloned()
             .collect();
         ClauseCodes {

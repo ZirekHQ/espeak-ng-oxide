@@ -10369,6 +10369,15 @@ fn dict_lists_key(key: &str, word: &str, dict: &Dictionary, options: &LangOption
     matches!(lookup(dict, key, &ctx), Some(r) if r.flags1.found())
 }
 
+/// Whether the dictionary's list gives `key` a pronunciation, as phonemes or as replacement text.
+fn dict_pronounces(key: &str, dict: &Dictionary, options: &LangOptions) -> bool {
+    let ctx = LookupCtx {
+        dict_condition: options.dict_condition,
+        ..Default::default()
+    };
+    matches!(lookup(dict, key, &ctx), Some(r) if r.flags1.found() && !r.phonemes.is_empty())
+}
+
 /// Where `TranslateClause` starts a new word inside `word`: between two letters
 /// of which only one is in a script foreign to the voice (plain adjacency), or
 /// between native and Latin letters of a non-Latin voice (a hyphen join).
@@ -14040,7 +14049,9 @@ pub(crate) fn build_translate_entries(
                 {
                     wr.phonemes = spelled_group_word(run, &[], dict, phdata, stress_opts);
                 }
-                if let Some(run) = unread_run_phonemes(&lower, dict) {
+                if let Some(run) = unread_run_phonemes(&lower, dict)
+                    .filter(|_| !wr.found_in_list && !dict_pronounces(&lower, dict, options))
+                {
                     wr.phonemes = run;
                 }
                 if wr.dict_flags & crate::dictionary::FLAG_COMBINE != 0 {
@@ -16876,7 +16887,7 @@ fn boundary_starts(out: &[PhonemeCode]) -> impl Fn(usize) -> usize + '_ {
     let boundaries: Vec<usize> = out
         .iter()
         .enumerate()
-        .filter(|(_, c)| c.is_boundary)
+        .filter(|(_, c)| c.is_boundary || c.marker == Some(CodeMarker::DroppedBreak))
         .map(|(i, _)| i)
         .collect();
     move |b| match b.checked_sub(1) {
@@ -21438,7 +21449,13 @@ fn resolve_virtual_phonemes_in_codes(
             scan.apply_change(codes, change, &mut deleted, &mut dropped);
         }
     }
-    deleted.extend(breaks_of_deleted_starts(codes, &scan, &dropped));
+    for k in breaks_of_deleted_starts(codes, &scan, &dropped) {
+        if let Some(word_break) = codes.get_mut(k) {
+            word_break.code = 0;
+            word_break.is_boundary = false;
+            word_break.marker = Some(CodeMarker::DroppedBreak);
+        }
+    }
     deleted.sort_unstable();
     deleted.dedup();
     for &i in deleted.iter().rev() {
@@ -21455,9 +21472,9 @@ fn resolve_virtual_phonemes_in_codes(
     }
 }
 
-/// The word breaks in front of the word starts in `dropped`: C keeps the start on the phoneme, so
-/// they go with it. A start that opens a clause has no break in front, and one that shares the
-/// source of the sound before it keeps its break.
+/// The word breaks to drop for the word starts in `dropped`: C keeps the start on the phoneme. A
+/// start keeps its break when it shares the source of the sound before it or follows a pause of
+/// C's.
 fn breaks_of_deleted_starts(
     codes: &[PhonemeCode],
     scan: &VirtualScan,
@@ -21468,9 +21485,33 @@ fn breaks_of_deleted_starts(
     let starts = scan.real.iter().zip(&scan.starts);
     starts
         .filter(|&(at, &start)| start && dropped.contains(at) && !shares_source_before(codes, *at))
+        .filter(|&(&at, _)| !follows_pause_of_c(codes, scan, at))
         .flat_map(|(&at, _)| (0..at).rev().take_while(in_clause).take_while(silent))
         .filter(|&k| codes.get(k).is_some_and(is_word_break))
         .collect()
+}
+
+/// Whether C writes a pause of its own before the word at `at`, so that the space stays: after a
+/// pause, an unspoken character, or inside a spelled stretch.
+fn follows_pause_of_c(codes: &[PhonemeCode], scan: &VirtualScan, at: usize) -> bool {
+    let before = scan.real.iter().rev().find(|&&k| k < at);
+    let from = before.map_or(0, |&k| k + 1);
+    let say_as = codes.iter().take(at).rev().find(|c| is_say_as(c));
+    let spelled = say_as.is_some_and(starts_spelling)
+        || before.is_some_and(|&k| code_at(codes, k) == crate::phoneme::PHON_PAUSE);
+    spelled || (codes.get(from..at).unwrap_or_default().iter()).any(is_unspoken)
+}
+
+fn is_say_as(c: &PhonemeCode) -> bool {
+    matches!(&c.marker, Some(CodeMarker::Embedded(cmd)) if cmd.letter == 'Y')
+}
+
+fn starts_spelling(c: &PhonemeCode) -> bool {
+    matches!(&c.marker, Some(CodeMarker::Embedded(cmd)) if cmd.letter == 'Y' && cmd.value != 0)
+}
+
+fn is_unspoken(c: &PhonemeCode) -> bool {
+    matches!(c.marker, Some(CodeMarker::Punctuation(_)))
 }
 
 fn shares_source_before(codes: &[PhonemeCode], at: usize) -> bool {
@@ -21845,6 +21886,9 @@ pub enum CodeMarker {
     /// A phoneme stood here that its own program deleted. C's list still held
     /// it when it looked at the phoneme before.
     Deleted,
+    /// A word break whose word start C dropped with a deleted phoneme. It renders nothing and
+    /// still counts for word positions.
+    DroppedBreak,
     /// The clause that ends here stopped on the dot of an abbreviation (`Dr.`): its pause is
     /// 10 ms and its tone `CLAUSE_INTONATION_NONE`.
     AbbreviationDot,
