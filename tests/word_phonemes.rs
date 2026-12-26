@@ -178,6 +178,14 @@ fn a_number_glued_to_the_next_word_keeps_its_own_pair() {
 }
 
 #[test]
+fn a_deleted_word_start_keeps_the_words_apart() {
+    let Some(t) = tr("ko") else { return };
+    let words = t.text_to_ipa_words("냇가 냇가 좋다").unwrap();
+    let got: Vec<&str> = words.iter().map(|w| w.word.as_str()).collect();
+    assert_eq!(got, ["냇가", "냇가", "좋다"]);
+}
+
+#[test]
 fn a_curly_apostrophe_in_phoneme_input_keeps_its_span() {
     let Some(t) = tr("en") else { return };
     let text = "[[ h\u{2019} ]]";

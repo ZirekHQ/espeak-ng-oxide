@@ -42,7 +42,11 @@ fn compile_dict_then_lookup() {
         std::fs::copy(data.join(f), dir.join(f)).unwrap_or_else(|e| panic!("copy {f}: {e}"));
     }
     // A tiny synthetic dictsource for language "en".
-    std::fs::write(dir.join("en_list"), "hello  h@l'oU\nworld  w3:ld\n").unwrap();
+    std::fs::write(
+        dir.join("en_list"),
+        "hello  h@l'oU\nworld  w3:ld\n१२  h@l'oU\n३४  hello $text\n",
+    )
+    .unwrap();
     std::fs::write(dir.join("en_rules"), ".group h\n\th  h\n.group w\n\tw  w\n").unwrap();
 
     // Compile.
@@ -78,6 +82,16 @@ fn compile_dict_then_lookup() {
         ipa("hello"),
         "h@l'oU",
         "compiled dict did not drive 'hello' lookup"
+    );
+    assert_eq!(
+        ipa("१२"),
+        "h@l'oU",
+        "a listed digit run is read from the list, not digit by digit"
+    );
+    assert_eq!(
+        ipa("३४"),
+        "h@l'oU",
+        "a digit run listed with replacement text is read as that text"
     );
     // 'world' gains a stress mark from stress placement (w'3:ld); assert the stem.
     assert!(

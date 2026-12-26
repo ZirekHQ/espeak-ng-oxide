@@ -1547,9 +1547,13 @@ fn rules_read_char(dict: &Dictionary, c: char) -> bool {
     dict.apply_replacements(&c.to_string()).is_some()
 }
 
+fn is_devanagari_digit(c: char) -> bool {
+    !c.is_ascii() && crate::dictionary::rules::is_digit(u32::from(c))
+}
+
 /// A digit of another script that the number reader leaves alone and that has no
 /// digit or number mark beside it: C spells it as a word of its own, while a run
-/// of them is dropped.
+/// of them glued to other text is dropped.
 fn lone_foreign_digit(c: char, previous: Option<char>, next: Option<char>) -> bool {
     let number_part = |x: char| {
         x.is_ascii_digit()
@@ -2392,6 +2396,20 @@ pub(crate) fn tokenize_marked(text: &str, grammar: &NumberGrammar) -> Vec<Token>
 }
 
 fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) -> Vec<Token> {
+    tokenize_runs(text, grammar, mark_text_dashes, true)
+}
+
+/// [`tokenize_marked`] for the words of a say-as mode, which keep unread digit runs apart.
+pub(crate) fn tokenize_say_as(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
+    tokenize_runs(text, grammar, true, false)
+}
+
+fn tokenize_runs(
+    text: &str,
+    grammar: &NumberGrammar,
+    mark_text_dashes: bool,
+    reads_digit_runs: bool,
+) -> Vec<Token> {
     let text = normalize_number_symbols_except(text, &grammar.listed_symbols);
     let text = ellipsis_for_dot_runs(text.as_ref());
     let text = dots_blanked_before_hyphens(text.as_ref());
@@ -2400,6 +2418,7 @@ fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) ->
     let mut tokenizer = Tokenizer {
         grammar,
         mark_text_dashes,
+        reads_digit_runs,
         chars: CountedChars::new(text.as_ref()),
         tokens: Vec::new(),
         before: None,
@@ -2448,6 +2467,7 @@ fn plural_s_follows(ahead: &mut CountedChars) -> bool {
 struct Tokenizer<'t, 'g> {
     grammar: &'g NumberGrammar,
     mark_text_dashes: bool,
+    reads_digit_runs: bool,
     chars: CountedChars<'t>,
     tokens: Vec<Token>,
     before: Option<char>,
@@ -2521,6 +2541,8 @@ impl<'text> Tokenizer<'text, '_> {
         } else if is_emoji_char(c) && !is_clause_punctuation(c) {
             // `❓`, `❗` and `‼` are clause punctuation to C: they end a clause unread.
             self.emoji(c);
+        } else if let Some(run) = self.unread_digit_run(c, previous) {
+            self.tokens.push(Token::Word(run));
         } else if lone_foreign_digit(c, previous, self.chars.peek().copied()) {
             self.tokens.push(Token::Word(c.to_string()));
         } else {
@@ -2697,6 +2719,10 @@ impl<'text> Tokenizer<'text, '_> {
             self.phonemes_carry = self.tokens.len().checked_sub(1);
             return true;
         }
+        if blanks_only && self.starts_digit_run(first) {
+            self.other(first, previous);
+            return true;
+        }
         let word = if !blanks_only {
             None
         } else if first.is_ascii_digit() {
@@ -2718,6 +2744,10 @@ impl<'text> Tokenizer<'text, '_> {
             self.hyphen_join();
         }
         true
+    }
+
+    fn starts_digit_run(&mut self, first: char) -> bool {
+        is_devanagari_digit(first) && self.chars.peek().copied().is_some_and(is_devanagari_digit)
     }
 
     /// Whether the next two characters open phoneme text.
@@ -3604,6 +3634,28 @@ impl<'text> Tokenizer<'text, '_> {
                 emoji.extend(self.chars.next_if(|&n| is_emoji_char(n)));
             }
         }
+    }
+
+    /// Consumes a run of Devanagari digits, the only digits besides ASCII that C's `IsDigit`
+    /// accepts. `None` unless the run has two or more digits and a blank or the text's edge on
+    /// both sides, and always `None` in the words of a say-as mode.
+    fn unread_digit_run(&mut self, first: char, previous: Option<char>) -> Option<String> {
+        if !self.reads_digit_runs || !is_devanagari_digit(first) || !previous.is_none_or(is_gap) {
+            return None;
+        }
+        let mut ahead = self
+            .chars
+            .chars
+            .clone()
+            .skip_while(|&c| is_devanagari_digit(c));
+        if !ahead.next().is_none_or(is_gap) {
+            return None;
+        }
+        let mut run = String::from(first);
+        while let Some(next) = self.chars.next_if(|&c| is_devanagari_digit(c)) {
+            run.push(next);
+        }
+        lone_char(&run).is_none().then_some(run)
     }
 
     fn other(&mut self, c: char, previous: Option<char>) {
@@ -6336,6 +6388,32 @@ fn key_digit_run(word: &str) -> Option<&str> {
         .filter(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// C's `TranslateRules` on a run of digits that the number reader leaves alone: each digit's
+/// `_<digit>` list entry, with a no-link pause after every second digit.
+fn unread_run_phonemes(word: &str, dict: &Dictionary) -> Option<Vec<u8>> {
+    if !is_digit_run(word) {
+        return None;
+    }
+    let mut phonemes = Vec::new();
+    for (ix, digit) in word.chars().enumerate() {
+        let entry = lookup_num_phonemes(dict, &format!("_{digit}"));
+        phonemes.extend_from_slice(trim_lookup(&entry));
+        if ix % 2 == 1 {
+            phonemes.push(crate::phoneme::PHON_PAUSE_NOLINK);
+        }
+    }
+    phonemes.push(0);
+    Some(phonemes)
+}
+
+fn is_digit_run(word: &str) -> bool {
+    word.chars().count() > 1 && word.chars().all(is_devanagari_digit)
+}
+
+fn is_unread_run(entry: &TranslateEntry) -> bool {
+    entry.word_lower.as_deref().is_some_and(is_digit_run)
+}
+
 /// One group of digits spoken digit by digit as a word, with the reading of the separator
 /// that C glues to it (`tail`) run on and the whole stressed once.
 fn spelled_group_word(
@@ -8407,6 +8485,16 @@ fn digits_glued_before(tokens: &[Token], ix: usize) -> Option<&str> {
     }
 }
 
+/// The word before the one at `ix` as a rule's pre-context reads it: `previous`, unless that is a
+/// run of unread digits with a mark after it, which C reads as the mark.
+fn rule_context_before<'a>(
+    tokens: &[Token],
+    ix: usize,
+    previous: Option<&'a str>,
+) -> Option<&'a str> {
+    previous.filter(|word| !is_digit_run(word) || word_before(tokens, ix).is_some())
+}
+
 /// The digit of a script the voice does not read, before the word at `ix` or one blank before it.
 /// C leaves it in the text, where a rule's pre-context reads it.
 fn unread_digit_before(tokens: &[Token], ix: usize) -> Option<char> {
@@ -10279,6 +10367,15 @@ fn dict_lists_key(key: &str, word: &str, dict: &Dictionary, options: &LangOption
         ..Default::default()
     };
     matches!(lookup(dict, key, &ctx), Some(r) if r.flags1.found())
+}
+
+/// Whether the dictionary's list gives `key` a pronunciation, as phonemes or as replacement text.
+fn dict_pronounces(key: &str, dict: &Dictionary, options: &LangOptions) -> bool {
+    let ctx = LookupCtx {
+        dict_condition: options.dict_condition,
+        ..Default::default()
+    };
+    matches!(lookup(dict, key, &ctx), Some(r) if r.flags1.found() && !r.phonemes.is_empty())
 }
 
 /// Where `TranslateClause` starts a new word inside `word`: between two letters
@@ -13918,6 +14015,8 @@ pub(crate) fn build_translate_entries(
                 // The opening of the next word in the same clause, for the
                 // post-contexts that reach across the boundary.
                 let next_word = next_word_opening(tokens, token_ix + 1, &options.lang);
+                let tail_word = digits_glued_before(tokens, token_ix)
+                    .or_else(|| rule_context_before(tokens, token_ix, prev_word.as_deref()));
                 // C re-reads each letter of an abandoned word from a buffer outside
                 // the clause text, where `word_end < clause_end` always holds.
                 let expect = PosExpect {
@@ -13934,9 +14033,7 @@ pub(crate) fn build_translate_entries(
                     hyphen_after: hyphen_follows(tokens, token_ix),
                     hyphen_flags: hyphen_flags_at(tokens, token_ix),
                     defer_alt: true,
-                    prev_tail: word_tail(
-                        digits_glued_before(tokens, token_ix).or(prev_word.as_deref()),
-                    ),
+                    prev_tail: word_tail(tail_word),
                     ..pos_expect_after_in(
                         prev_word.as_deref(),
                         prev_verb,
@@ -13951,6 +14048,11 @@ pub(crate) fn build_translate_entries(
                     key_digit_run(&lower).filter(|_| wr.phonemes.iter().all(|&b| b == 0))
                 {
                     wr.phonemes = spelled_group_word(run, &[], dict, phdata, stress_opts);
+                }
+                if let Some(run) = unread_run_phonemes(&lower, dict)
+                    .filter(|_| !wr.found_in_list && !dict_pronounces(&lower, dict, options))
+                {
+                    wr.phonemes = run;
                 }
                 if wr.dict_flags & crate::dictionary::FLAG_COMBINE != 0 {
                     let voice = letters::Ctx {
@@ -16785,7 +16887,7 @@ fn boundary_starts(out: &[PhonemeCode]) -> impl Fn(usize) -> usize + '_ {
     let boundaries: Vec<usize> = out
         .iter()
         .enumerate()
-        .filter(|(_, c)| c.is_boundary)
+        .filter(|(_, c)| c.is_boundary || c.marker == Some(CodeMarker::DroppedBreak))
         .map(|(i, _)| i)
         .collect();
     move |b| match b.checked_sub(1) {
@@ -18356,7 +18458,9 @@ impl<'a> CodeBuilder<'a> {
             .rev()
             .filter(|c| c.marker.is_none())
             .take_while(|c| !c.is_boundary && c.code != crate::phoneme::PHON_END_WORD)
-            .any(|c| !is_pre_pause_code(c.code) && c.code != crate::phoneme::PHON_SYLLABIC);
+            .any(|c| !is_pre_pause_code(c.code) && c.code != crate::phoneme::PHON_SYLLABIC)
+            || previous_entry(&self.prev_spoken_at, &clause.entries, token_ix)
+                .is_some_and(is_unread_run);
         let stream_run = paused_stream(entry)
             && previous_entry(&self.prev_spoken_at, &clause.entries, token_ix).is_some_and(|p| {
                 match p.kind {
@@ -21345,6 +21449,13 @@ fn resolve_virtual_phonemes_in_codes(
             scan.apply_change(codes, change, &mut deleted, &mut dropped);
         }
     }
+    for k in breaks_of_deleted_starts(codes, &scan, &dropped) {
+        if let Some(word_break) = codes.get_mut(k) {
+            word_break.code = 0;
+            word_break.is_boundary = false;
+            word_break.marker = Some(CodeMarker::DroppedBreak);
+        }
+    }
     deleted.sort_unstable();
     deleted.dedup();
     for &i in deleted.iter().rev() {
@@ -21359,6 +21470,58 @@ fn resolve_virtual_phonemes_in_codes(
             codes.remove(i);
         }
     }
+}
+
+/// The word breaks to drop for the word starts in `dropped`: C keeps the start on the phoneme. A
+/// start keeps its break when it shares the source of the sound before it or follows a pause of
+/// C's.
+fn breaks_of_deleted_starts(
+    codes: &[PhonemeCode],
+    scan: &VirtualScan,
+    dropped: &[usize],
+) -> Vec<usize> {
+    let in_clause = |k: &usize| !codes.get(*k).is_some_and(is_clause_end);
+    let silent = |k: &usize| scan.real.binary_search(k).is_err() || dropped.contains(k);
+    let starts = scan.real.iter().zip(&scan.starts);
+    starts
+        .filter(|&(at, &start)| start && dropped.contains(at) && !shares_source_before(codes, *at))
+        .filter(|&(&at, _)| !follows_pause_of_c(codes, scan, at))
+        .flat_map(|(&at, _)| (0..at).rev().take_while(in_clause).take_while(silent))
+        .filter(|&k| codes.get(k).is_some_and(is_word_break))
+        .collect()
+}
+
+/// Whether C writes a pause of its own before the word at `at`, so that the space stays: after a
+/// pause, an unspoken character, or inside a spelled stretch.
+fn follows_pause_of_c(codes: &[PhonemeCode], scan: &VirtualScan, at: usize) -> bool {
+    let before = scan.real.iter().rev().find(|&&k| k < at);
+    let from = before.map_or(0, |&k| k + 1);
+    let say_as = codes.iter().take(at).rev().find(|c| is_say_as(c));
+    let spelled = say_as.is_some_and(starts_spelling)
+        || before.is_some_and(|&k| code_at(codes, k) == crate::phoneme::PHON_PAUSE);
+    spelled || (codes.get(from..at).unwrap_or_default().iter()).any(is_unspoken)
+}
+
+fn is_say_as(c: &PhonemeCode) -> bool {
+    matches!(&c.marker, Some(CodeMarker::Embedded(cmd)) if cmd.letter == 'Y')
+}
+
+fn starts_spelling(c: &PhonemeCode) -> bool {
+    matches!(&c.marker, Some(CodeMarker::Embedded(cmd)) if cmd.letter == 'Y' && cmd.value != 0)
+}
+
+fn is_unspoken(c: &PhonemeCode) -> bool {
+    matches!(c.marker, Some(CodeMarker::Punctuation(_)))
+}
+
+fn shares_source_before(codes: &[PhonemeCode], at: usize) -> bool {
+    let source = codes.get(at).and_then(|c| c.source);
+    let before = codes.iter().take(at).rev().find_map(|c| c.source);
+    source.is_some() && source == before
+}
+
+fn is_word_break(c: &PhonemeCode) -> bool {
+    c.code == crate::phoneme::PHON_END_WORD && c.clause_char.is_none()
 }
 
 /// Index of every code that is a real sound: not a word break, a tone, a length mark, a syllabic
@@ -21723,6 +21886,9 @@ pub enum CodeMarker {
     /// A phoneme stood here that its own program deleted. C's list still held
     /// it when it looked at the phoneme before.
     Deleted,
+    /// A word break whose word start C dropped with a deleted phoneme. It renders nothing and
+    /// still counts for word positions.
+    DroppedBreak,
     /// The clause that ends here stopped on the dot of an abbreviation (`Dr.`): its pause is
     /// 10 ms and its tone `CLAUSE_INTONATION_NONE`.
     AbbreviationDot,

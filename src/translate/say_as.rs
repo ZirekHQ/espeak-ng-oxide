@@ -1,7 +1,7 @@
 //! `<say-as>` as C `TranslateClause` reads it: the `Y` embedded command switches how the
 //! characters after it are cut into words (`option_sayas2`), and how each word is spoken
 //! (`option_sayas`).
-use super::{tokenize_marked, NumberGrammar, NumberToken, Token};
+use super::{tokenize_marked, tokenize_say_as, NumberGrammar, NumberToken, Token};
 
 const CHARS_GROUP: i32 = 0x10;
 const KEY: i32 = 0x24;
@@ -126,7 +126,7 @@ fn tokenize_text(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<
 fn digit_words(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
     whitespace_words(text, |w| match w.chars().any(char::is_alphabetic) {
         true => vec![Token::Word(w.to_string())],
-        false => tokenize_marked(w, grammar),
+        false => tokenize_say_as(w, grammar),
     })
 }
 
@@ -172,7 +172,7 @@ fn key_words(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
             pause: false,
             continues: false,
         }],
-        _ => tokenize_marked(&w.to_lowercase(), grammar)
+        _ => tokenize_say_as(&w.to_lowercase(), grammar)
             .into_iter()
             .map(key_token)
             .collect(),

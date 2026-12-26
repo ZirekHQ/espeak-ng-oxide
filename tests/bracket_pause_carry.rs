@@ -276,3 +276,31 @@ fn a_brackets_pause_follows_the_symbols_glued_to_it() {
 fn a_pre_paused_silent_word_adds_no_carrying_pause() {
     assert_cases(EMBEDDED);
 }
+
+// C's `TranslateRules` reads a run of Devanagari digits one by one, with a pause after every second.
+const UNREAD_DIGITS: &[Case] = &[
+    ("de", "१२", "_!\n", (14376, 0xffc6_0e88_534a_bc45)),
+    ("en", "१२ b", "_! b'i:\n", (25742, 0xa608_369c_445f_31e5)),
+    ("fr", "a १२ b", "a _! b'e\n", (26500, 0xa2bb_7826_271d_fe3f)),
+    ("de", "१२३४", "_!_!\n", (15478, 0x2797_e908_628b_e3fd)),
+    ("de", "٣٤-x", "'Iks\n", (26470, 0x9bdd_0d8c_1874_a24e)),
+];
+
+#[test]
+fn a_run_of_unread_devanagari_digits_keeps_its_pauses() {
+    assert_cases(UNREAD_DIGITS);
+}
+#[rustfmt::skip]
+const UNREAD_DIGIT_NEIGHBOURS: &[Case] = &[
+    ("de", "१२&", "_!'Unt\n", (26506, 0xc5d9_d671_ec18_3927)),
+    ("de", "१२-&", "_!'Unt\n", (26506, 0xc5d9_d671_ec18_3927)),
+    ("de", "१२,&", "_!'Unt\n", (26506, 0xc5d9_d671_ec18_3927)),
+    ("de", "१२&a", "_!'Unt _!'A:\n", (38094, 0x53cb_fe75_1c74_6818)),
+    ("de", "१२-st", "_!,Est'e:\n", (31998, 0x2252_83c2_6c2f_e3fb)),
+    ("de", "१२ , st", "_!\n_!,Est'e:\n", (39714, 0x128b_25da_1fbb_36eb)),
+];
+
+#[test]
+fn a_word_next_to_an_unread_digit_run_pauses_like_c() {
+    assert_cases(UNREAD_DIGIT_NEIGHBOURS);
+}
