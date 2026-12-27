@@ -159,10 +159,17 @@ To release a version already in `Cargo.toml` (no bump PR), run **Prepare
 release** with `new_tag=vX.Y.Z`. That path needs approval on the `release`
 environment and honours `dry_run`.
 
-The repository needs a `CARGO_REGISTRY_TOKEN` secret and a `release`
-environment. A crates.io Trusted Publishing token would expire during the
-~1 hour publish, so the workflow uses a token. `RELEASE_PR_TOKEN` (a PAT or App
-token) is optional; without it the bump PR gets no CI run.
+The repository needs two environments, both limited to `main`:
+
+- `release`, with reviewers, approves the `new_tag` path.
+- `publish`, without reviewers, holds the `CARGO_REGISTRY_TOKEN` secret. A
+  reviewer here would have to approve every publish chunk. Do not also store the
+  token as a repository secret, which workflows on any branch can read.
+
+A crates.io Trusted Publishing token would expire during the ~1 hour publish, so
+the workflow uses a token with the `publish-new` and `publish-update` scopes.
+`RELEASE_PR_TOKEN` (a PAT or App token) is optional; without it the bump PR gets
+no CI run.
 
 ## Crate sizes (compressed `.crate` files)
 
