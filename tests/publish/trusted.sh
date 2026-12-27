@@ -230,6 +230,7 @@ case_preflight_tests() {
     SCRIPT_ARGS=(--test --only phonemes)
     run 0
     expect_file identity "" ""
+    [ "$(wc -l <"$DIR/stub/identity")" -eq 2 ] || fail "cargo did not run both the test and the upload"
 }
 
 case_cut_off_response() {
