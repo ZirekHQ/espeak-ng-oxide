@@ -15,8 +15,10 @@ case "$1" in
     metadata) echo '{"packages":[
         {"name":"espeak-ng-oxide-data-phonemes","version":"1.0.0","publish":null},
         {"name":"espeak-ng-oxide","version":"1.0.0","publish":null}]}' ;;
+    test) echo "${ACTIONS_ID_TOKEN_REQUEST_URL:-}${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" >>"$STUB_DIR/identity" ;;
     publish) echo "$3 $CARGO_REGISTRY_TOKEN" >>"$STUB_DIR/uploads"
         echo "${ACTIONS_ID_TOKEN_REQUEST_URL:-}${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" >>"$STUB_DIR/identity"
+        if [ -n "$STUB_FAIL_UPLOAD" ]; then echo "error: crate is invalid"; exit 101; fi
         if [ -n "$STUB_RATE_LIMIT" ] && [ ! -e "$STUB_DIR/limited" ]; then
             touch "$STUB_DIR/limited"
             python3 -c 'import email.utils, time
@@ -43,14 +45,21 @@ next() { echo x >>"$STUB_DIR/$1"; wc -l <"$STUB_DIR/$1" | tr -d ' '; }
 case "$method $url" in
     "GET https://oidc.test/?v=1&audience=crates.io")
         [ "$stdin" = "Authorization: bearer request-secret" ] || exit 22
-        printf '{"value":"jwt-%s"}' "$(next jwts)" ;;
+        jwt=$(next jwts)
+        if [ "$jwt" -eq 1 ] && [ -n "$STUB_FIRST_IDENTITY" ]; then echo "$STUB_FIRST_IDENTITY"; exit "$STUB_FIRST_EXIT"; fi
+        printf '{"value":"jwt-%s"}' "$jwt" ;;
     "POST https://crates.io/api/v1/trusted_publishing/tokens")
-        [ "$(next exchanges)" -gt "$STUB_REFUSALS" ] || { echo '{"errors":[{"detail":"no config found"}]}'; exit 22; }
+        exchange=$(next exchanges)
+        case " $STUB_REFUSED " in
+            *" $exchange "*) echo '{"errors":[{"detail":"no config found"}]}'; exit 22 ;;
+        esac
         printf '%s\n' "$stdin" >>"$STUB_DIR/bodies"
         token=$(next tokens)
-        printf '{"token":"tp-%s"}' "$token"
-        [ "$token" -gt "$STUB_CUT_OFF" ] || exit 18 ;;
+        if [ "$token" -eq 1 ] && [ -n "$STUB_FIRST_TOKEN" ]; then echo "$STUB_FIRST_TOKEN"; exit "$STUB_FIRST_EXIT"; fi
+        printf '{"token":"tp-%s"}' "$token" ;;
     "DELETE https://crates.io/api/v1/trusted_publishing/tokens")
+        case "$stdin" in "Authorization: Bearer "*) ;; *) exit 22 ;; esac
+        [ -z "$STUB_REVOKE_FAILS" ] || exit 22
         printf '%s\n' "${stdin##* }" >>"$STUB_DIR/revoked" ;;
     "GET https://index.crates.io/"*)
         if [ -e "$STUB_DIR/live-${url##*/}" ]; then echo '{"vers":"1.0.0"}' >"$out"; echo 200
@@ -64,6 +73,8 @@ chmod +x "$WORK/bin/cargo" "$WORK/bin/curl"
 failed=0
 fail() { echo "FAIL: $CASE: $*" >&2; sed 's/^/    /' "$DIR/out.log" >&2; failed=1; }
 
+SCRIPT_ARGS=()   # extra publish.sh arguments for run
+
 # run WANT_RC ENV... - publishes both crates from a job that may ask GitHub for an identity token.
 run() {
     local want=$1 rc=0
@@ -72,11 +83,13 @@ run() {
     cp "$ROOT/scripts/publish.sh" "$DIR/tree/scripts/"
     : >"$DIR/tree/Cargo.toml"
     env -u CARGO_REGISTRY_TOKEN PATH="$WORK/bin:$PATH" CARGO_HOME="$DIR" STUB_DIR="$DIR/stub" \
-        STUB_REFUSALS=0 STUB_CUT_OFF=0 STUB_NEW_CRATES="" STUB_RATE_LIMIT="" \
+        STUB_REFUSED="" STUB_FIRST_IDENTITY="" STUB_FIRST_TOKEN="" STUB_FIRST_EXIT=0 \
+        STUB_REVOKE_FAILS="" STUB_NEW_CRATES="" STUB_RATE_LIMIT="" STUB_FAIL_UPLOAD="" \
         STATE_FILE="$DIR/state.tsv" INDEX_TIMEOUT=1 TOKEN_RETRY_SECS=0 \
         ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.test/?v=1" \
         ACTIONS_ID_TOKEN_REQUEST_TOKEN=request-secret "$@" \
-        bash "$DIR/tree/scripts/publish.sh" publish --yes --allow-dirty --no-verify >"$DIR/out.log" 2>&1 || rc=$?
+        bash "$DIR/tree/scripts/publish.sh" publish --yes --allow-dirty --no-verify \
+        ${SCRIPT_ARGS[@]+"${SCRIPT_ARGS[@]}"} >"$DIR/out.log" 2>&1 || rc=$?
     [ "$rc" -eq "$want" ] || fail "exit $rc, want $want"
 }
 
@@ -121,19 +134,106 @@ case_renewal_after_rate_limit() {
         "espeak-ng-oxide-data-phonemes tp-2" "espeak-ng-oxide tp-2"
 }
 
-case_one_refusal() {
-    run 0 STUB_REFUSALS=1
+case_refused_renewal() {
+    run 0 TOKEN_REFRESH_SECS=0 STUB_REFUSED="2 3 4"
     expect_file uploads "espeak-ng-oxide-data-phonemes tp-1" "espeak-ng-oxide tp-1"
+    expect_file revoked tp-1
+    expect_output "keeping the current crates.io token"
+}
+
+case_refused_renewal_of_old_token() {
+    run 1 TOKEN_REFRESH_SECS=0 VERIFY_MARGIN_SECS=1800 STUB_REFUSED="2 3 4"
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1"
+    expect_file revoked tp-1
+}
+
+case_deferred_renewal() {
+    SCRIPT_ARGS=(--max-runtime 50)
+    run 0 TOKEN_REFRESH_SECS=0 STUB_REFUSED=2 TOKEN_RETRY_SECS=60 VERIFY_MARGIN_SECS=0
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1" "espeak-ng-oxide tp-1"
+    expect_file exchanges x x
+    expect_file revoked tp-1
+}
+
+case_deferred_renewal_of_old_token() {
+    SCRIPT_ARGS=(--max-runtime 1850)
+    run 75 TOKEN_REFRESH_SECS=0 STUB_REFUSED=2 TOKEN_RETRY_SECS=60 VERIFY_MARGIN_SECS=1800
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1"
+    expect_file exchanges x x
+    expect_file revoked tp-1
+}
+
+case_two_refusals() {
+    run 0 STUB_REFUSED="1 2"
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1" "espeak-ng-oxide tp-1"
+    expect_file bodies '{"jwt":"jwt-3"}'
 }
 
 case_refused() {
-    run 1 STUB_REFUSALS=9
+    run 1 STUB_REFUSED="1 2 3"
     expect_file uploads ""
+    expect_file exchanges x x x
     expect_output "no config found"
+    expect_output "Trusted Publishing gave no crates.io token"
+}
+
+case_refused_near_deadline() {
+    SCRIPT_ARGS=(--max-runtime 50)
+    run 75 STUB_REFUSED=1 TOKEN_RETRY_SECS=30 VERIFY_MARGIN_SECS=0
+    expect_file uploads ""
+    expect_file exchanges x
+}
+
+case_deferred() {
+    SCRIPT_ARGS=(--max-runtime 100)
+    run 75 EXISTING_BURST=1 EXISTING_RATE=3600 VERIFY_MARGIN_SECS=0
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1"
+    expect_file revoked tp-1
+}
+
+case_failed_upload() {
+    run 1 STUB_FAIL_UPLOAD=1
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1"
+    expect_file revoked tp-1
+}
+
+case_failed_revocation() {
+    run 0 STUB_REVOKE_FAILS=1
+    expect_output "could not revoke the crates.io token"
+}
+
+case_no_identity() {
+    run 0 STUB_FIRST_IDENTITY="{}" STUB_FIRST_EXIT=22
+    expect_file bodies '{"jwt":"jwt-2"}'
+    expect_output "GitHub gave no identity token"
+}
+
+case_empty_identity() {
+    run 0 STUB_FIRST_IDENTITY='{"value":""}'
+    expect_file bodies '{"jwt":"jwt-2"}'
+}
+
+case_null_token() {
+    run 0 STUB_FIRST_TOKEN='{"token":null}'
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-2" "espeak-ng-oxide tp-2"
+    expect_file revoked tp-2
+    expect_output "crates.io sent no usable token"
+}
+
+case_numeric_token() {
+    run 0 STUB_FIRST_TOKEN='{"token":1}'
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-2" "espeak-ng-oxide tp-2"
+    expect_output "crates.io sent no usable token"
+}
+
+case_preflight_tests() {
+    SCRIPT_ARGS=(--test --only phonemes)
+    run 0
+    expect_file identity "" ""
 }
 
 case_cut_off_response() {
-    run 0 STUB_CUT_OFF=1
+    run 0 STUB_FIRST_TOKEN='{"token":"tp-1"}' STUB_FIRST_EXIT=18
     expect_file uploads "espeak-ng-oxide-data-phonemes tp-2" "espeak-ng-oxide tp-2"
     if grep -rq 'tp-1' "$DIR/out.log" "$DIR/tree/target/publish-logs"; then
         fail "the token of a cut-off response is printed"
@@ -154,8 +254,11 @@ case_own_token() {
 }
 
 pids=()
-for CASE in login renewal renewal_after_pacing renewal_after_rate_limit one_refusal refused \
-    cut_off_response new_crate own_token; do
+for CASE in login renewal renewal_after_pacing renewal_after_rate_limit refused_renewal \
+    refused_renewal_of_old_token deferred_renewal deferred_renewal_of_old_token two_refusals \
+    refused refused_near_deadline deferred failed_upload failed_revocation no_identity \
+    empty_identity null_token numeric_token preflight_tests cut_off_response new_crate \
+    own_token; do
     DIR="$WORK/$CASE"
     ("case_$CASE"; exit "$failed") &
     pids+=("$!")

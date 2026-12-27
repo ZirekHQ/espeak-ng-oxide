@@ -4,7 +4,7 @@ All crates share `[workspace.package].version` in the root `Cargo.toml`. Only `s
 
 == Steps
 
-. Run the *Prepare release* workflow. It runs `scripts/bump-version.sh` and opens a bump PR. The first release sets `new_tag=v0.3.0` instead, behind the `release` environment.
+. Run the *Prepare release* workflow. It runs `scripts/bump-version.sh` and opens a bump PR. For 0.3.0, whose crates are published from a local checkout, enter `new_tag=v0.3.0` instead. That path waits for approval in the `release` environment, then creates the tag and the GitHub Release.
 . Merge the PR. The *Release* workflow tags `vX.Y.Z`, packages every crate, builds the C library tarball, publishes to crates.io with Trusted Publishing from the `publish` environment and creates the GitHub Release.
 . The tag triggers the docs notification, and the site builds that version.
 
