@@ -259,79 +259,133 @@ fn variant_gender(gender: char) -> i32 {
     }
 }
 
-/// The word breaks before the first word that has a start, in a clause that opens with a sourceless
-/// word or with a word that lost its start. None when a deleted opening precedes an unread digit,
-/// which keeps its own space.
-fn breaks_after_unstarted_opening(codes: &[PhonemeCode]) -> Option<std::ops::Range<usize>> {
-    let sound =
-        |c: &PhonemeCode| c.marker.is_none() && !c.is_boundary && super::is_sound_code(c.code);
-    let opening = codes.iter().position(sound)?;
-    let sourceless = codes
-        .iter()
-        .take(opening + 1)
-        .any(PhonemeCode::is_sourceless);
-    let deleted = if sourceless {
-        None
-    } else {
-        Some(deleted_opening(codes)?)
+/// What C's phoneme list does with the word start of a word.
+#[derive(Clone, Copy)]
+enum WordStart {
+    Kept,
+    Lost,
+}
+
+/// What the code `c` does with its word's start: a deleted or sourceless code loses it, and the
+/// first listed phoneme or language switch keeps it. None leaves it to a later code.
+fn word_start(c: &PhonemeCode) -> Option<WordStart> {
+    let listed = !c.is_boundary
+        && super::is_sound_code(c.code)
+        && ![
+            crate::phoneme::PHON_LENGTHEN,
+            crate::phoneme::PHON_SYLLABIC,
+            super::PHON_END_WORD,
+        ]
+        .contains(&c.code);
+    match c.marker {
+        Some(super::CodeMarker::Deleted) => Some(WordStart::Lost),
+        Some(super::CodeMarker::LangSwitch(_)) => Some(WordStart::Kept),
+        Some(_) => None,
+        None if c.is_sourceless() => Some(WordStart::Lost),
+        None => listed.then_some(WordStart::Kept),
+    }
+}
+
+/// The word breaks C writes no space for: before a word that lost its start, and, when a clause
+/// opens with such words, before the first word that keeps one (`MakePhonemeList`).
+#[derive(Default)]
+struct UnwrittenSpaces {
+    open: Vec<usize>,
+    unwritten: Vec<usize>,
+    awaiting: bool,
+    started: bool,
+    lost: bool,
+    /// An unread digit follows a word with no boundary: C's space before its pause word is
+    /// the port's next break.
+    glued_digits: bool,
+}
+
+impl UnwrittenSpaces {
+    fn read(mut self, at: usize, c: &PhonemeCode) -> Self {
+        if super::is_clause_end(c) {
+            return Self::next_clause(self.unwritten);
+        }
+        if c.code == super::PHON_END_WORD {
+            self.open.push(at);
+            self.awaiting = true;
+        } else if matches!(c.marker, Some(super::CodeMarker::Punctuation(d)) if d.is_numeric()) {
+            self.open_digit_word();
+        } else if let Some(start) = word_start(c).filter(|_| self.awaiting) {
+            self.settle(start);
+        }
+        self
+    }
+
+    fn next_clause(unwritten: Vec<usize>) -> Self {
+        Self {
+            unwritten,
+            awaiting: true,
+            ..Self::default()
+        }
+    }
+
+    fn open_digit_word(&mut self) {
+        // C writes a space after an unread digit's pause word. The port has no boundary
+        // there, so the break before the digit stands for it and stays.
+        if self.awaiting {
+            self.open.clear();
+        } else {
+            self.glued_digits = true;
+        }
+        self.awaiting = true;
+        self.started = true;
+    }
+
+    fn settle(&mut self, start: WordStart) {
+        self.awaiting = false;
+        if self.glued_digits && !self.open.is_empty() {
+            self.glued_digits = false;
+            self.open.clear();
+        }
+        let first_after_lost = !self.started && self.lost;
+        match start {
+            WordStart::Kept if !first_after_lost => self.open.clear(),
+            _ => self.unwritten.append(&mut self.open),
+        }
+        self.lost |= matches!(start, WordStart::Lost);
+        self.started |= matches!(start, WordStart::Kept);
+    }
+}
+
+fn unwritten_spaces(codes: &[PhonemeCode]) -> Vec<usize> {
+    let clause = UnwrittenSpaces::next_clause(Vec::new());
+    (codes.iter().enumerate())
+        .filter(|&(at, _)| !is_pre_pause(codes, at))
+        .fold(clause, |spaces, (at, c)| spaces.read(at, c))
+        .unwritten
+}
+
+/// Whether the code at `at` is a pause C inserts in front of a bracket or quote, which carries no
+/// word start (`SetPlist2`).
+fn is_pre_pause(codes: &[PhonemeCode], at: usize) -> bool {
+    let is_pause = |k: &PhonemeCode| {
+        let pauses = [
+            crate::phoneme::PHON_PAUSE,
+            crate::phoneme::PHON_PAUSE_NOLINK,
+        ];
+        !k.is_boundary && pauses.contains(&k.code)
     };
-    let opening = deleted.unwrap_or(opening);
-    let is_break = |c: &PhonemeCode| c.code == super::PHON_END_WORD;
-    let first = (opening..codes.len())
-        .find(|&i| codes.get(i).is_some_and(is_break) && !opens_sourceless_word(codes, i))?;
-    let run = codes.iter().skip(first);
-    let len = run
-        .take_while(|c| is_break(c) || c.marker.is_some())
-        .count();
-    let unread_digits = deleted.is_some_and(|from| {
-        let mut before = codes.iter().take(first + len).skip(from);
-        before.any(is_unread_digit)
-    });
-    (!unread_digits).then_some(first..first + len)
+    codes.get(at).is_some_and(is_pause)
+        && (codes.iter().skip(at).find(|k| !is_pause(k))).is_some_and(
+            |k| matches!(k.marker, Some(super::CodeMarker::Punctuation(p)) if !p.is_numeric()),
+        )
 }
 
-/// A digit that C reads as a word of pauses, which keeps its own space.
-fn is_unread_digit(c: &PhonemeCode) -> bool {
-    matches!(c.marker, Some(super::CodeMarker::Punctuation(d)) if super::is_devanagari_digit(d))
-}
-
-/// The index of the first deleted phoneme, when no word start, language switch or spelled stretch
-/// comes before it.
-fn deleted_opening(codes: &[PhonemeCode]) -> Option<usize> {
-    let is_deleted = |c: &PhonemeCode| c.marker == Some(super::CodeMarker::Deleted);
-    let is_switch = |c: &PhonemeCode| matches!(c.marker, Some(super::CodeMarker::LangSwitch(_)));
-    let first = codes.iter().position(|c| {
-        is_deleted(c) || is_switch(c) || c.has_source() || super::starts_spelling(c)
-    })?;
-    codes.get(first).is_some_and(is_deleted).then_some(first)
-}
-
-fn is_dropped_break(c: &PhonemeCode) -> bool {
-    c.marker == Some(super::CodeMarker::DroppedBreak)
-}
-
-/// Whether the first code after `at` that is neither a marker nor a boundary `PHON_END_WORD` is
-/// sourceless.
-fn opens_sourceless_word(codes: &[PhonemeCode], at: usize) -> bool {
-    codes
-        .iter()
-        .skip(at + 1)
-        .find(|k| k.marker.is_none() && !(k.is_boundary && k.code == super::PHON_END_WORD))
-        .is_some_and(PhonemeCode::is_sourceless)
-}
-
-/// The codes with the word boundary before each sourceless word removed: C writes no space
-/// where `sourceix` is 0, because that phoneme starts no word. A clause that opens with such
-/// words, or with one whose first phoneme was deleted, also writes none before the next one, which
-/// starts the clause (`MakePhonemeList`), except before an unread digit. Dropped breaks are removed.
+/// The codes without the word boundaries C writes no space for: before each word whose `sourceix`
+/// is 0, and those of [`UnwrittenSpaces`].
 fn without_sourceless_gaps(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
     let sourceless = Some(super::SourceIx::default());
     let mut gap = vec![false; codes.len()];
     let is_gap = |k: &PhonemeCode| k.is_boundary && k.code == super::PHON_END_WORD;
     let starts_word = |k: &PhonemeCode| k.own_word && k.source.is_some() && k.source != sourceless;
-    for at in breaks_after_unstarted_opening(codes).unwrap_or_default() {
-        if let (Some(flag), Some(k)) = (gap.get_mut(at), codes.get(at)) {
-            *flag = k.code == super::PHON_END_WORD;
+    for at in unwritten_spaces(codes) {
+        if let Some(flag) = gap.get_mut(at) {
+            *flag = true;
         }
     }
     for at in (0..codes.len()).filter(|&i| codes.get(i).is_some_and(|c| c.source == sourceless)) {
@@ -349,7 +403,7 @@ fn without_sourceless_gaps(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
     codes
         .iter()
         .zip(gap)
-        .filter(|(c, g)| !g && !is_dropped_break(c))
+        .filter(|(_, g)| !g)
         .map(|(c, _)| c.clone())
         .collect()
 }
@@ -637,9 +691,7 @@ impl SsmlDocument<'_> {
         let spoken: Vec<PhonemeCode> = clause
             .codes
             .iter()
-            .filter(|c| {
-                !(c.code == 0 && c.is_boundary && c.marker.is_none() || is_dropped_break(c))
-            })
+            .filter(|c| !(c.code == 0 && c.is_boundary && c.marker.is_none()))
             .cloned()
             .collect();
         ClauseCodes {

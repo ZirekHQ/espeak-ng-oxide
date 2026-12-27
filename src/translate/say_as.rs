@@ -1,7 +1,7 @@
 //! `<say-as>` as C `TranslateClause` reads it: the `Y` embedded command switches how the
 //! characters after it are cut into words (`option_sayas2`), and how each word is spoken
 //! (`option_sayas`).
-use super::{tokenize_marked, tokenize_say_as, NumberGrammar, NumberToken, Token};
+use super::{tokenize_marked, tokenize_piece, tokenize_say_as, NumberGrammar, NumberToken, Token};
 
 const CHARS_GROUP: i32 = 0x10;
 const KEY: i32 = 0x24;
@@ -85,6 +85,7 @@ pub(crate) fn tokenize_clause(
         return tokenize_marked(text, grammar);
     }
     let mut tokens = Vec::new();
+    let mut carry = false;
     for piece in pieces {
         match piece {
             Piece::Command(c) => {
@@ -92,7 +93,7 @@ pub(crate) fn tokenize_clause(
                 command.iter().for_each(|t| note_mode(t, state));
                 tokens.extend(command);
             }
-            Piece::Text(t) => tokens.extend(tokenize_text(t, grammar, state)),
+            Piece::Text(t) => tokens.extend(tokenize_text(t, grammar, state, &mut carry)),
         }
     }
     tokens.dedup_by(|a, b| matches!((a, b), (Token::Space, Token::Space)));
@@ -110,29 +111,45 @@ fn note_mode(token: &Token, state: &mut SayAs) {
     }
 }
 
-fn tokenize_text(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<Token> {
+fn tokenize_text(
+    text: &str,
+    grammar: &NumberGrammar,
+    state: &mut SayAs,
+    carry: &mut bool,
+) -> Vec<Token> {
     match state.mode {
-        m if m & 0xf0 == CHARS_GROUP => spelled_words(text, (m & 0xf) as u8, true, grammar),
-        KEY => key_words(text, grammar),
-        m if m & 0xf0 == DIGITS => {
-            digit_words(&group_digits(text, (m & 0xf) as usize, state), grammar)
+        m if m & 0xf0 == CHARS_GROUP => {
+            *carry &= text.trim().is_empty();
+            spelled_words(text, (m & 0xf) as u8, true, grammar)
         }
-        _ => tokenize_marked(text, grammar),
+        KEY => {
+            *carry &= text.trim().is_empty();
+            key_words(text, grammar)
+        }
+        m if m & 0xf0 == DIGITS => digit_words(
+            &group_digits(text, (m & 0xf) as usize, state),
+            grammar,
+            carry,
+        ),
+        _ => tokenize_piece(text, grammar, carry),
     }
 }
 
 /// C skips the word rules in this mode, so letters stay with the digits beside them
 /// (`a12` is one word) and only an all-digit word is a number.
-fn digit_words(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
+fn digit_words(text: &str, grammar: &NumberGrammar, carry: &mut bool) -> Vec<Token> {
     whitespace_words(text, |w| match w.chars().any(char::is_alphabetic) {
-        true => vec![Token::Word(w.to_string())],
-        false => tokenize_say_as(w, grammar),
+        true => {
+            *carry = false;
+            vec![Token::Word(w.to_string())]
+        }
+        false => tokenize_say_as(w, grammar, carry),
     })
 }
 
 /// The words of `text`, one token list each, with a space before, between and after them
 /// where `text` has whitespace.
-fn whitespace_words(text: &str, word: impl Fn(&str) -> Vec<Token>) -> Vec<Token> {
+fn whitespace_words(text: &str, mut word: impl FnMut(&str) -> Vec<Token>) -> Vec<Token> {
     let mut out = Vec::new();
     if text.starts_with(char::is_whitespace) {
         out.push(Token::Space);
@@ -172,7 +189,7 @@ fn key_words(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
             pause: false,
             continues: false,
         }],
-        _ => tokenize_say_as(&w.to_lowercase(), grammar)
+        _ => tokenize_say_as(&w.to_lowercase(), grammar, &mut false)
             .into_iter()
             .map(key_token)
             .collect(),

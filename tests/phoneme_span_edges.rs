@@ -1524,17 +1524,177 @@ const DELETED_WORD_START_ROWS: &[Row] = &[
 /// (#333).
 #[test]
 fn unread_digits_after_a_deleted_opening_keep_the_leading_space_like_c() {
-    let Some(mut translator) = repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
-    else {
-        return;
-    };
-    translator.set_phoneme_input(true);
     for (text, ipa) in [
         ("[[;]] १२' cat", " kˈat"),
         ("[[;]] - १२ँ", " hˈɪndi(hi)cˈʌndɾəbˈɪndʊ(en)"),
         ("[[;]] cat", "kˈat"),
     ] {
+        let Some(mut translator) =
+            repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
+        else {
+            return;
+        };
+        translator.set_phoneme_input(true);
         assert_eq!(translator.text_to_ipa(text).unwrap(), ipa, "{text:?}");
+    }
+}
+
+/// `--ipa` output of C f0fb11a8 with phoneme input, for word spaces next to deleted phonemes
+/// and unread digit runs.
+const C_IPA_SPACES: &[(&str, &str, &str)] = &[
+    ("en", "१२ [[;t]] cat", "t kˈat"),
+    ("en", "१२ [[;]] cat", " kˈat"),
+    ("de", "१२ [[;]] cat", " kˈɑːt"),
+    ("it", ", [[-j;hn]] the", "jhn tˈe"),
+    ("en", "a [[-R;ne-]] a", "eɪ rne ˈeɪ"),
+    ("en", "[[-e;]] cat", "e kˈat"),
+    ("en", "[[;]] १२ cat", " kˈat"),
+    ("en", "cat १२ cat", "kˈat  kˈat"),
+    ("fr", "[[-?;t %]] car", "ʔt kˈaʁ"),
+    ("en", "[[:-R;jh]] [[j@]] car", "rjh jə kˈɑː"),
+    ("ta", "१२ a x", " (en)ˈeɪ(ta) ˈɛks"),
+    ("cmn", "१२ a x", " (en)ˈeɪ5 ˈɛ5ks(cmn)"),
+    ("fr", "१२ the", " (en)ðˈə(fr)"),
+    ("ru", "१२ cat", " (en)kˈat(ru)"),
+    ("de", "१२ 냇가", " (ko)nˈɛd-q-ɐ(de)"),
+    ("en", "१२३ a", " ˈeɪ"),
+    ("en", "१२३४५ a", " ˈeɪ"),
+    ("de", "१२३ [[;t]] a", "t ˈɑː"),
+    ("en", "x१२ [[;t]] cat", "ˈɛks t kˈat"),
+    ("en", "cat १२' [[;t]]", "kˈat t"),
+    ("en", "[ [[;]] cat", "kˈat"),
+    ("en", "\" [[;t]] cat", "tkˈat"),
+    ("en", "cat [ [[;]] cat", "kˈat kˈat"),
+];
+
+/// `-m --ipa` output of C f0fb11a8: a say-as mode never takes unread digits as one word.
+#[test]
+fn unread_digits_in_say_as_match_c() {
+    let cases = [
+        ("en", "digits", " ˈeɪ kˈat"),
+        ("en", "key", " ˈeɪ kˈat"),
+        ("en", "characters", "hˌɪndiwˌɒnhˌɪnditˈuː ˈeɪ kˈat"),
+        ("de", "digits", " ˈɑː kˈɑːt"),
+        ("de", "key", " ˈɑː kˈɑːt"),
+        (
+            "de",
+            "characters",
+            "(en)hˌɪndi(de)ˌaɪns(en)hˌɪndi(de)tsvˈaɪ ˈɑː kˈɑːt",
+        ),
+    ];
+    for (lang, mode, ipa) in cases {
+        let Some(translator) = repo_data::load(|dir| espeak_ng::Translator::new(lang, Some(dir)))
+        else {
+            return;
+        };
+        let text = format!("<say-as interpret-as=\"{mode}\">१२ a</say-as> cat");
+        let got = translator.text_to_ipa_ssml(&text).unwrap();
+        assert_eq!(got, ipa, "{lang} {mode}");
+    }
+}
+
+/// `--ipa` output of C f0fb11a8, with `-m` for the rows that hold markup.
+const C_UNREAD_DIGITS_NEXT_TO_BRACKETS: &[(&str, &str, &str)] = &[
+    ("en", "a —१२ [[;J]]", "ˈɐ ɟ"),
+    ("en", "b —१२ [[;t]] a", "bˈiː t ˈeɪ"),
+    ("ko", "é —१२ 모자", "(en)ˌiːɐkjˈuːt(ko) mˈodʑɐ"),
+    ("en", "b[[]] १२ cat", "bˈiː kˈat"),
+    ("en", "b[[]] 12 cat", "bˈiː 1 kˈat"),
+    ("en", "_[[]] १२ a", "ˈeɪ"),
+    ("en", "[[]][[]] १२ cat", "kˈat"),
+    (
+        "en",
+        "[[]] <say-as interpret-as=\"digits\">१२</say-as> cat",
+        " kˈat",
+    ),
+    (
+        "en",
+        "[[]] <say-as interpret-as=\"cardinal\">१२</say-as> cat",
+        " kˈat",
+    ),
+    (
+        "en",
+        "[[]] <say-as interpret-as=\"digits\">12</say-as> cat",
+        "1 kˈat",
+    ),
+    (
+        "en",
+        "[[a ]] <say-as interpret-as=\"tts:char\"></say-as> १२ cat",
+        "a  kˈat",
+    ),
+    (
+        "en",
+        "[[a ]] <say-as interpret-as=\"tts:key\"> </say-as> १२ cat",
+        "a  kˈat",
+    ),
+];
+
+/// C also writes a space at the end of the first row, which the port does not write.
+#[test]
+fn a_lone_letter_before_unread_digits_keeps_its_alphabet_name_like_c() {
+    let Some(translator) = repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
+    else {
+        return;
+    };
+    for (text, ipa) in [
+        ("क १२", "hˈɪndi(hi)kˈə(en)"),
+        ("a क १२३ b", "ɐ hˈɪndi(hi)kˈə(en)  bˈiː"),
+        ("क १२ क", "hˈɪndi(hi)kˈə(en)  hˈɪndi(hi)kˈə(en)"),
+    ] {
+        assert_eq!(translator.text_to_ipa(text).unwrap(), ipa, "{text:?}");
+    }
+}
+
+#[test]
+fn unread_digits_next_to_brackets_match_c() {
+    let mut failures = Vec::new();
+    for &(lang, text, ipa) in C_UNREAD_DIGITS_NEXT_TO_BRACKETS {
+        let Some(mut translator) =
+            repo_data::load(|dir| espeak_ng::Translator::new(lang, Some(dir)))
+        else {
+            return;
+        };
+        translator.set_phoneme_input(true);
+        let got = match text.contains('<') {
+            true => translator.text_to_ipa_ssml(text),
+            false => translator.text_to_ipa(text),
+        }
+        .unwrap();
+        if got != ipa {
+            failures.push(format!("{lang} {text:?}: {got:?}, C {ipa:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn word_spaces_next_to_deleted_phonemes_and_digit_runs_match_c() {
+    let mut failures = Vec::new();
+    for &(lang, text, ipa) in C_IPA_SPACES {
+        let Some(mut translator) =
+            repo_data::load(|dir| espeak_ng::Translator::new(lang, Some(dir)))
+        else {
+            return;
+        };
+        translator.set_phoneme_input(true);
+        let got = translator.text_to_ipa(text).unwrap();
+        if got != ipa {
+            failures.push(format!("{lang} {text:?}: {got:?}, C {ipa:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// C also writes a space after the name, which the port does not write; hence the trim.
+#[test]
+fn a_symbol_before_unread_digits_keeps_its_whole_name_like_c() {
+    for lang in ["ar", "ko"] {
+        let Some(translator) = repo_data::load(|dir| espeak_ng::Translator::new(lang, Some(dir)))
+        else {
+            return;
+        };
+        let got = translator.text_to_ipa("& १२").unwrap();
+        assert_eq!(got.trim_end(), format!("(en)ˈampəsˌand({lang})"), "{lang}");
     }
 }
 
