@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-28
+
 ### Added
 
 - The `parity` workflow compares every pull request that changes more than documentation with its base, and `main` with its state of a week earlier every night (#185). `parity.py run --shard I/N` and `check.py --shard I/N` split the rows and the golden languages over runners.
@@ -287,8 +289,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The library no longer reads the debugging variables `ESPEAK_DEBUG_RULES`, `ESPEAK_RS_DEBUG_STRESS`, `ESPEAK_RS_SPDUMP` and `ESPEAK_RS_DUMP_FRAMES`, so it prints nothing and writes no file on their account. `scripts/dump_c_frames.sh` and `scripts/compare_frames.py`, which compared the frame dumps, are removed.
 - `scripts/publish_all_crates.py`; publish with `scripts/publish.sh` (#148).
 - English no longer reads `8x10` as "eight by ten", `2^10` as "two to the power of ten" or `1980s` as "nineteen eighties". These readings were not in C. The text now reads as C reads it ("eight ex ten", "two ten", "nineteen hundred and eighty z"), and word events and `text_to_ipa_words` follow (#231).
-
-## [0.3.0] - 2026-12-01
 
 ### Added
 
