@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Releases log in to crates.io with Trusted Publishing instead of a stored
+  token (#73).
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

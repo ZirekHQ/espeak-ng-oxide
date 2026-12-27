@@ -205,10 +205,68 @@ for name in order:
 '
 }
 
+# ----------------------------------------------------- trusted publishing --
+
+TOKEN_URL=https://crates.io/api/v1/trusted_publishing/tokens
+TOKEN_REFRESH_SECS=${TOKEN_REFRESH_SECS:-900}   # crates.io ends a token after 30 minutes
+TOKEN_RETRY_SECS=${TOKEN_RETRY_SECS:-10}
+TOKEN_ISSUED=0
+TRUSTED=0
+if [ -z "${CARGO_REGISTRY_TOKEN:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]; then
+    TRUSTED=1
+fi
+
+json_field() { python3 -I -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+
+# The error text of a crates.io response. Never the response itself: it can hold a token.
+refusal_reason() {
+    python3 -I -c 'import json, sys
+print("; ".join(e["detail"] for e in json.load(sys.stdin)["errors"]))' 2>/dev/null || echo "no reason given"
+}
+
+# crates.io accepts each GitHub identity token once, so every exchange requests a new one.
+exchange_token() {
+    local jwt response token
+    jwt=$(printf 'Authorization: bearer %s\n' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" \
+        | curl -sS --fail --max-time 30 -H @- "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=crates.io" \
+        | json_field value) || return 1
+    if ! response=$(printf '{"jwt":"%s"}' "$jwt" | curl -sS --fail-with-body --max-time 30 \
+        -H 'Content-Type: application/json' --data @- "$TOKEN_URL"); then
+        warn "the crates.io login failed: $(refusal_reason <<<"$response")"
+        return 1
+    fi
+    token=$(json_field token <<<"$response") || return 1
+    printf '::add-mask::%s\n' "$token"
+    export CARGO_REGISTRY_TOKEN="$token"
+    TOKEN_ISSUED=$(now)
+}
+
+revoke_token() {
+    [ "$TOKEN_ISSUED" -gt 0 ] || return 0
+    printf 'Authorization: Bearer %s\n' "$CARGO_REGISTRY_TOKEN" \
+        | curl -sS --fail --max-time 30 -X DELETE -H @- "$TOKEN_URL" \
+        || warn "could not revoke the crates.io token; it ends by itself after 30 minutes"
+    TOKEN_ISSUED=0
+}
+
+# Renews a token older than TOKEN_REFRESH_SECS; fails if none can be had. No-op unless TRUSTED.
+refresh_token() {
+    local attempt
+    [ "$TRUSTED" -eq 1 ] || return 0
+    [ $(($(now) - TOKEN_ISSUED)) -ge "$TOKEN_REFRESH_SECS" ] || return 0
+    revoke_token
+    for attempt in 1 2 3; do
+        exchange_token && return 0
+        sleep $((attempt * TOKEN_RETRY_SECS))
+    done
+    err "Trusted Publishing gave no crates.io token"
+    return 1
+}
+
 # --------------------------------------------------------------- the index --
 
 INDEX_CACHE=$(mktemp -d "${TMPDIR:-/tmp}/publish-index.XXXXXX")
-trap 'rm -rf "$INDEX_CACHE"' EXIT
+trap 'revoke_token; rm -rf "$INDEX_CACHE"' EXIT
 
 # crates.io sparse-index layout: 1/x, 2/xy, 3/x/xyz, else xx/yy/name.
 index_path() {
@@ -427,11 +485,13 @@ check_patch_section() {
 check_credentials() {
     if [ -n "${CARGO_REGISTRY_TOKEN:-}" ]; then
         ok "registry token from CARGO_REGISTRY_TOKEN"
+    elif [ "$TRUSTED" -eq 1 ]; then
+        ok "registry token from crates.io Trusted Publishing"
     elif [ -f "${CARGO_HOME:-$HOME/.cargo}/credentials.toml" ] \
       || [ -f "${CARGO_HOME:-$HOME/.cargo}/credentials" ]; then
         ok "registry token from cargo credentials file"
     else
-        pf_fail "no crates.io credentials; run 'cargo login' or set CARGO_REGISTRY_TOKEN"
+        pf_fail "no crates.io credentials; run 'cargo login', set CARGO_REGISTRY_TOKEN, or give the job 'id-token: write'"
     fi
 }
 
@@ -530,10 +590,13 @@ publish_one() {
         out_of_time "$(next_slot "$kind")" && return "$RC_DEFERRED"
         throttle "$kind"
         [ "$attempt" -gt 1 ] && info "retry $attempt/$MAX_RETRIES"
+        refresh_token || return 1
         log "  \$ ${cmd[*]}"
 
         set +e
-        out=$("${cmd[@]}" 2>&1 </dev/null)
+        # The verify build runs dependency build scripts, which must not get the job's GitHub identity.
+        out=$(env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            "${cmd[@]}" 2>&1 </dev/null)
         rc=$?
         set -e
         [ -n "$LOG_FILE" ] && printf '%s\n' "$out" >>"$LOG_FILE"
@@ -745,6 +808,11 @@ if [ "$MODE" = package ]; then
 fi
 
 # ---- publish -----------------------------------------------------------------
+
+if [ "$TRUSTED" -eq 1 ] && [ "$NEW_COUNT" -gt 0 ]; then
+    rm -f "$PENDING"
+    die "Trusted Publishing cannot create a crate; publish the $NEW_COUNT new one(s) with a token first (see PUBLISHING.md)"
+fi
 
 log ""
 if ! confirm "Publish $PENDING_COUNT crate(s) to crates.io? This cannot be undone."; then

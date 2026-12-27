@@ -17,8 +17,6 @@ on:
         type: boolean
         default: false
     secrets:
-      CARGO_REGISTRY_TOKEN:
-        required: false
       DOCS_APP_CLIENT_ID:
         required: false
       DOCS_APP_PRIVATE_KEY:
@@ -174,10 +172,9 @@ jobs:
           path: out/*
           if-no-files-found: error
 
-  # Irreversible. Waits for every check. The first release publishes every crate name at crates.io's
-  # new-crate rate, longer than one job allows, so it runs as chained time-boxed chunks (#75);
-  # publish.sh skips what an earlier chunk already published. A chunk runs only while the one before it
-  # reported `remaining`, so releases that add no new crate names finish inside the first chunk.
+  # Irreversible. Waits for every check. crates.io's rate limits can hold a release longer than one job
+  # allows, so it runs as chained time-boxed chunks (#75); publish.sh skips what an earlier chunk
+  # already published.
   crates-1:
     name: crates.io (1/5)
     needs: [tag-and-release, crates-check, capi]
@@ -186,9 +183,8 @@ jobs:
       needs.crates-check.result == 'success' && needs.capi.result == 'success'
     permissions:
       contents: read
+      id-token: write # crates.io Trusted Publishing
     uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
-    secrets:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
   crates-2:
     name: crates.io (2/5)
@@ -198,11 +194,10 @@ jobs:
       needs.crates-1.result == 'success' && needs.crates-1.outputs.remaining == 'true'
     permissions:
       contents: read
+      id-token: write # crates.io Trusted Publishing
     uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
     with:
       resumed: true
-    secrets:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
   crates-3:
     name: crates.io (3/5)
@@ -212,11 +207,10 @@ jobs:
       needs.crates-2.result == 'success' && needs.crates-2.outputs.remaining == 'true'
     permissions:
       contents: read
+      id-token: write # crates.io Trusted Publishing
     uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
     with:
       resumed: true
-    secrets:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
   crates-4:
     name: crates.io (4/5)
@@ -226,11 +220,10 @@ jobs:
       needs.crates-3.result == 'success' && needs.crates-3.outputs.remaining == 'true'
     permissions:
       contents: read
+      id-token: write # crates.io Trusted Publishing
     uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
     with:
       resumed: true
-    secrets:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
   crates-5:
     name: crates.io (5/5)
@@ -240,12 +233,11 @@ jobs:
       needs.crates-4.result == 'success' && needs.crates-4.outputs.remaining == 'true'
     permissions:
       contents: read
+      id-token: write # crates.io Trusted Publishing
     uses: ./.github/workflows/publish-crates.yaml # zizmor: ignore[self-repository]
     with:
       resumed: true
       final: true
-    secrets:
-      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
 
   github-release:
     name: GitHub Release

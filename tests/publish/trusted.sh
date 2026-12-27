@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# Runs copies of scripts/publish.sh against stub cargo and curl and checks the
+# Trusted Publishing login: which token each upload uses, when it is renewed, and
+# that nothing is uploaded when the login fails or a crate does not exist yet.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/publish-trusted.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$WORK/bin"
+
+cat >"$WORK/bin/cargo" <<'STUB'
+#!/bin/sh
+case "$1" in
+    metadata) echo '{"packages":[
+        {"name":"espeak-ng-oxide-data-phonemes","version":"1.0.0","publish":null},
+        {"name":"espeak-ng-oxide","version":"1.0.0","publish":null}]}' ;;
+    publish) echo "$3 $CARGO_REGISTRY_TOKEN" >>"$STUB_DIR/uploads"
+        echo "${ACTIONS_ID_TOKEN_REQUEST_URL:-}${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" >>"$STUB_DIR/identity"
+        if [ -n "$STUB_RATE_LIMIT" ] && [ ! -e "$STUB_DIR/limited" ]; then
+            touch "$STUB_DIR/limited"
+            python3 -c 'import email.utils, time
+print("429: try again after", email.utils.formatdate(time.time() + 1, usegmt=True))'
+            exit 101
+        fi
+        touch "$STUB_DIR/live-$3" ;;
+esac
+STUB
+cat >"$WORK/bin/curl" <<'STUB'
+#!/bin/sh
+out=/dev/stdout; url=""; method=GET; stdin=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -o) out=$2; shift ;;
+        -X) method=$2; shift ;;
+        -H) [ "$2" != @- ] || stdin=$(cat); shift ;;
+        --data) method=POST; stdin=$(cat); shift ;;
+        http*) url=$1 ;;
+    esac
+    shift
+done
+next() { echo x >>"$STUB_DIR/$1"; wc -l <"$STUB_DIR/$1" | tr -d ' '; }
+case "$method $url" in
+    "GET https://oidc.test/?v=1&audience=crates.io")
+        [ "$stdin" = "Authorization: bearer request-secret" ] || exit 22
+        printf '{"value":"jwt-%s"}' "$(next jwts)" ;;
+    "POST https://crates.io/api/v1/trusted_publishing/tokens")
+        [ "$(next exchanges)" -gt "$STUB_REFUSALS" ] || { echo '{"errors":[{"detail":"no config found"}]}'; exit 22; }
+        printf '%s\n' "$stdin" >>"$STUB_DIR/bodies"
+        token=$(next tokens)
+        printf '{"token":"tp-%s"}' "$token"
+        [ "$token" -gt "$STUB_CUT_OFF" ] || exit 18 ;;
+    "DELETE https://crates.io/api/v1/trusted_publishing/tokens")
+        printf '%s\n' "${stdin##* }" >>"$STUB_DIR/revoked" ;;
+    "GET https://index.crates.io/"*)
+        if [ -e "$STUB_DIR/live-${url##*/}" ]; then echo '{"vers":"1.0.0"}' >"$out"; echo 200
+        elif [ -n "$STUB_NEW_CRATES" ]; then : >"$out"; echo 404
+        else echo '{"vers":"0.9.0"}' >"$out"; echo 200; fi ;;
+    *) echo "unexpected request: $method $url" >&2; exit 1 ;;
+esac
+STUB
+chmod +x "$WORK/bin/cargo" "$WORK/bin/curl"
+
+failed=0
+fail() { echo "FAIL: $CASE: $*" >&2; sed 's/^/    /' "$DIR/out.log" >&2; failed=1; }
+
+# run WANT_RC ENV... - publishes both crates from a job that may ask GitHub for an identity token.
+run() {
+    local want=$1 rc=0
+    shift
+    mkdir -p "$DIR/tree/scripts" "$DIR/stub"
+    cp "$ROOT/scripts/publish.sh" "$DIR/tree/scripts/"
+    : >"$DIR/tree/Cargo.toml"
+    env -u CARGO_REGISTRY_TOKEN PATH="$WORK/bin:$PATH" CARGO_HOME="$DIR" STUB_DIR="$DIR/stub" \
+        STUB_REFUSALS=0 STUB_CUT_OFF=0 STUB_NEW_CRATES="" STUB_RATE_LIMIT="" \
+        STATE_FILE="$DIR/state.tsv" INDEX_TIMEOUT=1 TOKEN_RETRY_SECS=0 \
+        ACTIONS_ID_TOKEN_REQUEST_URL="https://oidc.test/?v=1" \
+        ACTIONS_ID_TOKEN_REQUEST_TOKEN=request-secret "$@" \
+        bash "$DIR/tree/scripts/publish.sh" publish --yes --allow-dirty --no-verify >"$DIR/out.log" 2>&1 || rc=$?
+    [ "$rc" -eq "$want" ] || fail "exit $rc, want $want"
+}
+
+# expect_file FILE LINES... - the stub's FILE holds exactly LINES; "" also matches no file.
+expect_file() {
+    local file="$DIR/stub/$1" name=$1 want got
+    shift
+    want=$(printf '%s\n' "$@")
+    got=$(cat "$file" 2>/dev/null || true)
+    [ "$got" = "$want" ] || fail "$name: got '$got', want '$want'"
+}
+
+expect_output() { grep -qF "$1" "$DIR/out.log" || fail "'$1' is not shown"; }
+
+case_login() {
+    run 0
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1" "espeak-ng-oxide tp-1"
+    expect_file bodies '{"jwt":"jwt-1"}'
+    expect_file revoked tp-1
+    expect_file identity ""
+    if [ "$(grep 'tp-1' "$DIR/out.log")" != '::add-mask::tp-1' ]; then
+        fail "the token is printed outside its mask command"
+    fi
+    if grep -rq 'tp-1' "$DIR/tree/target/publish-logs"; then fail "the token is in the log file"; fi
+}
+
+case_renewal() {
+    run 0 TOKEN_REFRESH_SECS=0
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1" "espeak-ng-oxide tp-2"
+    expect_file bodies '{"jwt":"jwt-1"}' '{"jwt":"jwt-2"}'
+    expect_file revoked tp-1 tp-2
+}
+
+case_renewal_after_pacing() {
+    run 0 TOKEN_REFRESH_SECS=6 EXISTING_BURST=1 EXISTING_RATE=10
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1" "espeak-ng-oxide tp-2"
+}
+
+case_renewal_after_rate_limit() {
+    run 0 TOKEN_REFRESH_SECS=5 STUB_RATE_LIMIT=1
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1" \
+        "espeak-ng-oxide-data-phonemes tp-2" "espeak-ng-oxide tp-2"
+}
+
+case_one_refusal() {
+    run 0 STUB_REFUSALS=1
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1" "espeak-ng-oxide tp-1"
+}
+
+case_refused() {
+    run 1 STUB_REFUSALS=9
+    expect_file uploads ""
+    expect_output "no config found"
+}
+
+case_cut_off_response() {
+    run 0 STUB_CUT_OFF=1
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-2" "espeak-ng-oxide tp-2"
+    if grep -rq 'tp-1' "$DIR/out.log" "$DIR/tree/target/publish-logs"; then
+        fail "the token of a cut-off response is printed"
+    fi
+}
+
+case_new_crate() {
+    run 1 STUB_NEW_CRATES=1
+    expect_file uploads ""
+    expect_output "Trusted Publishing cannot create a crate"
+}
+
+case_own_token() {
+    run 0 CARGO_REGISTRY_TOKEN=manual
+    expect_file uploads "espeak-ng-oxide-data-phonemes manual" "espeak-ng-oxide manual"
+    expect_file jwts ""
+    expect_file revoked ""
+}
+
+pids=()
+for CASE in login renewal renewal_after_pacing renewal_after_rate_limit one_refusal refused \
+    cut_off_response new_crate own_token; do
+    DIR="$WORK/$CASE"
+    ("case_$CASE"; exit "$failed") &
+    pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+
+[ "$failed" -eq 0 ] || exit 1
+echo "publish trusted: ok"
