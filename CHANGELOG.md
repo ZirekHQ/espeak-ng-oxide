@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Releases log in to crates.io with Trusted Publishing instead of a stored
   token (#73).
+- `release.yaml` publishes to crates.io in one job instead of up to five chained
+  ones (#75).
 
 ## [0.3.0] - 2026-12-28
 

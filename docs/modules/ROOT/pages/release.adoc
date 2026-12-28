@@ -4,13 +4,13 @@ All crates share `[workspace.package].version` in the root `Cargo.toml`. Only `s
 
 == Steps
 
-. Run the *Prepare release* workflow. It runs `scripts/bump-version.sh` and opens a bump PR. For 0.3.0, whose crates are published from a local checkout, enter `new_tag=v0.3.0` instead. That path waits for approval in the `release` environment, then creates the tag and the GitHub Release.
+. Run the *Prepare release* workflow. It runs `scripts/bump-version.sh` and opens a bump PR. To release the version already in `Cargo.toml`, enter `new_tag=vX.Y.Z` instead. That path waits for approval in the `release` environment, then runs the *Release* workflow without a merge.
 . Merge the PR. The *Release* workflow tags `vX.Y.Z`, packages every crate, builds the C library tarball, publishes to crates.io with Trusted Publishing from the `publish` environment and creates the GitHub Release.
 . The tag triggers the docs notification, and the site builds that version.
 
 == crates.io rate limits
 
-crates.io meters new versions at a burst of 30 and then 1 per minute, and new crates at a burst of 10 and then 1 per 10 minutes. `scripts/publish.sh` paces itself, skips versions already published, and prints the resume command when a run stops. A release of 126 new versions takes about 1h40m. Trusted Publishing cannot create a crate, so a new data crate needs one local publish with a token first; see `PUBLISHING.md`. `release.yaml` chains up to five `publish-crates.yaml` chunks of 5h30m because GitHub caps a job at 6 hours; `--max-runtime SECS` ends a chunk cleanly (exit 75) and the next chunk resumes. A chunk stops about 15 minutes early to leave room for a verify build and the index wait, and a chunk runs only while the one before it reports crates left. The last chunk fails if crates remain.
+crates.io meters new versions at a burst of 30 and then 1 per minute, and new crates at a burst of 10 and then 1 per 10 minutes. `scripts/publish.sh` paces itself, skips versions already published, and prints the resume command when a run stops. A release of 126 new versions takes about 1h40m. Trusted Publishing cannot create a crate, so a new data crate needs one local publish with a token first; see `PUBLISHING.md`. The `crates` job of `release.yaml` publishes for at most 5h30m (`--max-runtime SECS`), because GitHub caps a job at 6 hours. It stops about 15 minutes early to leave room for a verify build and the index wait, and fails if crates remain. Re-run the failed jobs to continue: the new attempt skips the published crates.
 
 [source,bash]
 ----

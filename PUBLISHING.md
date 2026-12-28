@@ -67,14 +67,12 @@ A failed crate stops the run and prints the exact resume command:
 ```
 
 `--max-runtime SECS` stops cleanly before a publish would overrun the budget and
-exits 75. `release.yaml` chains up to five `publish-crates.yaml` chunks of 5h30m
-each, because GitHub caps a job at 6h. A full release finishes in the first chunk.
-The budget also holds back a cold verify build (`VERIFY_MARGIN_SECS`, 600) and the
-index wait (`INDEX_TIMEOUT`, 300), so a chunk stops about 15 minutes early.
-Each chunk resumes where the last stopped and reports `remaining`; the next chunk
-is skipped when none is left. The last chunk fails if crates remain.
-If a release run is cancelled part-way, re-run the failed jobs. To lift the limit
-instead, ask help@crates.io for a new-crate rate increase.
+exits 75. The `crates` job of `release.yaml` sets 5h30m, because GitHub caps a job
+at 6h; a full release needs about 1h40m. The budget also holds back a cold verify
+build (`VERIFY_MARGIN_SECS`, 600) and the index wait (`INDEX_TIMEOUT`, 300), so the
+job stops about 15 minutes early. It fails if crates remain.
+If that happens, or a release run is cancelled part-way, re-run the failed jobs:
+the new attempt skips the published crates.
 
 Progress is appended to `target/publish-state.tsv` and the full cargo output to
 `target/publish-logs/<timestamp>.log`.
@@ -164,7 +162,7 @@ The repository needs two environments, both limited to `main`:
 
 - `release`, with reviewers, approves the `new_tag` path.
 - `publish`, without reviewers, is the environment that crates.io accepts
-  publishes from. A reviewer here would have to approve every publish chunk.
+  publishes from. A reviewer here would hold every release after its tag exists.
 
 No crates.io token is stored. The publish job logs in with
 [Trusted Publishing](https://crates.io/docs/trusted-publishing): `publish.sh`
@@ -180,10 +178,10 @@ Every crate needs two GitHub publishers on crates.io, both with the repository
 - workflow `release.yaml`, for a release that starts from a merged bump PR
 - workflow `prepare-release.yaml`, for the `new_tag` path
 
-crates.io compares the workflow that started the run, so `publish-crates.yaml`
-is not the name to enter. `publish.sh` does not check the publishers: an upload of
-a crate without one fails after the crates before it are published. Add the
-publisher, then re-run the failed jobs.
+Both are needed because crates.io compares the workflow that started the run, not
+the one that holds the publish job. `publish.sh` does not check the publishers: an
+upload of a crate without one fails after the crates before it are published. Add
+the publisher, then re-run the failed jobs.
 
 Trusted Publishing cannot create a crate, and `publish.sh` refuses to start when
 a crate name is new. To add a data crate, before the release that includes it:

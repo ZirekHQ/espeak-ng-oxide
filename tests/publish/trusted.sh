@@ -145,6 +145,7 @@ case_refused_renewal_of_old_token() {
     run 1 TOKEN_REFRESH_SECS=0 VERIFY_MARGIN_SECS=1800 STUB_REFUSED="2 3 4"
     expect_file uploads "espeak-ng-oxide-data-phonemes tp-1"
     expect_file revoked tp-1
+    expect_output "Trusted Publishing gave no crates.io token"
 }
 
 case_deferred_renewal() {

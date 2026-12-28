@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs scripts/publish.sh against stub `cargo publish` and `curl` and checks the
-# --max-runtime hand-off: exit 75 when the budget ends the run, nothing published
+# --max-runtime stop: exit 75 when the budget ends the run, nothing published
 # when the budget cannot hold a publish, and no crate published twice on a resume.
 set -euo pipefail
 
