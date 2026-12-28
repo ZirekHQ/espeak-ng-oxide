@@ -19,7 +19,7 @@
 # index is skipped, so re-running after a failure costs nothing.
 #
 #   ./scripts/publish.sh                 # plan: preflight + order + ETA
-#   ./scripts/publish.sh package         # offline `cargo package` of each crate
+#   ./scripts/publish.sh package         # `cargo package` of the unpublished crates
 #   ./scripts/publish.sh publish         # the real thing
 #
 set -euo pipefail
@@ -72,7 +72,8 @@ usage() {
 
 Modes:
   plan               preflight checks, publish order, ETA (default; no writes)
-  package            `cargo package` every crate offline, verifying it builds
+  package            build and size-check every unpublished crate in one
+                     `cargo package` call; uploads nothing
   publish            publish for real, paced against the rate limits
 
 Selection:
@@ -700,33 +701,31 @@ publish_one() {
 
 MAX_CRATE_BYTES=${MAX_CRATE_BYTES:-10485760}   # crates.io hard limit
 
-package_one() {
-    local name=$1 version=$2 out rc crate bytes
-    log "  \$ cargo package -p $name --allow-dirty"
-    set +e
-    out=$(cargo package -p "$name" --allow-dirty 2>&1 </dev/null)
-    rc=$?
-    set -e
-    [ -n "$LOG_FILE" ] && printf '%s\n' "$out" >>"$LOG_FILE"
-    if [ "$rc" -ne 0 ]; then
-        printf '%s\n' "$out" >&2
+# One call for all pending crates: cargo then resolves a new version of a data crate from the
+# workspace, where a separate call for the library finds it only on crates.io.
+package_all() {
+    local pending=$1 name args=()
+    while IFS=$'\t' read -r name _; do args+=(-p "$name"); done <"$pending"
+    cargo package "${args[@]}" --allow-dirty </dev/null
+}
+
+cargo_target_dir() {
+    cargo metadata --format-version 1 --no-deps </dev/null \
+        | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])'
+}
+
+# crates.io refuses an oversized upload through the CDN as an opaque 503.
+check_crate_size() {
+    local name=$1 version=$2 crate="$3/package/$1-$2.crate" bytes
+    [ -f "$crate" ] || { err "$crate is missing, so its size is unknown"; return 1; }
+    bytes=$(wc -c <"$crate")
+    if [ "$bytes" -gt "$MAX_CRATE_BYTES" ]; then
+        err "$name $version packages to $(mb "$bytes"), over the $(mb "$MAX_CRATE_BYTES") crates.io limit"
+        err "  largest paths:"
+        tar tzvf "$crate" 2>/dev/null | sort -k3 -rn | head -5 | sed 's/^/      /' >&2 || true
         return 1
     fi
-
-    # Checking the size here is the whole point of packaging before publishing:
-    # crates.io refuses an oversized upload through the CDN as an opaque 503.
-    crate="$ROOT/target/package/$name-$version.crate"
-    if [ -f "$crate" ]; then
-        bytes=$(stat -f%z "$crate" 2>/dev/null || stat -c%s "$crate" 2>/dev/null || echo 0)
-        if [ "$bytes" -gt "$MAX_CRATE_BYTES" ]; then
-            err "$name $version packages to $(mb "$bytes"), over the $(mb "$MAX_CRATE_BYTES") crates.io limit"
-            err "  largest paths:"
-            tar tzvf "$crate" 2>/dev/null | sort -k3 -rn | head -5 | sed 's/^/      /' >&2
-            return 1
-        fi
-        info "    $(mb "$bytes")"
-    fi
-    return 0
+    ok "$name $version: $(mb "$bytes")"
 }
 
 # -------------------------------------------------------------------- main --
@@ -827,15 +826,16 @@ fi
 if [ "$MODE" = package ]; then
     log ""
     log "${B}Packaging${R}"
+    target_dir=$(cargo_target_dir) || { rm -f "$PENDING"; die "cargo metadata failed"; }
+    package_all "$PENDING" || { rm -f "$PENDING"; die "cargo package failed"; }
     failed=0
     while IFS=$'\t' read -r name version kind; do
-        log "- $name $version"
-        if package_one "$name" "$version"; then ok "packaged $name"; else err "failed to package $name"; failed=$((failed + 1)); fi
+        check_crate_size "$name" "$version" "$target_dir" || failed=$((failed + 1))
     done <"$PENDING"
     rm -f "$PENDING"
     log ""
     [ "$failed" -eq 0 ] && { ok "all crates package cleanly"; exit 0; }
-    die "$failed crate(s) failed to package"
+    die "$failed crate(s) failed the size check"
 fi
 
 # ---- publish -----------------------------------------------------------------

@@ -113,8 +113,8 @@ jobs:
             exit 1
           fi
 
-  # Packages every crate before anything is published, so a crate that would fail to publish
-  # stops the release while the same version can still be re-run.
+  # Packages every unpublished crate before the publish job starts, so a crate that would fail
+  # to publish stops the release while the same version can still be re-run.
   crates-check:
     name: crates.io (package check)
     needs: tag-and-release
@@ -200,7 +200,8 @@ jobs:
       - name: Publish
         run: |
           set -euo pipefail
-          args=(publish --yes --max-runtime 19800)
+          # crates-check has built the crates, so no build script runs beside the crates.io login.
+          args=(publish --yes --no-verify --max-runtime 19800)
           if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then args+=(--assume-drained); fi
           bash scripts/publish.sh "${args[@]}"
 

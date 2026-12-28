@@ -107,6 +107,9 @@ jobs:
       - name: Publish failure paths against stub cargo and curl
         run: bash tests/publish/failures.sh
 
+      - name: Package check against stub cargo and curl
+        run: bash tests/publish/package.sh
+
       - name: Trusted Publishing login against stub cargo and curl
         run: bash tests/publish/trusted.sh
 

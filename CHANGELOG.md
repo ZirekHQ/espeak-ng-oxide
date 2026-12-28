@@ -13,6 +13,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   token (#73).
 - `release.yaml` publishes to crates.io in one job instead of up to five chained
   ones (#75).
+- The publish job of `release.yaml` no longer builds the crates, so no build
+  script runs beside the crates.io login. The package check before it builds
+  them (#341).
+
+### Fixed
+
+- `scripts/publish.sh package` packages all unpublished crates in one call. It
+  failed for a new version, because the library needs data crates that are not
+  on crates.io yet (#341).
 
 ## [0.3.0] - 2026-12-28
 

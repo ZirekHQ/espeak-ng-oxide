@@ -5,8 +5,8 @@ All crates share `[workspace.package].version` in the root `Cargo.toml`. Only `s
 == Steps
 
 . Run the *Prepare release* workflow. It runs `scripts/bump-version.sh` and opens a bump PR. To release the version already in `Cargo.toml`, enter `new_tag=vX.Y.Z` instead. That path waits for approval in the `release` environment, then runs the *Release* workflow without a merge.
-. Merge the PR. The *Release* workflow tags `vX.Y.Z`, packages every crate, builds the C library tarball, publishes to crates.io with Trusted Publishing from the `publish` environment and creates the GitHub Release.
-. The tag triggers the docs notification, and the site builds that version.
+. Merge the PR. The *Release* workflow tags `vX.Y.Z`, packages and builds the unpublished crates, builds the C library tarball, publishes to crates.io with Trusted Publishing from the `publish` environment and creates the GitHub Release. The publish job builds nothing (`--no-verify`).
+. After the GitHub Release, the *Release* workflow notifies the docs site, and the site builds that version.
 
 == crates.io rate limits
 
@@ -15,6 +15,6 @@ crates.io meters new versions at a burst of 30 and then 1 per minute, and new cr
 [source,bash]
 ----
 ./scripts/publish.sh            # plan: preflight, order, ETA; no writes
-./scripts/publish.sh package    # cargo package every crate, offline
+./scripts/publish.sh package    # build and size-check the unpublished crates; no upload
 ./scripts/publish.sh publish    # publish
 ----
