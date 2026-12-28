@@ -34,8 +34,8 @@ crates.io meters publishing in two separate buckets:
 The script paces itself with a GCRA token bucket, one per bucket, so it spends
 the burst immediately and then settles into the sustained rate. Time spent
 building and uploading counts against the interval, so the verification step is
-effectively free. A full release of ~100 crates takes a little over an hour;
-`plan` mode prints the estimate up front.
+effectively free. A full release of 126 new versions takes about 1h40m; `plan`
+mode prints the estimate up front.
 
 If crates.io returns 429 anyway — most often because an earlier run already
 drained the bucket — the script parses the `try again after <timestamp>` out of
@@ -67,8 +67,8 @@ A failed crate stops the run and prints the exact resume command:
 ```
 
 `--max-runtime SECS` stops cleanly before a publish would overrun the budget and
-exits 75. `release.yaml` chains five `publish-crates.yaml` chunks of 5h30m each,
-so the first release (about 19h for 126 new names) fits GitHub's 6h job cap.
+exits 75. `release.yaml` chains up to five `publish-crates.yaml` chunks of 5h30m
+each, because GitHub caps a job at 6h. A full release finishes in the first chunk.
 The budget also holds back a cold verify build (`VERIFY_MARGIN_SECS`, 600) and the
 index wait (`INDEX_TIMEOUT`, 300), so a chunk stops about 15 minutes early.
 Each chunk resumes where the last stopped and reports `remaining`; the next chunk
@@ -86,7 +86,8 @@ not abort):
 
 - the working tree is clean (or `--allow-dirty`)
 - `[patch.crates-io]` is absent from the root `Cargo.toml`
-- crates.io credentials are available
+- crates.io credentials are available: `CARGO_REGISTRY_TOKEN`, a `cargo login`,
+  or Trusted Publishing in a GitHub Actions job with `id-token: write`
 - `python3` is 3.11 or later, because the data ownership check reads the crate
   manifests with `tomllib`
 - **every data crate matches `espeak-ng-data/`**, each file there belongs to
@@ -162,12 +163,36 @@ environment and honours `dry_run`.
 The repository needs two environments, both limited to `main`:
 
 - `release`, with reviewers, approves the `new_tag` path.
-- `publish`, without reviewers, holds the `CARGO_REGISTRY_TOKEN` secret. A
-  reviewer here would have to approve every publish chunk. Do not also store the
-  token as a repository secret, which workflows on any branch can read.
+- `publish`, without reviewers, is the environment that crates.io accepts
+  publishes from. A reviewer here would have to approve every publish chunk.
 
-A crates.io Trusted Publishing token would expire during the ~1 hour publish, so
-the workflow uses a token with the `publish-new` and `publish-update` scopes.
+No crates.io token is stored. The publish job logs in with
+[Trusted Publishing](https://crates.io/docs/trusted-publishing): `publish.sh`
+exchanges the job's GitHub identity for a crates.io token that lasts 30 minutes.
+Before an upload it replaces a token older than 15 minutes, and keeps the old one
+if the login fails while the old one still covers the upload. It revokes each
+token it replaces and the last one when it exits. If that fails, the token ends
+by itself.
+
+Every crate needs two GitHub publishers on crates.io, both with the repository
+`ZirekHQ/espeak-ng-oxide` and the environment `publish`:
+
+- workflow `release.yaml`, for a release that starts from a merged bump PR
+- workflow `prepare-release.yaml`, for the `new_tag` path
+
+crates.io compares the workflow that started the run, so `publish-crates.yaml`
+is not the name to enter. `publish.sh` does not check the publishers: an upload of
+a crate without one fails after the crates before it are published. Add the
+publisher, then re-run the failed jobs.
+
+Trusted Publishing cannot create a crate, and `publish.sh` refuses to start when
+a crate name is new. To add a data crate, before the release that includes it:
+
+1. From a local checkout, publish it with a token that has the `publish-new`
+   scope, at a lower version than the release will use. The release skips a
+   version that is already on crates.io, even if its content differs.
+2. Add both publishers.
+
 `RELEASE_PR_TOKEN` (a PAT or App token) is optional; without it the bump PR gets
 no CI run.
 

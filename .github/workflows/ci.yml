@@ -107,6 +107,9 @@ jobs:
       - name: Publish failure paths against stub cargo and curl
         run: bash tests/publish/failures.sh
 
+      - name: Trusted Publishing login against stub cargo and curl
+        run: bash tests/publish/trusted.sh
+
   # No audio device or C library is involved: the default build is pure Rust.
   cross-platform:
     name: test (${{ matrix.os }})
