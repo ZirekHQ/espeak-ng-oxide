@@ -224,8 +224,9 @@ pub(super) fn mark_carried_words<'c>(
         .collect();
     for word in &words {
         marked += &plain(at, word.start);
+        word.blank_dots_before(text, &mut marked);
         marked.push(word.mark());
-        at = word.end + word.reopen_brackets(text, &mut marked);
+        at = word.end + word.reopen_brackets(text, &mut marked) + word.dropped_dots(text);
     }
     marked += &plain(at, text.len());
     (marked, words)
@@ -261,14 +262,39 @@ impl CutWord {
         }
     }
 
+    /// Turns the dots between a letter and a word that starts with a hyphen into a blank, as
+    /// C `TranslateClause` does. The mark hides that hyphen from the tokenizer.
+    fn blank_dots_before(&self, text: &str, marked: &mut String) {
+        let before = text.get(..self.start).unwrap_or_default();
+        if before.ends_with('.') && self.written(text).starts_with('-') {
+            marked.truncate(marked.trim_end_matches('.').len());
+            marked.push(' ');
+        }
+    }
+
+    /// The bytes of the dots between the word and a hyphen, or 0. C `TranslateClause` drops
+    /// these dots after a letter. The mark hides that letter from the tokenizer.
+    fn dropped_dots(&self, text: &str) -> usize {
+        let rest = text.get(self.end..).unwrap_or_default();
+        let after = rest.trim_start_matches('.');
+        if after.starts_with('-') {
+            rest.len() - after.len()
+        } else {
+            0
+        }
+    }
+
     /// Keeps the phoneme text open after a word that holds its opener, as `(x` in `([[x a]]`.
-    /// Returns the bytes to skip after the word: a closer with nothing left to close, or none.
+    /// Returns the bytes to skip after the word: the `]]` that closes the opener, or none.
+    /// A `]]` before an apostrophe or a dot is not skipped, so the apostrophe or dot stays
+    /// outside the word.
     fn reopen_brackets(&self, text: &str, marked: &mut String) -> usize {
         if !self.written(text).contains("[[") {
             return 0;
         }
         let rest = text.get(self.end..).unwrap_or_default();
-        if rest.starts_with("]]") {
+        let closed = rest.strip_prefix("]]");
+        if closed.is_some_and(|after| !after.starts_with(['\'', '.'])) {
             return 2;
         }
         marked.push_str("[[");
@@ -357,6 +383,11 @@ fn hangul_char(c: u32) -> Option<(u32, u32)> {
         });
     }
     compat_jamo(c).map(|jamo| (jamo, 0))
+}
+
+/// The letter that C's `TranslateChar` writes first for `c`: a Hangul syllable gives a jamo.
+pub(super) fn first_jamo(c: u32) -> u32 {
+    hangul_char(c).map_or(c, |(jamo, _)| jamo)
 }
 
 /// The jamo that C's `hangul_compatibility` table gives a compatibility jamo (U+3130..U+3163).
@@ -1295,6 +1326,12 @@ mod tests {
             ("1[[]] %% cat ", "1[[]] \u{4} cat ", vec!["%%"]),
             ("1[[]] ([[x]] cat ", "1[[]] \u{3} cat ", vec!["(x"]),
             ("1[[]] ([[x a]] b ", "1[[]] \u{3}[[ a]] b ", vec!["(x"]),
+            ("1[[]] ([[x]]'s b ", "1[[]] \u{3}[[]]'s b ", vec!["(x"]),
+            ("1[[]] AB.-cat ", "1[[]] \u{3}-cat ", vec!["ab"]),
+            ("1[[]] AB. cat ", "1[[]] \u{3}. cat ", vec!["ab"]),
+            ("1[[]] ([[a]]. c ", "1[[]] \u{3}[[]]. c ", vec!["(a"]),
+            ("b.-[[x]] c ", "b \u{3} c ", vec!["-x"]),
+            ("b,-[[x]] c ", "b\u{3} c ", vec![",-x"]),
             ("[[a]] Ab \u{3} ", "[[a]] Ab \u{5} ", vec![]),
         ] {
             let cut = cut(text, "en");

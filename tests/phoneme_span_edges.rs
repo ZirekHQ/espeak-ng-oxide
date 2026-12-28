@@ -1759,6 +1759,8 @@ const C_CARRIED_DASHES_AND_DOTS: &[(&str, &str)] = &[
 /// `-x -m` output of C f0fb11a8 with phoneme input, for words that take `FLAG_PHONEMES` from the
 /// phoneme text before them.
 const C_CARRIED_WORDS: &[(&str, &str, &str)] = &[
+    ("en", "[[a ]] B\u{301}\u{42f}", "a b j'a:"),
+    ("en", "[[a ]] B\u{301}\u{3a9}", "a b 'oUmIg@_"),
     ("en", "1[[]] AB. cat", "w'0n ab k'at"),
     ("en", "1[[]] AB's cat", "w'0n ab k'at"),
     ("en", "1[[]] ABs cat", "w'0n ab k'at"),
@@ -1827,6 +1829,9 @@ const C_WORDS_LEFT_AS_TEXT: &[(&str, &str, &str)] = &[
         "'e:k 'e:k l'a:k#_! t'e:is h'VJa:r_! c'a:rs'O: c#'Vp:@n k'@",
     ),
     ("nl", "1[[]] IJs kat", "_! 'e:n _!'EIs k'At"),
+    ("en", "[[a ]] \u{42f}\u{301} cat", "a j'a: a#kj'u:t_ k'at"),
+    ("en", "[[a]] B\u{301}\u{42f}", "a b j'a:"),
+    ("en", "[[a ]] b\u{301}\u{42f}", "a b j'a:"),
 ];
 
 /// `-x -m` output of C f0fb11a8 with phoneme input. C cuts a phoneme word that starts with 5 to 32
@@ -1859,9 +1864,50 @@ const C_PHONEME_DIGIT_GROUPS: &[(&str, &str, &str)] = &[
     ("fr", "1[[]] 1234567890123 cat", "'W~ 1 1 k'a"),
 ];
 
-/// `-x -m` output of C f0fb11a8 with phoneme input, for words that C reads after the digits of
-/// a phoneme word.
+/// `-x -m` output of C f0fb11a8 with phoneme input, for the words and numbers that C reads after
+/// the digits of a phoneme word, and the punctuation next to a phoneme word.
 const C_PHONEME_WORD_CONTEXT: &[(&str, &str, &str)] = &[
+    ("en", "cat.-[[a]]", "k'at- a"),
+    ("en", "1[[]] cat.-[[a]]", "w'0n k'at- a"),
+    ("en", "(cat.-[[1]] dog", "_:_:k'at- 1 d'0g"),
+    ("en", "cat..-[[x]]", "k'at- x"),
+    ("en", "cat._-[[1]] dog", "k'at d'0t- 1 d'0g"),
+    ("cs", "[[a ]] B.-A", "a b'a:"),
+    ("cs", "[[a ]] B.- A", "a b 'a:"),
+    ("cs", "[[a ]] B.-1", "a b _ j'eden"),
+    ("en", "1[[]] AB.-cd", "w'0n abs,i:d'i:"),
+    ("en", "1[[]] AB.- cd", "w'0n ab s,i:d'i:"),
+    ("en", "1[[]] AB..-cd", "w'0n abs,i:d'i:"),
+    ("en", "1[[]] AB.-1", "w'0n ab _ w'0n"),
+    ("en", "1[[]] AB-1", "w'0n ab _ w'0n"),
+    ("en", "1[[]] AB  -1", "w'0n ab _ w'0n"),
+    ("en", "1[[]] A1-1", "w'0n a w'0n d'aS w'0n"),
+    ("en", "[[a ]] 5  -1%", "a d'aS w'0n p3s'Ent"),
+    ("en", "2[[]]5- 1", "t'u: d'aS w'0n"),
+    ("de", "1[[]] 5  -1", "_'aIns Str'IC _'aIns"),
+    ("en", "1[[]] %[[a]].-cd", "w'0n a d'0ts,i:d'i:"),
+    ("en", "1[[]] %[[a]]. cat", "w'0n a d'0t k'at"),
+    ("en", "1[[]] ([[a]].. cat", "w'0n d'0t k'at"),
+    ("en", "1[[]] 1-2", "w'0n 1 d'aS t'u:"),
+    ("en", "1[[]] 9-11 cat", "w'0n d'aS Il'Ev@n k'at"),
+    ("en", "1[[]] 1.5-2", "w'0n 1 d'aS t'u:"),
+    ("en", "[[1]]-2", "1 d'aS t'u:"),
+    ("en", "[[a1]]-2", "a1 d'aS t'u:"),
+    ("de", "1[[]] 10-30", "_'aIns 1 Str'IC dr'aIsIC"),
+    ("en", "1[[]] 10:30", "w'0n 10 T'3:ti"),
+    ("en", "1[[]] 10:5", "w'0n 10 k'oUl@n f'aIv"),
+    ("en", "[[1]]:30", "1 T'3:ti"),
+    ("en", "[[1a]]:30", "1a k'oUl@n T'3:ti"),
+    ("de", "1[[]] 10:30", "_'aIns 1 _|u:r dr'aIsIC"),
+    ("fr", "1[[]] 10:30", "'W~ 1 'Wr tr'A~t"),
+    ("en", "1[[]] 10's", "w'0n 10 z"),
+    ("en", "1[[]] 5's dogs", "w'0n z d'0gz"),
+    ("en", "1[[]] 10'll", "w'0n 10 @L"),
+    ("nl", "1[[]] 10's", "_! 'e:n 1 s"),
+    ("tr", "1[[]] 10'da", "b'iR 1 d'a"),
+    ("en", "[[1]]'s cat", "1_:_: 'Es k'at"),
+    ("en", "[[1]]-[[1]]'s cat", "1- 1_:_: 'Es k'at"),
+    ("en", "[[a]]-[[1a]]'ll cat", "a 1a_:_: ,El'El k'at"),
     ("en", "1[[]] 1,000 cat", "w'0n 1 k'at"),
     ("en", "1[[]] 12,000 cat", "w'0n 1 k'at"),
     ("en", "1[[]] 1,000,000 cat", "w'0n 1 k'at"),
@@ -2079,16 +2125,10 @@ fn words_left_as_text_after_phoneme_input_match_c() {
 }
 
 /// (voice, text, C f0fb11a8, port) as `-x -m` output with phoneme input. The faults do not come from
-/// the phoneme text: `1-AB`, `\u{42f}\u{301}`, `II\u{1f600}` and `AB cat` differ in plain text too.
+/// the phoneme text: `1-AB`, `II\u{1f600}` and `AB cat` differ in plain text too.
 const KNOWN_DIFFERENCES_FROM_C: &[(&str, &str, &str, &str)] = &[
     ("en", "१२a a", "_! 'eI 'eI", "a# 'eI"),
     ("en", "1[[]]-AB cat", "w'0nab k'at", "w'0n ab k'at"),
-    (
-        "en",
-        "[[a ]] \u{42f}\u{301} cat",
-        "a j'a: a#kj'u:t_ k'at",
-        "a k'at",
-    ),
     (
         "en",
         "[[a ]] II\u{1f600}",

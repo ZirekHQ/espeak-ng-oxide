@@ -59,6 +59,15 @@ fn other_marks_use_their_own_names() {
     );
 }
 
+/// The name of `$` ends in the phoneme `3`, which C reads as the hour before `:12`.
+#[test]
+fn a_name_that_ends_in_a_digit_joins_the_minutes_like_c() {
+    let punct = |text| spoken(&["-m", "--punct=$", "-x", text]);
+    assert_eq!(punct("$:12"), "d'0l3 tw'Elv\n");
+    assert_eq!(punct("a $ :12"), "a# d'0l3 tw'Elv\n");
+    assert_eq!(punct("$:5"), "d'0l3 k'oUl@n f'aIv\n");
+}
+
 #[test]
 fn a_non_ascii_listed_mark_is_not_named() {
     assert_eq!(

@@ -3167,8 +3167,15 @@ impl<'text> Tokenizer<'text, '_> {
             || (c.is_ascii_digit() && self.grammar.listed_symbols.contains(&c))
             || (c == '\''
                 && (self.grammar.apostrophe & 1 != 0
-                    || matches!(self.tokens.last(), Some(Token::Number(_))))
+                    || matches!(self.tokens.last(), Some(Token::Number(_)))
+                    || self.after_carried_word())
                 && self.chars.peek().is_some_and(|n| n.is_alphabetic()))
+    }
+
+    /// Whether the last token stands for a carried word with a letter or digit.
+    fn after_carried_word(&self) -> bool {
+        matches!(self.tokens.last(), Some(Token::InlinePhonemes(p, PhonemeText::Word))
+            if p.starts_with(c_words::CARRIED_WORD_MARK))
     }
 
     /// Accumulates a word: letters, apostrophes, hyphens within words.
@@ -8247,6 +8254,15 @@ fn carried_text(tokens: &[Token]) -> Option<&str> {
     }
 }
 
+/// The phoneme text of `token` when it ends in a digit. C reads a `-` or `:` between it and a
+/// number like one between two numbers.
+fn phoneme_digits(token: &Token) -> Option<&str> {
+    match token {
+        Token::InlinePhonemes(p, _) => Some(p.as_str()).filter(|p| ends_in_digit(p)),
+        _ => None,
+    }
+}
+
 fn ends_in_digit(text: &str) -> bool {
     text.ends_with(|c: char| c.is_ascii_digit())
 }
@@ -9559,14 +9575,15 @@ fn stray_mark_phonemes(
         .then_some((wr.phonemes, wr.found_in_list))
 }
 
-/// The last token that is no blank and no embedded command, when it is a word.
+/// The last token that is no blank and no embedded command, when it is a word or a carried
+/// phoneme word.
 fn last_word(tokens: &[Token]) -> Option<&str> {
     match tokens
         .iter()
         .rev()
         .find(|t| !matches!(t, Token::Space | Token::Embedded(_)))
     {
-        Some(Token::Word(w)) => Some(w),
+        Some(Token::Word(w) | Token::InlinePhonemes(w, PhonemeText::Word)) => Some(w),
         _ => None,
     }
 }
@@ -10232,8 +10249,10 @@ fn dict_pronounces(key: &str, dict: &Dictionary, options: &LangOptions) -> bool 
 /// of which only one is in a script foreign to the voice (plain adjacency), or
 /// between native and Latin letters of a non-Latin voice (a hyphen join).
 fn script_run_breaks(word: &str, offset: u32, dict: &Dictionary, lang: &str) -> Vec<(usize, bool)> {
-    let foreign =
-        |c: char| letters::alphabet_from_char(c as u32).is_some_and(|a| a.offset != offset);
+    let foreign = |c: char| {
+        letters::alphabet_from_char(c_words::first_jamo(c as u32))
+            .is_some_and(|a| a.offset != offset)
+    };
     let chars: Vec<(usize, char)> = word.char_indices().collect();
     let heard = replaced_letters(word, dict, lang);
     let mut start = 0;
@@ -10242,7 +10261,7 @@ fn script_run_breaks(word: &str, offset: u32, dict: &Dictionary, lang: &str) -> 
         let (&[_, (at, _)], &[(prev, _), (_, c)]) = (pair, heard_pair) else {
             continue;
         };
-        if !prev.is_alphabetic() || !c.is_alphabetic() {
+        if !is_word_letter(prev) || !is_word_letter(c) {
             continue;
         }
         let hyphen = offset > 0
@@ -12082,7 +12101,8 @@ impl TimeScan<'_> {
             .filter(|_| matches!(tokens.get(i), Some(Token::Punctuation(':'))))?;
         let before = match self.out.iter().rev().find(|t| !matches!(t, Token::Space)) {
             Some(Token::Number(n)) => Some(n.surface()),
-            _ => None,
+            Some(token) => phoneme_digits(token).map(String::from),
+            None => None,
         };
         let after = match tokens.get(end) {
             Some(Token::Number(n)) => Some(word_after_colon(
@@ -12143,13 +12163,11 @@ impl TimeScan<'_> {
     }
 }
 
-/// A hyphen-minus `-` directly between two numbers is read as the "-" symbol,
-/// which espeak-ng voices only for some languages: English "dash", German
-/// "Strich" (`5-10` → "five dash ten" / "fünf strich zehn", `3-4-5` → "three
-/// dash four dash five").  Every other language drops it (the port already did
-/// for all), so this is purely additive.  Only fires between two `Number`s — a
-/// letter on either side (`x-5`, `5-x`) or a word-joining hyphen ("well-known",
-/// handled in the tokenizer) is untouched, and en/em dashes are not `-`.
+/// A hyphen-minus `-` directly between two numbers is read as the "-" symbol in
+/// English ("dash") and German ("Strich"): `3-4-5` is "three dash four dash five".
+/// A phoneme word that ends in a digit counts as the first number. Other languages
+/// drop the hyphen. A letter on either side (`x-5`, `5-x`), a word-joining hyphen
+/// and en/em dashes are untouched.
 fn apply_dash_reading(tokens: &mut Vec<Token>, lang: &str) {
     let dash = match primary_bcp47_subtag(lang) {
         "en" => "dash",
@@ -12159,7 +12177,7 @@ fn apply_dash_reading(tokens: &mut Vec<Token>, lang: &str) {
     let mut out = Vec::with_capacity(tokens.len());
     let mut i = 0;
     while let Some(current) = tokens.get(i) {
-        if matches!(current, Token::Number(_))
+        if (matches!(current, Token::Number(_)) || phoneme_digits(current).is_some())
             && matches!(tokens.get(i + 1), Some(Token::Punctuation('-')))
             && matches!(tokens.get(i + 2), Some(Token::Number(_)))
         {
@@ -14046,7 +14064,8 @@ pub(crate) fn build_translate_entries(
                     let jamo = decompose_hangul(word_script);
                     let mut chars = jamo.as_deref().unwrap_or(word_script).chars();
                     let lone = chars.next().filter(|c| {
-                        (c.is_alphabetic() || native_digit_to_ascii(*c).is_some())
+                        (is_word_letter(*c) && !is_emoji_char(*c)
+                            || native_digit_to_ascii(*c).is_some())
                             && chars.next().is_none()
                     });
                     let target = String::from_utf8_lossy(wr.phonemes.get(1..).unwrap_or_default())
@@ -16263,7 +16282,9 @@ impl Translator {
         apply_dash_reading(&mut tokens, lang);
         apply_space_grouping(&mut tokens, &self.options.number_grammar);
         tokens = say_as::individual_digit_tokens(tokens, say_as_start, &number_grammar);
-        split_script_runs(&mut tokens, dict, &self.options);
+        if !self.options.switched {
+            split_script_runs(&mut tokens, dict, &self.options);
+        }
         (tokens, number_grammar)
     }
 
@@ -18352,6 +18373,7 @@ impl<'a> CodeBuilder<'a> {
             .filter(|c| c.marker.is_none())
             .take_while(|c| !c.is_boundary && c.code != crate::phoneme::PHON_END_WORD)
             .any(|c| !is_pre_pause_code(c.code) && c.code != crate::phoneme::PHON_SYLLABIC)
+            || self.follows_word_with_closing_pause(token_ix)
             || previous_entry(&self.prev_spoken_at, &clause.entries, token_ix)
                 .is_some_and(is_unread_run);
         let stream_run = paused_stream(entry)
@@ -18365,6 +18387,18 @@ impl<'a> CodeBuilder<'a> {
         if runs_on && !joined && !stream_run && entry.phonemes.iter().any(|&b| b != 0) {
             self.codes.push(end_word_code());
         }
+    }
+
+    /// Whether the token before `token_ix` is a word whose phonemes end in a pause.
+    fn follows_word_with_closing_pause(&self, token_ix: usize) -> bool {
+        let Some(before) = token_ix.checked_sub(1) else {
+            return false;
+        };
+        let clause = self.clause;
+        matches!(clause.tokens.get(before), Some(Token::Word(_)))
+            && clause.entries.get(before).is_some_and(|e| {
+                (e.phonemes.iter().rfind(|&&b| b != 0)).is_some_and(|&b| is_pre_pause_code(b))
+            })
     }
 
     /// `-k`: capital indication before a capitalised word.
