@@ -460,7 +460,9 @@ impl<'a> ListBuilder<'a> {
     }
 
     fn apply_control_phoneme(&mut self, c: &PhonemeCode, t: &PhonemeTab) -> bool {
-        if c.code == PHON_DEFAULTTONE && t.typ != PH_STRESS {
+        let is_tone = |t: &PhonemeTab| t.typ == PH_STRESS;
+        let voice_default = || self.phdata.get(PHON_DEFAULTTONE).is_some_and(is_tone);
+        if c.code == PHON_DEFAULTTONE && !is_tone(t) && voice_default() {
             return true; // the voice's default tone written into a switched table
         }
         if t.typ == PH_STRESS {

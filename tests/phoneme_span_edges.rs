@@ -3,7 +3,7 @@
 // Inputs from issue #244 where `[[ ]]` phoneme input, an emphasis command, a `--punct` name or a
 // format character met another rule in C's `TranslateClause` and `TranslateWord2`. Expected values
 // are what C espeak-ng master (f0fb11a8) produces: `-q -x`, `-q --ipa` and the PCM of `-w` (byte
-// count and FNV-1a 64 hash). The cached C probe has no `evflat` mode, so events are not checked.
+// count and FNV-1a 64 hash). `C_PHONEME_WORD_EVENTS` holds the word events of `espeak_Synth`.
 
 mod repo_data;
 
@@ -192,7 +192,7 @@ const ROWS: &[Row] = &[
         96632,
         0xa7f913b511c0bda7,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "fa",
@@ -202,7 +202,7 @@ const ROWS: &[Row] = &[
         84162,
         0xae82b7164d80d7f1,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
 ];
 
@@ -1829,6 +1829,160 @@ const C_WORDS_LEFT_AS_TEXT: &[(&str, &str, &str)] = &[
     ("nl", "1[[]] IJs kat", "_! 'e:n _!'EIs k'At"),
 ];
 
+/// `-x -m` output of C f0fb11a8 with phoneme input. C cuts a phoneme word that starts with 5 to 32
+/// digits into the groups of a number; digits later in the word (`a12345`) stay whole.
+const C_PHONEME_DIGIT_GROUPS: &[(&str, &str, &str)] = &[
+    ("en", "[[12345]] cat", "1 3 k'at"),
+    ("en", "[[12345678]] cat", "1 3 k'at"),
+    ("en", "[[012345]] cat", "01 3 k'at"),
+    ("en", "[[a 12345]] cat", "a 1 3 k'at"),
+    ("en", "[[a12345]] cat", "a1 k'at"),
+    ("en", "x[[12345]]y", "'Eks 1 3 w'aI"),
+    (
+        "en",
+        "[[11111111111111111111111111111111]] cat",
+        "11 111 111 111 111 111 111 111 111 111 111 k'at",
+    ),
+    ("en", "1[[]] 123456 cat", "w'0n 1 k'at"),
+    ("en", "1[[]] 12345 cat", "w'0n 1 3 k'at"),
+    ("en", "1[[]] 12345678 cat", "w'0n 1 3 k'at"),
+    ("en", "1[[]] 012345 cat", "w'0n 01 3 k'at"),
+    ("en", "1[[]] 12345.6 cat", "w'0n 1 3 k'at"),
+    ("en", "1[[]] 1234567890123 cat", "w'0n 1 1 k'at"),
+    (
+        "en",
+        "[[11111aeiaeiaeiaeiaeiaeiaeiaei]] cat",
+        "11 111aei;aei;aei;aei;aei;a k'at",
+    ),
+    ("de", "[[012345]] cat", "3 k'A:t"),
+    ("hi", "[[012345]] cat", "1 (en)k'at(hi)"),
+    ("fr", "1[[]] 1234567890123 cat", "'W~ 1 1 k'a"),
+];
+
+/// `-x -m` output of C f0fb11a8 with phoneme input, for tone numbers in phoneme words.
+const C_PHONEME_WORD_TONES: &[(&str, &str, &str)] = &[
+    ("cmn", "1[[]] AB3 cat", "j'i55_| a3b_| (en)ka11t(cmn)_|"),
+    (
+        "cmn",
+        "dog [[a 12345 b]] cat",
+        "(en)d'055g(cmn)_| a55_| b_| (en)k'a55t(cmn)_|",
+    ),
+    ("cmn", "1[[]] 12 cat", "j'i55_| (en)ka22t(cmn)_|"),
+    ("cmn", "[[a12345]] cat", "a5_| (en)ka11t(cmn)_|"),
+    ("cmn", "[[5a]] cat", "a5_| (en)ka11t(cmn)_|"),
+    (
+        "yue",
+        "dog [[a 12345 b]] cat",
+        "(en)d'01g(yue)_| a1_| b_| (en)k'a1t(yue)_|",
+    ),
+];
+
+/// Position and length of each word event of C f0fb11a8 `espeak_Synth` with phoneme input.
+type WordEvents = &'static [(u32, u32)];
+const C_PHONEME_WORD_EVENTS: &[(&str, &str, WordEvents)] = &[
+    (
+        "en",
+        "1[[]] 12 cat dog",
+        &[(1, 1), (7, 2), (10, 3), (14, 3)],
+    ),
+    ("en", "cat [[a b]] dog", &[(1, 3), (7, 1), (9, 1), (13, 3)]),
+    (
+        "en",
+        "dog [[a 12345678 b]] cat",
+        &[(1, 3), (7, 1), (9, 8), (9, 8), (18, 1), (22, 3)],
+    ),
+    (
+        "en",
+        "[[12, 345]] cat dog",
+        &[(3, 3), (7, 3), (13, 3), (17, 3)],
+    ),
+    ("en", "[[a||b c]] dog", &[(3, 4), (4, 4), (8, 1), (12, 3)]),
+    ("en", "cat [[' a]] dog", &[(1, 3), (9, 1), (13, 3)]),
+    (
+        "en",
+        "1[[]] I I cat dog",
+        &[(1, 1), (7, 1), (9, 1), (11, 3), (15, 3)],
+    ),
+    (
+        "en",
+        "1[[]] A A [[a]] cat",
+        &[(1, 1), (7, 1), (9, 1), (13, 1), (17, 3)],
+    ),
+    (
+        "en",
+        "1[[]] I [[I]] I cat",
+        &[(1, 1), (7, 1), (11, 1), (15, 1), (17, 3)],
+    ),
+    (
+        "en",
+        "dog [[12345]] 12345 cat",
+        &[
+            (1, 3),
+            (7, 5),
+            (7, 5),
+            (15, 5),
+            (16, 5),
+            (15, 5),
+            (16, 5),
+            (16, 5),
+            (21, 3),
+        ],
+    ),
+    (
+        "ru",
+        "1[[]] 1 1 cat dog",
+        &[(1, 1), (7, 1), (9, 1), (11, 3), (15, 3)],
+    ),
+    (
+        "hi",
+        "1[[]] :|| A cat dog",
+        &[(1, 1), (11, 1), (13, 3), (17, 3)],
+    ),
+    (
+        "hi",
+        "1[[]] 12345 cat dog",
+        &[(1, 1), (7, 5), (13, 3), (17, 3)],
+    ),
+    (
+        "cmn",
+        "dog [[a 12345 b]] cat",
+        &[(1, 3), (7, 1), (15, 1), (19, 3)],
+    ),
+];
+
+#[test]
+fn word_events_of_phoneme_words_match_c() {
+    use espeak_ng::{EspeakNg, EventKind};
+    let mut failures = Vec::new();
+    for &(lang, text, expected) in C_PHONEME_WORD_EVENTS {
+        let Some(mut engine) =
+            repo_data::load(|dir| EspeakNg::builder().voice(lang).data_dir(dir).build())
+        else {
+            return;
+        };
+        engine.set_phoneme_input(true);
+        let (_, _, events) = engine.synth_with_events(text).unwrap();
+        let words = events
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::Word(_)));
+        let got: Vec<(u32, u32)> = words.map(|e| (e.text_position, e.length)).collect();
+        if got != expected {
+            failures.push(format!("{lang} {text:?}: {got:?}, expected {expected:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn tones_in_phoneme_words_match_c() {
+    assert_mnemonics(C_PHONEME_WORD_TONES);
+}
+
+#[test]
+fn long_digit_runs_in_phoneme_words_match_c() {
+    assert_mnemonics(C_PHONEME_DIGIT_GROUPS);
+}
+
 fn assert_mnemonics(rows: &[(&str, &str, &str)]) {
     let mut failures = Vec::new();
     for &(lang, text, mnemonics) in rows {
@@ -1858,7 +2012,7 @@ fn words_left_as_text_after_phoneme_input_match_c() {
 }
 
 /// (voice, text, C f0fb11a8, port) as `-x -m` output with phoneme input. The faults do not come from
-/// the phoneme text: `1-AB`, `\u{42f}\u{301}`, `II\u{1f600}`, `AB3` and `AB cat` differ in plain text too.
+/// the phoneme text: `1-AB`, `\u{42f}\u{301}`, `II\u{1f600}` and `AB cat` differ in plain text too.
 const KNOWN_DIFFERENCES_FROM_C: &[(&str, &str, &str, &str)] = &[
     ("en", "१२a a", "_! 'eI 'eI", "a# 'eI"),
     ("en", "1[[]]-AB cat", "w'0nab k'at", "w'0n ab k'at"),
@@ -1873,12 +2027,6 @@ const KNOWN_DIFFERENCES_FROM_C: &[(&str, &str, &str, &str)] = &[
         "[[a ]] II\u{1f600}",
         "a 'I;aI gr'InIN f'eIs",
         "a r,oUm@n_ t'u: gr'InIN f'eIs",
-    ),
-    (
-        "cmn",
-        "1[[]] AB3 cat",
-        "j'i55_| a3b_| (en)ka11t(cmn)_|",
-        "j'i55_| a22b3_| (en)ka11t(cmn)_|",
     ),
     (
         "vi",

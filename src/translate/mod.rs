@@ -2451,6 +2451,20 @@ fn write_carried_words(tokens: &mut [Token], words: &[&c_words::CutWord]) {
     marks.zip(words).for_each(|(p, w)| p.clone_from(&w.text));
 }
 
+/// Cuts the digits that start a phoneme word into groups, as C cuts those of a text word.
+fn group_phoneme_digits(tokens: &mut [Token], grammar: &NumberGrammar) {
+    let grouped = |piece: &str| {
+        let word = piece.trim_end();
+        let blanks = piece.get(word.len()..).unwrap_or_default();
+        say_as::phoneme_digit_groups(word, grammar).join(" ") + blanks
+    };
+    for token in tokens {
+        if let Token::InlinePhonemes(p, PhonemeText::Input | PhonemeText::SpelledInput) = token {
+            *p = p.split_inclusive(is_blank).map(grouped).collect();
+        }
+    }
+}
+
 /// Whether `c` separates words: C `iswspace`, or an interlinear annotation mark.
 fn is_gap(c: char) -> bool {
     is_blank(c) || matches!(c, '\u{fff9}'..='\u{fffb}')
@@ -7875,6 +7889,8 @@ fn settle_inline_phonemes(content: &str, phdata: &PhonemeData) -> (Vec<u8>, bool
 }
 
 fn settle_phoneme_word(word: &[u8], phdata: &PhonemeData) -> (Vec<u8>, bool) {
+    let mut word = word.to_vec();
+    reorder_tone_phonemes(&mut word, phdata, false);
     let last_vowel = word.iter().rposition(|&c| is_vowel_code(phdata, c));
     let (mut kept, mut leading, mut spoken) = (Vec::new(), false, false);
     let mut stress = None;
@@ -16102,6 +16118,7 @@ impl Translator {
             None => tokenize_marked(&text, &number_grammar),
         };
         write_carried_words(&mut raw, &carried);
+        group_phoneme_digits(&mut raw, grammar);
         // A switched word is not a clause: a closing boundary would cost it its tonic.
         let clause = if self.options.switched {
             raw
@@ -16486,8 +16503,16 @@ impl Translator {
             if let (Some(cut), Some((found, src))) = (cut, found.and_then(|f| Some((f, f.source?))))
             {
                 let group = |offset: u32| group_source(source_text, cut, found.at, offset);
-                let groups: Vec<(usize, Option<SourceIx>)> =
+                let mut groups: Vec<(usize, Option<SourceIx>)> =
                     spans.iter().map(|s| (s.words, group(s.offset))).collect();
+                if let Token::InlinePhonemes(p, _) = token {
+                    let to = next_at(sources.as_deref(), ix);
+                    let words = (cut.iter())
+                        .filter(|w| w.phonemes && w.end > found.at && w.start < to)
+                        .collect::<Vec<_>>();
+                    let grammar = &clause.number_grammar;
+                    groups = phoneme_word_groups(p, &words, grammar, &loaded.phdata);
+                }
                 let name = matches!(token, Token::InlinePhonemes(c, PhonemeText::Name) if has_switch_word(c));
                 let step = u16::from(!name);
                 let own = by_owner.get(ix).map_or(&[][..], Vec::as_slice);
@@ -18901,7 +18926,7 @@ fn mark_word_starts(
             continue;
         } else if code.is_boundary || code.code == crate::phoneme::PHON_END_WORD {
             open = true;
-        } else if code.marker.is_some() {
+        } else if code.marker.is_some() || code.code == crate::phoneme::PHON_LENGTHEN {
             continue;
         } else if is_pre_pause_code(code.code) && (pre > 0 || !sounds) {
             pre = pre.saturating_sub(1);
@@ -18918,6 +18943,36 @@ fn mark_word_starts(
             word += 1;
         }
     }
+}
+
+/// The `groups` of [`mark_word_starts`] for a phoneme span: C stamps each blank-separated word
+/// that has phonemes with its own `sourceix`, and each group of its digits with the same one.
+/// Empty when `words`, the words C cut from the span, do not line up with `content`.
+fn phoneme_word_groups(
+    content: &str,
+    words: &[&c_words::CutWord],
+    grammar: &NumberGrammar,
+    phdata: &PhonemeData,
+) -> Vec<(usize, Option<SourceIx>)> {
+    let sources: Vec<SourceIx> = (words.iter())
+        .flat_map(|w| vec![w.source(); say_as::phoneme_digit_groups(&w.text, grammar).len()])
+        .collect();
+    let pieces: Vec<&str> = content.split_whitespace().collect();
+    if sources.len() != pieces.len() {
+        return Vec::new();
+    }
+    let counts = pieces.iter().map(|p| spoken_word_count(p, phdata));
+    let groups = counts.zip(sources).filter(|&(count, _)| count > 0);
+    groups.map(|(count, s)| (count, Some(s))).collect()
+}
+
+/// How many parts of a phoneme word, split at its word ends (`||`), have phonemes.
+fn spoken_word_count(word: &str, phdata: &PhonemeData) -> usize {
+    let (codes, _) = settle_inline_phonemes(word, phdata);
+    codes
+        .split(|&c| c == crate::phoneme::PHON_END_WORD)
+        .filter(|part| !part.is_empty())
+        .count()
 }
 
 /// C `TranslateWord2` stamps each word of a switched name with its own `sourceix`: the name
@@ -19079,8 +19134,26 @@ impl SourceWalk<'_> {
         if surface.is_empty() {
             return TokenSource::default();
         }
-        let found = self.advance(token, &surface);
+        let words = self.phoneme_words(token);
+        self.cursor = words.map_or(self.cursor, |(_, end)| end);
+        let found = words.or_else(|| self.advance(token, &surface));
         self.cut_source(token, found)
+    }
+
+    /// The bytes of the next phoneme words when they are the content of `token`, whose digit
+    /// groups and dropped brackets the text does not have.
+    fn phoneme_words(&self, token: &Token) -> Option<(usize, usize)> {
+        let Token::InlinePhonemes(content, PhonemeText::Input | PhonemeText::SpelledInput) = token
+        else {
+            return None;
+        };
+        let words = (self.cut.iter()).filter(|w| w.phonemes && w.end > self.cursor);
+        let groups = |w: &c_words::CutWord| say_as::phoneme_digit_groups(&w.text, self.grammar);
+        let mut next = words.flat_map(|w| groups(w).into_iter().map(move |group| (group, w)));
+        let mut take = |piece: &str| next.next().filter(|(group, _)| group == piece);
+        let taken: Option<Vec<_>> = content.split_whitespace().map(&mut take).collect();
+        let taken = taken?;
+        Some((taken.first()?.1.start, taken.last()?.1.end))
     }
 
     /// The word C cut that holds the token's first byte.

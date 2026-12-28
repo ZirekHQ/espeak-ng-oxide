@@ -10,9 +10,8 @@ mod mask_rows;
 use mask_rows::{assert_rows, Row, IPA, WAV, X};
 
 const CHECKED: u8 = X | IPA | WAV;
-// The phoneme `1` renders a different length from C even in plain `[[ a 1]]`, so WAV is not
-// checked for digit rows.
-const DIGITS: u8 = X | IPA;
+// The phonemes match C; the audio does not yet.
+const PHONEMES_ONLY: u8 = X | IPA;
 
 const ROWS: &[Row] = &[
     (
@@ -23,7 +22,7 @@ const ROWS: &[Row] = &[
         19488,
         0x4db7_ee4a_5183_983d,
         0,
-        DIGITS,
+        CHECKED,
     ),
     (
         "fr",
@@ -53,7 +52,7 @@ const ROWS: &[Row] = &[
         31112,
         0x0b7c_ef51_d089_cca2,
         0,
-        DIGITS,
+        CHECKED,
     ),
     (
         "en",
@@ -63,7 +62,7 @@ const ROWS: &[Row] = &[
         19184,
         0x842a_0db7_028c_35eb,
         0,
-        DIGITS,
+        CHECKED,
     ),
     (
         "en",
@@ -133,7 +132,7 @@ const ROWS: &[Row] = &[
         33610,
         0xde16_fb0e_6b52_799f,
         0,
-        DIGITS,
+        CHECKED,
     ),
     (
         "en",
@@ -223,7 +222,7 @@ const ROWS: &[Row] = &[
         19184,
         0x842a_0db7_028c_35eb,
         0,
-        DIGITS,
+        CHECKED,
     ),
 ];
 
@@ -240,7 +239,7 @@ const SYMBOL_ROWS: &[Row] = &[
     ("en", "[[ _^_de h ]]. world", "(de) h w'oUlt", "(de) h wˈoʊlt", 37218, 0x29e2_d501_ab9b_72fc, 0, CHECKED),
     ("en", "[[ a ]] %,@", "a '@", "a ˈə", 24160, 0x37be_2ccf_f252_ec1a, 0, CHECKED),
     // The text `_@` renders a different length from C without any carry.
-    ("en", "[[ a ]] %_@", "a _'at_", "a ˈat", 30116, 0x349e_7850_0ab8_cb5f, 0, DIGITS),
+    ("en", "[[ a ]] %_@", "a _'at_", "a ˈat", 30116, 0x349e_7850_0ab8_cb5f, 0, PHONEMES_ONLY),
     ("en", "[[ a ]] % %", "a p3s'Ent", "a pəsˈɛnt", 38284, 0x597f_be62_2c93_43a1, 0, CHECKED),
     ("en", "[[ a ]] %a", "a p3s'Ent 'eI", "a pəsˈɛnt ˈeɪ", 45864, 0x763f_0ebc_8a48_5b58, 0, CHECKED),
     ("en", "[[ a ]] '5", "'a_:_:", "ˈa", 26762, 0xc66e_1c41_d7ec_0b2a, 0, CHECKED),
@@ -813,13 +812,13 @@ const LETTER_AFTER_DIGIT_WORD_MARK_ROWS: &[Row] = &[
     ("fr", "[[h@ ]] 12.a", "h@ duz _|pwE~ 'a", "hə duz pwɛ̃ ˈa", 45076, 0x2f6f_958c_4581_9459, 0, X | IPA),
     ("ru", "[[h@ ]] 12,а", "h@ dv;In'A_:tsVt; 'A", "hə dvʲɪnˈɑtsʌtʲ ˈɑ", 53936, 0x299d_9174_a378_9338, 0, CHECKED),
     ("cmn", "[[h@ ]] 12,a", "h@55_| s.i.35_|'@r51_| (en)eI11(cmn)_|", "hə5 s.i.ɜˈər5 (en)eɪ1(cmn)", 47308, 0x6cb6_e073_5419_8a87, 0, CHECKED),
-    ("en", "[[h@ ]] 12,-a", "h@ 1'eI", "hə 1ˈeɪ", 29666, 0x5d53_7480_95cc_51c7, 0, DIGITS),
-    ("en", "[[h@ ]] 12.\"a", "h'@ 1\n_:_:'eI", "hˈə 1\nˈeɪ", 50032, 0x3968_1ac9_386e_3302, 0, DIGITS),
-    ("en", "[[h@ ]] 12...a", "h'@ 1\n'eI", "hˈə 1\nˈeɪ", 41876, 0x430c_7c56_1ff4_6b32, 0, DIGITS),
+    ("en", "[[h@ ]] 12,-a", "h@ 1'eI", "hə 1ˈeɪ", 29666, 0x5d53_7480_95cc_51c7, 0, CHECKED),
+    ("en", "[[h@ ]] 12.\"a", "h'@ 1\n_:_:'eI", "hˈə 1\nˈeɪ", 50032, 0x3968_1ac9_386e_3302, 0, CHECKED),
+    ("en", "[[h@ ]] 12...a", "h'@ 1\n'eI", "hˈə 1\nˈeɪ", 41876, 0x430c_7c56_1ff4_6b32, 0, CHECKED),
     ("en", "[[h@ ]] 12,٣a", "h@ tw'Elv 'eI", "hə twˈɛlv ˈeɪ", 48170, 0x57db_e915_dcdf_9f06, 0, CHECKED),
-    ("en", "[[h@ ]] 12,٣ a", "h@ 1 'eI", "hə 1 ˈeɪ", 29666, 0x5d53_7480_95cc_51c7, 0, DIGITS),
+    ("en", "[[h@ ]] 12,٣ a", "h@ 1 'eI", "hə 1 ˈeɪ", 29666, 0x5d53_7480_95cc_51c7, 0, CHECKED),
     ("hi", "[[h@ ]] 12,٣a", "h@ b'a:r@2H (en)'eI(hi)", "hə bˈaːɾəh (en)ˈeɪ(hi)", 41990, 0x94c5_907e_41c4_2218, 0, CHECKED),
-    ("hi", "[[h@ ]] 12,१a", "h@ 1 'e:k (en)'eI(hi)", "hə 1 ˈeːk (en)ˈeɪ(hi)", 37850, 0x2fbb_4f87_6567_1039, 0, DIGITS),
+    ("hi", "[[h@ ]] 12,१a", "h@ 1 'e:k (en)'eI(hi)", "hə 1 ˈeːk (en)ˈeɪ(hi)", 37850, 0x2fbb_4f87_6567_1039, 0, CHECKED),
 ];
 
 #[test]
@@ -838,10 +837,10 @@ const JOINED_DIGIT_GROUP_ROWS: &[Row] = &[
     ("hi", "[[h@ ]] 12,३४५", "h@ b'a:r@2H h'VJa:r_! t'i:ns'O: paInt'a:lis", "hə bˈaːɾəh hˈʌɟaːɾ tˈiːnsˈɔː paɪntˈaːlis", 98192, 0xc18a_6b0f_e37a_a846, 0, CHECKED),
     ("ko", "[[h@ ]] 12,345", "h@ m'an_! 'i_! tSh'@n s'am_!p'Eq_! s'a_! s'ip_!'o_!", "hʌ mˈɐn ˈi tʃhˈʌn sˈɐmpˈɛq sˈɐ sˈipˈo", 124906, 0x2beb_9fa5_c310_3ed5, 0, CHECKED),
     ("ta", "[[h@ ]] 12,345a", "h@ p'Vnnir,Vn.d. a:j,irVttU_! m'unnu:t.t.R,i na:Rp,VttU,aIndU 'e:j", "hə pˈʌnniɹˌʌɳɖ aːjˌiɹʌttʉ mˈunnuːʈʈrˌi naːrpˌʌttʉˌaɪndʉ ˈeːj", 139242, 0x1e61_e626_dedb_2c9e, 0, CHECKED),
-    ("hi", "[[h@ ]] 12,00", "h@ 1 S'u:nj@- S'u:nj@-", "hə 1 ʃˈuːnjə ʃˈuːnjə", 57900, 0x8a11_4f1d_ba75_9e2b, 0, DIGITS),
+    ("hi", "[[h@ ]] 12,00", "h@ 1 S'u:nj@- S'u:nj@-", "hə 1 ʃˈuːnjə ʃˈuːnjə", 57900, 0x8a11_4f1d_ba75_9e2b, 0, CHECKED),
     ("bn", "[[ ]] 0,5.१ x", "S'unjO p'a~tS (en)'Eks(bn)", "ʃˈunjɔ pˈãtʃ (en)ˈɛks(bn)", 58962, 0x412d_c773_b9ed_9dac, 0, CHECKED),
     ("hi", "[[h@ ]] 12.345,678", "h@ 1 c#'VHs'O: VtH'Vt:@r", "hə 1 cʰˈʌhsˈɔː ʌthˈʌtːəɾ", 63580, 0x87d6_430b_0e86_b4b9, 0, CHECKED),
-    ("en", "[[h@ ]] 12,345", "h@ 1 Tr'i:h'VndrI2d@n f'o@ti f'aIv", "hə 1 θɹˈiːhˈʌndɹɪdən fˈɔːti fˈaɪv", 85036, 0xf077_8290_1028_0857, 0, DIGITS),
+    ("en", "[[h@ ]] 12,345", "h@ 1 Tr'i:h'VndrI2d@n f'o@ti f'aIv", "hə 1 θɹˈiːhˈʌndɹɪdən fˈɔːti fˈaɪv", 85036, 0xf077_8290_1028_0857, 0, CHECKED),
 ];
 
 #[test]

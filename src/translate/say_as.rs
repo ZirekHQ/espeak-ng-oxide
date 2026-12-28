@@ -11,7 +11,8 @@ const SINGLE_CHARS: u8 = 4;
 /// `Token::Spelled` mode of a one-character key name that C first looks up as a word, so a
 /// replacement entry (`+` is "plus") is read under its `_`-prefixed key name.
 pub(crate) const KEY_CHAR: u8 = 0x24;
-const MAX_BROKEN_DIGITS: usize = 32;
+const BROKEN_DIGITS: std::ops::RangeInclusive<usize> = 5..=32;
+const MAX_DIGITS_SUFFIX: usize = 16;
 
 /// The say-as mode a clause starts in and the digit count `count_sayas_digits` carries.
 #[derive(Clone, Copy, Debug, Default)]
@@ -282,7 +283,7 @@ fn broken_digit_words(digits: &str, grammar: &NumberGrammar) -> Vec<Token> {
 /// The words `TranslateClause` cuts `digits` into, each with its padding zeros and the separator
 /// written after it; `None` when the run is too short or too long to be cut.
 fn broken_digit_groups(digits: &str, grammar: &NumberGrammar) -> Option<Vec<String>> {
-    if !(5..=MAX_BROKEN_DIGITS).contains(&digits.len()) {
+    if !BROKEN_DIGITS.contains(&digits.len()) {
         return None;
     }
     let groups = super::digit_groups(digits, grammar);
@@ -319,6 +320,20 @@ fn spelled_digit_groups(word: &str, grammar: &NumberGrammar) -> Vec<String> {
         }
         None => vec![word.to_string()],
     }
+}
+
+/// The number groups of a phoneme word that starts with [`BROKEN_DIGITS`] digits, the last with up
+/// to [`MAX_DIGITS_SUFFIX`] bytes of the text after them; any other word unchanged.
+pub(super) fn phoneme_digit_groups(word: &str, grammar: &NumberGrammar) -> Vec<String> {
+    let run = word.chars().take_while(char::is_ascii_digit).count();
+    if !BROKEN_DIGITS.contains(&run) {
+        return vec![word.to_string()];
+    }
+    let kept: String = (word.char_indices())
+        .take_while(|(at, c)| at + c.len_utf8() <= run + MAX_DIGITS_SUFFIX)
+        .map(|(_, c)| c)
+        .collect();
+    spelled_digit_groups(&kept, grammar)
 }
 
 /// The zeros C writes before a group that `remaining` digits start, when the group after it
