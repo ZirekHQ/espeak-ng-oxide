@@ -18,7 +18,7 @@ hand. It resolves the order from `cargo metadata`:
 
 ```bash
 ./scripts/publish.sh                  # plan: preflight, order, ETA. No writes.
-./scripts/publish.sh package          # cargo package every crate, offline
+./scripts/publish.sh package          # build and size-check the unpublished crates. No upload.
 ./scripts/publish.sh publish          # the real thing
 ```
 
@@ -69,8 +69,9 @@ A failed crate stops the run and prints the exact resume command:
 `--max-runtime SECS` stops cleanly before a publish would overrun the budget and
 exits 75. The `crates` job of `release.yaml` sets 5h30m, because GitHub caps a job
 at 6h; a full release needs about 1h40m. The budget also holds back a cold verify
-build (`VERIFY_MARGIN_SECS`, 600) and the index wait (`INDEX_TIMEOUT`, 300), so the
-job stops about 15 minutes early. It fails if crates remain.
+build (`VERIFY_MARGIN_SECS`, 600, also with `--no-verify`) and the index wait
+(`INDEX_TIMEOUT`, 300), so the job stops about 15 minutes early. It fails if crates
+remain.
 If that happens, or a release run is cancelled part-way, re-run the failed jobs:
 the new attempt skips the published crates.
 
@@ -79,8 +80,8 @@ Progress is appended to `target/publish-state.tsv` and the full cargo output to
 
 ### Preflight
 
-`publish` mode refuses to start unless these pass (`plan` reports them but does
-not abort):
+`package` and `publish` refuse to start unless these pass (`plan` reports them but
+does not abort). `package` needs no credentials and skips that check:
 
 - the working tree is clean (or `--allow-dirty`)
 - `[patch.crates-io]` is absent from the root `Cargo.toml`
@@ -120,7 +121,9 @@ and prints the `--from` command to pick up where it left off.
 1. Remove the `[patch.crates-io]` section from the root `Cargo.toml`.
 2. Confirm the `version` numbers in `[dependencies]` for the data crates
    match the versions just published.
-3. Run `cargo package -p espeak-ng-oxide` to verify the package is valid.
+3. Run `./scripts/publish.sh package` to verify the packages. It packages all
+   unpublished crates in one `cargo package` call: `cargo package -p espeak-ng-oxide`
+   alone fails until the new data crates are on crates.io.
 
 ## Versioning
 
@@ -150,9 +153,12 @@ Releases run from GitHub Actions, in two workflows:
    PR. Merging that PR is the release decision.
 2. **Release** (`release.yaml`) runs when the bump commit lands on `main`. It
    first runs the CI jobs of `ci.yml` and the golden ratchets of `golden.yml`
-   on that commit, and a failure of either stops the release before the tag. It then tags `vX.Y.Z`, runs `scripts/publish.sh package` for every crate and builds
-   the C library, then publishes to crates.io with `scripts/publish.sh publish`
-   and creates the GitHub Release with the `libespeak-ng` tarball.
+   on that commit, and a failure of either stops the release before the tag. It then
+   tags `vX.Y.Z`, builds the unpublished crates with `scripts/publish.sh package` and
+   builds the C library. Then it publishes to crates.io with
+   `scripts/publish.sh publish --no-verify`, so the job that holds the crates.io
+   login builds nothing, and creates the GitHub Release with the `libespeak-ng`
+   tarball.
 
 To release a version already in `Cargo.toml` (no bump PR), run **Prepare
 release** with `new_tag=vX.Y.Z`. That path needs approval on the `release`

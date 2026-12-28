@@ -113,8 +113,8 @@ jobs:
             exit 1
           fi
 
-  # Packages every crate before anything is published, so a crate that would fail to publish
-  # stops the release while the same version can still be re-run.
+  # Packages every unpublished crate before the publish job starts, so a crate that would fail
+  # to publish stops the release while the same version can still be re-run.
   crates-check:
     name: crates.io (package check)
     needs: tag-and-release
@@ -123,15 +123,21 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+    outputs:
+      rust: ${{ steps.rust.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install Rust toolchain
+        id: rust
         shell: bash
         run: |
+          set -euo pipefail
           rustup toolchain install stable --profile minimal --no-self-update
           rustup default stable
+          version=$(rustc --version | cut -d' ' -f2)
+          echo "version=$version" >>"$GITHUB_OUTPUT"
       - run: bash scripts/publish.sh package --yes
 
   capi:
@@ -192,15 +198,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install Rust toolchain
+      # A re-run can start after a new stable release, so this is the version crates-check used.
+      - name: Install the checked Rust toolchain
         shell: bash
+        env:
+          RUST_VERSION: ${{ needs.crates-check.outputs.rust }}
         run: |
-          rustup toolchain install stable --profile minimal --no-self-update
-          rustup default stable
+          set -euo pipefail
+          rustup toolchain install "${RUST_VERSION:?crates-check gave no Rust version}" \
+            --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
       - name: Publish
         run: |
           set -euo pipefail
-          args=(publish --yes --max-runtime 19800)
+          # crates-check has built the crates, so no build script runs beside the crates.io login.
+          args=(publish --yes --no-verify --max-runtime 19800)
           if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then args+=(--assume-drained); fi
           bash scripts/publish.sh "${args[@]}"
 
