@@ -14,6 +14,8 @@ const N_TR_SOURCE: usize = 800;
 const SAYAS_KEY: i32 = 0x24;
 const SAYAS_SINGLE_CHARS: i32 = 0x14;
 const SAYAS_DIGITS: i32 = 0x40;
+/// The pause C puts before a word that follows a dash or a single quote.
+const MARK_PRE_PAUSE: u8 = 4;
 const CHAR_EMPHASIS: u32 = 0x0530;
 const CHAR_COMMA_BREAK: u32 = 0x0557;
 const EMBEDDED_COMMANDS: &str = "PSARHTIVYMUBF";
@@ -33,10 +35,11 @@ pub(crate) struct CutOptions {
     pub word_punct: &'static [char],
     pub decimal_sep: char,
     pub dutch_ij: bool,
+    pub phoneme_input: bool,
 }
 
-/// One word of `words[]`: the clause character it counts from and its length.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// One word of `words[]`: the clause character it counts from, its length and some of its flags.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct CutWord {
     /// The bytes of the clause text the word was cut from, `start == end` for a word of none.
     pub start: usize,
@@ -51,12 +54,61 @@ pub(crate) struct CutWord {
     pub tone: bool,
     /// The word has no phonemes, so no phoneme code takes its position.
     pub silent: bool,
+    /// The word as cut, before C splits a number into digit groups.
+    pub text: String,
+    /// `FLAG_PHONEMES`: C reads the text as phoneme mnemonics.
+    pub phonemes: bool,
+    /// The word starts inside `[[ ]]`.
+    pub in_brackets: bool,
+    /// `words[].pre_pause`.
+    pub pre_pause: u8,
+    /// `FLAG_NOSPACE`.
+    pub nospace: bool,
+    /// `FLAG_HYPHEN`.
+    pub hyphen: bool,
+    /// `FLAG_COMMA_AFTER`.
+    pub comma_after: bool,
+}
+
+/// C's `word_flags`, as far as [`CutWord`] reports them.
+#[derive(Clone, Copy, Default)]
+struct WordFlags {
+    nospace: bool,
+    hyphen: bool,
+    comma_after: bool,
+}
+
+/// C's `all_upper_case`: `FLAG_ALL_UPPER`, `FLAG_PHONEMES` and `FLAG_HAS_PLURAL` of the word
+/// being cut.
+#[derive(Clone, Copy, Default)]
+struct CapsFlags {
+    all_upper: bool,
+    phonemes: bool,
+    plural: bool,
+}
+
+impl CapsFlags {
+    const WORD_START: Self = CapsFlags {
+        all_upper: true,
+        phonemes: false,
+        plural: false,
+    };
+    const PHONEMES: Self = CapsFlags {
+        all_upper: false,
+        phonemes: true,
+        plural: false,
+    };
+
+    fn any(self) -> bool {
+        self.all_upper || self.phonemes || self.plural
+    }
 }
 
 /// The word being cut: where it starts in `sbuf` and its position, length and first
 /// character in the source.
 #[derive(Clone, Copy, Default)]
 struct Open {
+    in_brackets: bool,
     start: usize,
     sourceix: i32,
     length: usize,
@@ -73,7 +125,6 @@ struct Cut<'a> {
     sayas_digits: usize,
     embedded_count: usize,
     words: Vec<CutWord>,
-    nospace: Vec<bool>,
     replace: &'a [(Vec<char>, String)],
     ignore_next: usize,
     inserts: Vec<u32>,
@@ -102,7 +153,6 @@ pub(crate) fn cut_words(
         sayas_digits,
         embedded_count: 0,
         words: Vec::new(),
-        nospace: Vec::new(),
         replace,
         ignore_next: 0,
         inserts: Vec::new(),
@@ -134,6 +184,7 @@ impl super::Translator {
             word_punct: g.word_punct,
             decimal_sep: g.decimal_separator,
             dutch_ij: g.dutch_ij,
+            phoneme_input: g.phoneme_input,
         };
         // Without loaded dictionary data the clause is cut with no replacement list.
         let data = self.loaded_data().ok();
@@ -196,6 +247,15 @@ fn lowered(c: u32) -> u32 {
     char::from_u32(c)
         .and_then(|c| c.to_lowercase().next())
         .map_or(c, u32::from)
+}
+
+impl CutOptions {
+    fn towlower2(&self, c: u32) -> u32 {
+        if is_char(c, 'I') && super::uses_dotless_i(&self.lang) {
+            return u32::from('ı');
+        }
+        lowered(c)
+    }
 }
 
 fn uppered(c: u32) -> u32 {
@@ -295,7 +355,7 @@ impl Cut<'_> {
             self.ignore_next -= 1;
             return (8, 0);
         }
-        let first = if upper(c) { lowered(c) } else { c };
+        let first = if upper(c) { self.o.towlower2(c) } else { c };
         let replace = self.replace;
         let found = replace
             .iter()
@@ -329,7 +389,7 @@ impl Cut<'_> {
             && from.all(|expected| {
                 let (c, n) = self.char_at(at);
                 at += n;
-                lowered(c) == expected
+                self.o.towlower2(c) == expected
             })
     }
 
@@ -416,15 +476,10 @@ impl Cut<'_> {
             self.step(&mut scan);
         }
         if self.words.is_empty() && self.embedded_count > 0 {
-            self.words.push(CutWord {
-                start: 0,
-                end: 0,
-                sourceix: 0,
-                length: 0,
-                first: 0,
-                tone: false,
-                silent: false,
-            });
+            self.words.push(CutWord::default());
+        }
+        if let Some(first) = self.words.first_mut() {
+            first.pre_pause = 0;
         }
     }
 
@@ -436,12 +491,16 @@ impl Cut<'_> {
             return;
         }
         if is_space(st.c) {
+            if s.prev_out == 0x20 {
+                return;
+            }
             self.end_word(s, &st);
         } else if s.sbuf.len() < N_TR_SOURCE - 4 {
             s.sbuf.push(st.c);
             let start = s.cur.bytes.map_or(st.prev_source_index, |(start, _)| start);
             s.cur.bytes = Some((start, s.source_index));
             if s.cur.first.is_none() {
+                s.cur.in_brackets = s.phoneme_mode;
                 s.cur.first = Some(if st.inserted {
                     0
                 } else {
@@ -449,6 +508,7 @@ impl Cut<'_> {
                 });
             }
         }
+        s.pre_pause = s.pre_pause.max(std::mem::take(&mut s.pre_pause_add));
     }
 
     fn read_step(&mut self, s: &mut Scan) -> Option<Step> {
@@ -521,7 +581,7 @@ impl Cut<'_> {
             if s.prev_in == 0x20 && st.next_in == 0x20 {
                 self.sayas = SAYAS_SINGLE_CHARS;
             }
-            st.c = lowered(st.c);
+            st.c = self.o.towlower2(st.c);
         }
         if s.phoneme_mode {
             phoneme_mode_char(s, st);
@@ -549,7 +609,7 @@ impl Cut<'_> {
     }
 
     fn plain_char(&mut self, s: &mut Scan, st: &mut Step) -> Flow {
-        normalize_quote(s.prev_out, st);
+        normalize_quote(s, st);
         let (tc, insert) = self.translate_char(s.prev_in, st.c, st.next_in, s.source_index);
         st.c = tc;
         if insert != 0 {
@@ -563,7 +623,8 @@ impl Cut<'_> {
         }
         self.split_after_non_alpha(s, st);
         split_after_digit_or_comma(s, st);
-        if is_char(st.c, '[') && st.next_in == 2 {
+        let opens = st.next_in == 2 || (is_char(st.next_in, '[') && self.o.phoneme_input);
+        if is_char(st.c, '[') && opens {
             s.phoneme_mode = true;
             s.source_index += 1;
             return Flow::Skip;
@@ -624,11 +685,10 @@ impl Cut<'_> {
         }
         if upper(st.c) {
             self.upper_char(s, st);
-        } else if (s.all_upper || s.other_flags) && s.letter_count > 2 {
+        } else if s.caps.any() && s.letter_count > 2 {
             self.lower_after_caps(s, st);
         } else {
-            s.all_upper = false;
-            s.other_flags = false;
+            s.caps = CapsFlags::default();
         }
     }
 
@@ -639,7 +699,7 @@ impl Cut<'_> {
         if s.prev_out != 0x20 && !within_word(self.o, s.prev_out) {
             s.break_word(st);
             if !bracket(s.prev_out) {
-                s.next_nospace = true;
+                s.next_flags.nospace = true;
             }
         } else if s.prev_out == 0x20
             && s.sbuf.iter().rev().nth(1).is_some_and(|&x| is_digit09(x))
@@ -658,11 +718,12 @@ impl Cut<'_> {
             && alpha(s.prev_out)
         {
             s.break_word(st);
+            s.next_flags.hyphen = true;
         }
     }
 
     fn upper_char(&mut self, s: &mut Scan, st: &mut Step) {
-        st.c = lowered(st.c);
+        st.c = self.o.towlower2(st.c);
         if self.o.caps_in_word {
             if !s.syllable_marked {
                 s.char_inserted = st.c;
@@ -704,28 +765,26 @@ impl Cut<'_> {
             st.c = 0x20;
             s.space_inserted = true;
             s.prev_in_save = st.c;
-            s.next_nospace = true;
+            s.next_flags.nospace = true;
         }
     }
 
     fn lower_after_caps(&self, s: &mut Scan, st: &mut Step) {
         if self.o.lang == "en" && is_char(st.c, 's') && st.next_in == 0x20 {
             st.c = 0x20;
-            s.other_flags = true;
+            s.caps.plural = true;
             if let Some(last) = s.sbuf.last_mut().filter(|l| is_char(**l, '\'')) {
                 *last = 0x20;
             }
         } else {
-            s.all_upper = false;
-            s.other_flags = false;
+            s.caps = CapsFlags::default();
         }
     }
 
     fn dot_char(&self, s: &mut Scan, st: &mut Step) {
         if is_char(s.prev_out, '.') {
             s.break_word(st);
-        } else if !self.words.is_empty()
-            && !self.nospace.last().copied().unwrap_or(false)
+        } else if self.words.last().is_some_and(|w| !w.nospace)
             && alpha(s.prev_in)
             && (is_space(st.next_in) || is_char(st.next_in, '-'))
         {
@@ -754,6 +813,7 @@ impl Cut<'_> {
             st.c = 0x20;
         } else {
             s.single_quoted = is_space(s.prev_out);
+            s.pre_pause_add = MARK_PRE_PAUSE;
             st.c = 0x20;
         }
     }
@@ -777,9 +837,6 @@ impl Cut<'_> {
     }
 
     fn end_word(&mut self, s: &mut Scan, st: &Step) {
-        if s.prev_out == 0x20 {
-            return;
-        }
         if s.space_inserted {
             s.cur.length = self.inserted_word_length(s);
         }
@@ -809,7 +866,16 @@ impl Cut<'_> {
         self.embedded_count = 0;
         let text = s.sbuf.get(s.cur.start..).unwrap_or_default();
         let (start, end) = s.cur.bytes.unwrap_or_default();
+        let flags = std::mem::replace(&mut s.word_flags, std::mem::take(&mut s.next_flags));
+        let pre_pause = std::mem::take(&mut s.pre_pause);
         self.words.push(CutWord {
+            text: word_text(text),
+            phonemes: s.caps.phonemes,
+            in_brackets: s.cur.in_brackets,
+            pre_pause,
+            nospace: flags.nospace,
+            hyphen: flags.hyphen,
+            comma_after: flags.comma_after,
             start,
             end,
             silent: is_silent(text),
@@ -818,19 +884,17 @@ impl Cut<'_> {
             first: s.cur.first.unwrap_or(0),
             tone: std::mem::take(&mut s.has_tone),
         });
-        self.nospace.push(s.word_nospace);
+        if pre_pause > 0 {
+            s.sbuf.insert(s.cur.start, 0x20);
+        }
         let (sourceix, length) = self.word_length(s.source_index);
         s.cur = Open {
             start: s.sbuf.len(),
             sourceix,
             length,
-            first: None,
-            bytes: None,
+            ..Open::default()
         };
-        s.word_nospace = s.next_nospace;
-        s.next_nospace = false;
-        s.all_upper = true;
-        s.other_flags = false;
+        s.caps = CapsFlags::WORD_START;
         s.syllable_marked = false;
     }
 }
@@ -844,16 +908,17 @@ struct Scan {
     prev_in_save: u32,
     char_inserted: u32,
     letter_count: usize,
-    all_upper: bool,
-    other_flags: bool,
+    caps: CapsFlags,
+    pre_pause: u8,
+    pre_pause_add: u8,
     space_inserted: bool,
     single_quoted: bool,
     decimal_sep_count: bool,
     phoneme_mode: bool,
     syllable_marked: bool,
     finished: bool,
-    word_nospace: bool,
-    next_nospace: bool,
+    word_flags: WordFlags,
+    next_flags: WordFlags,
     has_tone: bool,
     cur: Open,
 }
@@ -865,8 +930,7 @@ impl Scan {
             start: sbuf.len(),
             sourceix,
             length,
-            first: None,
-            bytes: None,
+            ..Open::default()
         };
         Scan {
             sbuf,
@@ -877,16 +941,17 @@ impl Scan {
             prev_in_save: 0,
             char_inserted: 0,
             letter_count: 0,
-            all_upper: true,
-            other_flags: false,
+            caps: CapsFlags::WORD_START,
+            pre_pause: 0,
+            pre_pause_add: 0,
             space_inserted: false,
             single_quoted: false,
             decimal_sep_count: false,
             phoneme_mode: false,
             syllable_marked: false,
             finished: false,
-            word_nospace: false,
-            next_nospace: false,
+            word_flags: WordFlags::default(),
+            next_flags: WordFlags::default(),
             has_tone: false,
             cur,
         }
@@ -939,13 +1004,19 @@ fn is_silent(word: &[u32]) -> bool {
             .all(|&c| c == marker || c == 0 || c == 0x20 || clause_punct(c))
 }
 
+fn word_text(word: &[u32]) -> String {
+    word.iter()
+        .take_while(|&&c| c != 0x20)
+        .filter_map(|&c| char::from_u32(c))
+        .collect()
+}
+
 fn is_regional_indicator(x: u32) -> bool {
     (0x1f1e6..=0x1f1ff).contains(&x)
 }
 
 fn phoneme_mode_char(s: &mut Scan, st: &mut Step) {
-    s.all_upper = false;
-    s.other_flags = true;
+    s.caps = CapsFlags::PHONEMES;
     if is_char(st.c, ']') && is_char(st.next_in, ']') {
         s.phoneme_mode = false;
         s.source_index += 1;
@@ -953,13 +1024,14 @@ fn phoneme_mode_char(s: &mut Scan, st: &mut Step) {
     }
 }
 
-fn normalize_quote(prev_out: u32, st: &mut Step) {
+fn normalize_quote(s: &mut Scan, st: &mut Step) {
     if matches!(st.c, 0x92 | 0xb4 | 0x2019 | 0x2032) {
         st.c = u32::from('\'');
     }
-    if (st.c == 0x2018 || is_char(st.c, '?')) && alpha(prev_out) && alpha(st.next_in) {
+    if (st.c == 0x2018 || is_char(st.c, '?')) && alpha(s.prev_out) && alpha(st.next_in) {
         st.c = u32::from('\'');
     }
+    s.word_flags.comma_after |= st.c == CHAR_COMMA_BREAK;
     if st.c == CHAR_EMPHASIS || st.c == CHAR_COMMA_BREAK {
         st.c = 0x20;
     }
@@ -1003,12 +1075,18 @@ fn emoji_joins(s: &Scan, c: u32) -> (bool, bool) {
 fn hyphen_char(s: &mut Scan, st: &mut Step) {
     if !is_space(s.prev_in) && alpha(st.next_in) {
         st.c = 0x20;
-        s.space_inserted |= s.prev_out != 0x20;
+        if s.prev_out == 0x20 {
+            s.word_flags.hyphen = true;
+        } else {
+            s.space_inserted = true;
+        }
     } else if s.prev_in == 0x20 && st.next_in == 0x20 {
         st.c = 0x20;
+        s.pre_pause_add = MARK_PRE_PAUSE;
     } else if is_char(st.next_in, '-') {
         s.source_index += 1;
         st.c = 0x20;
+        s.pre_pause_add = MARK_PRE_PAUSE;
     } else if s.prev_out == 0x20 && alpha(st.prev_out2) && !alpha(s.prev_in) {
         s.insert_space_before_word();
     }
@@ -1021,6 +1099,141 @@ mod tests {
 
     use super::*;
 
+    fn options(lang: &str) -> CutOptions {
+        CutOptions {
+            lang: lang.to_string(),
+            letter_bits_offset: 0,
+            tone_numbers: false,
+            ideographs: false,
+            caps_in_word: false,
+            caps_word_split: false,
+            apostrophe: 0,
+            char_plus_apostrophe: &[],
+            irish_prefix_capitals: false,
+            word_punct: &[],
+            decimal_sep: '.',
+            dutch_ij: false,
+            phoneme_input: true,
+        }
+    }
+
+    fn charix_of(text: &str) -> Vec<i32> {
+        let mut charix = vec![0];
+        for (at, c) in (1..).zip(text.chars()) {
+            charix.extend(std::iter::repeat_n(-1, c.len_utf8() - 1));
+            charix.push(if c == ' ' { 0 } else { at });
+        }
+        charix.push(0);
+        charix
+    }
+
+    fn cut(text: &str, lang: &str) -> Vec<CutWord> {
+        cut_words(text, &charix_of(text), 0, 0, &options(lang), &[])
+    }
+
+    fn texts(words: &[CutWord]) -> Vec<&str> {
+        words.iter().map(|w| w.text.as_str()).collect()
+    }
+
+    fn phoneme_words(words: &[CutWord]) -> Vec<&str> {
+        let kept = words.iter().filter(|w| w.phonemes);
+        kept.map(|w| w.text.as_str()).collect()
+    }
+
+    #[test]
+    fn translate_clause_flags_phoneme_words() {
+        for (text, phonemes) in [
+            ("1[[]] AB cat ", vec!["ab"]),
+            ("1[[]] Ab cat ", vec![]),
+            ("1[[]] ABs cat ", vec!["ab"]),
+            ("1[[]] ABCde cat ", vec!["ab"]),
+            ("1[[]] AB\u{3a9} cat ", vec![]),
+            ("1[[]] 12 AB cat ", vec!["12"]),
+            ("1[[]]AB cat ", vec!["ab"]),
+            ("1[[x]] AB cat ", vec!["x"]),
+            ("1[[x ]] AB cat ", vec!["x", "ab"]),
+        ] {
+            assert_eq!(phoneme_words(&cut(text, "en")), phonemes, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn translate_clause_keeps_literal_text() {
+        for (text, words) in [
+            ("1[[]] AB cat ", vec!["1", "ab", "cat"]),
+            ("1[[]] AB's cat ", vec!["1", "ab", "cat"]),
+            ("1[[]] ABCde cat ", vec!["1", "ab", "cde", "cat"]),
+            ("1[[]] AB\u{3a9} cat ", vec!["1", "ab", "\u{3c9}", "cat"]),
+            ("[[a b]] 12.5 cat ", vec!["a", "b", "12.5", "cat"]),
+            ("[[a b]] 12,5 cat ", vec!["a", "b", "12,", "5", "cat"]),
+        ] {
+            assert_eq!(texts(&cut(text, "en")), words, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn phoneme_input_off_leaves_brackets_as_text() {
+        let text = "1[[x]] cat ";
+        let off = CutOptions {
+            phoneme_input: false,
+            ..options("en")
+        };
+        let words = cut_words(text, &charix_of(text), 0, 0, &off, &[]);
+        assert_eq!(phoneme_words(&words), [""; 0]);
+    }
+
+    #[test]
+    fn only_words_that_start_in_brackets_are_in_brackets() {
+        let words = cut("[[a ]] ([[x b]] AB ", "en");
+        let found: Vec<_> = words
+            .iter()
+            .map(|w| (w.text.as_str(), w.in_brackets))
+            .collect();
+        assert_eq!(
+            found,
+            [("a", true), ("(x", false), ("b", true), ("ab", false)]
+        );
+    }
+
+    #[test]
+    fn turkish_capital_i_loses_its_dot() {
+        assert_eq!(texts(&cut("II ", "tr")), ["\u{131}\u{131}"]);
+        assert_eq!(texts(&cut("II ", "en")), ["ii"]);
+    }
+
+    #[test]
+    fn dashes_and_quotes_pause_before_the_next_word() {
+        for (text, pause) in [
+            ("1 - cat ", 4),
+            ("1 -- cat ", 4),
+            ("1 'cat ", 4),
+            ("1 cat ", 0),
+            ("1-cat ", 0),
+        ] {
+            let words = cut(text, "en");
+            let found: Vec<_> = words.iter().map(|w| w.pre_pause).collect();
+            assert_eq!(found, [0, pause], "{text:?}");
+        }
+        assert_eq!(cut("-- cat ", "en").first().map(|w| w.pre_pause), Some(0));
+    }
+
+    #[test]
+    fn hyphens_dots_and_comma_breaks_flag_their_word() {
+        let hyphen = cut("dog-cat ", "en");
+        assert_eq!(
+            hyphen.iter().map(|w| w.hyphen).collect::<Vec<_>>(),
+            [false, true]
+        );
+        let nospace = cut("dog.cat ", "en");
+        assert_eq!(texts(&nospace), ["dog", ".", "cat"]);
+        assert_eq!(nospace.last().map(|w| w.nospace), Some(true));
+        let comma = cut("dog\u{557} cat ", "en");
+        assert_eq!(
+            comma.iter().map(|w| w.comma_after).collect::<Vec<_>>(),
+            [true, false]
+        );
+    }
+
     fn cut_with_rules(rules: &[(&str, &str)]) -> Option<usize> {
         let replace: Vec<(Vec<char>, String)> = rules
             .iter()
@@ -1028,21 +1241,7 @@ mod tests {
             .collect();
         let (done, cut) = mpsc::channel();
         std::thread::spawn(move || {
-            let options = CutOptions {
-                lang: "haw".to_string(),
-                letter_bits_offset: 0,
-                tone_numbers: false,
-                ideographs: false,
-                caps_in_word: false,
-                caps_word_split: false,
-                apostrophe: 0,
-                char_plus_apostrophe: &[],
-                irish_prefix_capitals: false,
-                word_punct: &[],
-                decimal_sep: '.',
-                dutch_ij: false,
-            };
-            let words = cut_words("a ", &[0, 1, 0], 0, 0, &options, &replace);
+            let words = cut_words("a ", &[0, 1, 0], 0, 0, &options("haw"), &replace);
             done.send(words.len())
         });
         cut.recv_timeout(Duration::from_secs(10)).ok()
