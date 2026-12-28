@@ -116,5 +116,11 @@ run
 expect_rc "cargo has another target directory" 0
 expect_message "cargo has another target directory" "all crates package cleanly"
 
+echo '[patch.crates-io]' >"$TREE/Cargo.toml"
+run
+expect_rc "a preflight check fails" 1
+expect_message "a preflight check fails" "1 preflight check(s) failed; refusing to package"
+expect_call "a preflight check fails" ""
+
 [ "$failed" -eq 0 ] || exit 1
 echo "publish package: ok"

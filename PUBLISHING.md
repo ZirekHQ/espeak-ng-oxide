@@ -80,8 +80,8 @@ Progress is appended to `target/publish-state.tsv` and the full cargo output to
 
 ### Preflight
 
-`publish` mode refuses to start unless these pass (`plan` reports them but does
-not abort):
+`package` and `publish` refuse to start unless these pass (`plan` reports them but
+does not abort). `package` needs no credentials and skips that check:
 
 - the working tree is clean (or `--allow-dirty`)
 - `[patch.crates-io]` is absent from the root `Cargo.toml`

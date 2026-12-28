@@ -745,8 +745,8 @@ check_data_freshness
 check_tests
 log ""
 
-if [ "$preflight_failed" -gt 0 ] && [ "$MODE" = publish ]; then
-    die "$preflight_failed preflight check(s) failed; refusing to publish"
+if [ "$preflight_failed" -gt 0 ] && [ "$MODE" != plan ]; then
+    die "$preflight_failed preflight check(s) failed; refusing to $MODE"
 fi
 
 # Build the work list, classifying each crate as new / existing / done.
