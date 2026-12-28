@@ -52,7 +52,7 @@ const ROWS: &[Row] = &[
         39064,
         0x042e6cf70bf6b7fd,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "en",
@@ -62,7 +62,7 @@ const ROWS: &[Row] = &[
         40474,
         0xcafa8a2ae02f2881,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "en",
@@ -1627,7 +1627,334 @@ const C_UNREAD_DIGITS_NEXT_TO_BRACKETS: &[(&str, &str, &str)] = &[
         "[[a ]] <say-as interpret-as=\"tts:key\"> </say-as> १२ cat",
         "a  kˈat",
     ),
+    (
+        "en",
+        "[[a ]] <say-as interpret-as=\"characters\">\u{a0}</say-as> 12 cat",
+        "a twˈɛlv kˈat",
+    ),
+    (
+        "en",
+        "[[a ]] <say-as interpret-as=\"digits\">-</say-as> 12 cat",
+        "a 1 kˈat",
+    ),
+    (
+        "en",
+        "[[a ]] <say-as interpret-as=\"digits\">१२</say-as> A cat",
+        "a  ˈeɪ kˈat",
+    ),
+    ("en", "[[a ]] १२ A cat", "a ˈeɪ kˈat"),
+    ("en", "[[]] १२ A cat", "ˈeɪ kˈat"),
+    (
+        "en",
+        "<say-as interpret-as=\"tts:key\">[[]] </say-as> 12 cat",
+        "1 kˈat",
+    ),
+    (
+        "en",
+        "[[]] <say-as interpret-as=\"tts:digits\" detail=\"2\">- cat</say-as> & cat",
+        "kˈat and kˈat",
+    ),
 ];
+
+/// `-x` output of C f0fb11a8 with `-m`, which shows the pauses that `--ipa` does not.
+const C_CARRIED_PAUSES_IN_SAY_AS: &[(&str, &str)] = &[
+    (
+        "[[a ]] <say-as interpret-as=\"digits\">-</say-as> cat",
+        "a_:_: k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">-</say-as> १२ cat",
+        "_| k'at",
+    ),
+    (
+        "<say-as interpret-as=\"tts:key\">[[]] </say-as> १२ cat",
+        "_| k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">-5</say-as> cat",
+        "f'aIv k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">-12</say-as> cat",
+        "tw'Elv k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">-A</say-as> cat",
+        "_| a# k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"tts:digits\" detail=\"3\">-</say-as> 12 cat",
+        "tw'Elv k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">- </say-as> 12 cat",
+        "1 k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">-\n</say-as> 12 cat",
+        "tw'Elv k'at",
+    ),
+    (
+        "[[a ]] <say-as interpret-as=\"cardinal\">-\t</say-as> cat",
+        "a k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"glyphs\">\n-</say-as> '5",
+        "_:_:f'aIv",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"glyphs\">..</say-as> %",
+        "_| d'0t p3s'Ent",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"foo\">\r---</say-as> %5 x",
+        "p3s'Ent f'aIv 'Eks",
+    ),
+    (
+        "[[a ]] <say-as interpret-as=\"telephone\">- 5</say-as>",
+        "'a_:_:",
+    ),
+    (
+        "[[a ]] <say-as interpret-as=\"cardinal\">- a</say-as>",
+        "a_:_: 'eI",
+    ),
+    (
+        "[[a ]] <say-as interpret-as=\"tts:spell\">- ;</say-as> 1",
+        "a_:_: w'0n",
+    ),
+];
+
+/// `-x` output of C f0fb11a8 with `-m` for `tts:key` bodies that C makes blank.
+const C_CARRIED_PAUSES_PAST_BLANK_KEYS: &[(&str, &str)] = &[
+    (
+        "[[]] <say-as interpret-as=\"tts:key\">--</say-as> १२ cat",
+        "_| k'at",
+    ),
+    (
+        "[[a ]] <say-as interpret-as=\"tts:key\">__</say-as> %5",
+        "a f'aIv",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"tts:key\">''</say-as> %5",
+        "f'aIv",
+    ),
+];
+
+/// `-x` output of C f0fb11a8 with `-m` for dashes, dots and letters after phoneme input.
+const C_CARRIED_DASHES_AND_DOTS: &[(&str, &str)] = &[
+    ("1[[]] A\u{301}", "w'0n 'a"),
+    ("a[[]]A😀", "a# a# gr'InIN f'eIs"),
+    ("1[[]] AB\u{3a9}", "w'0n 'ab 'oUmIg@_"),
+    ("1[[]] \u{c1}\u{3a9}", "w'0n 'A:r- 'oUmIg@_"),
+    ("[[]] \n- %5", "p3s'Ent f'aIv"),
+    ("[[]] --- %5", "p3s'Ent f'aIv"),
+    ("[[]] \r--- %5 x", "p3s'Ent f'aIv 'Eks"),
+    ("[[]] - %5", "f'aIv"),
+    ("[[]] -- %5", "f'aIv"),
+    ("[[a ]]--cat", "a_:_: k'at"),
+    ("[[a ]] -- cat", "a_:_: k'at"),
+    ("[[a ]] -\ncat", "a k'at"),
+];
+
+/// `-x -m` output of C f0fb11a8 with phoneme input, for words that take `FLAG_PHONEMES` from the
+/// phoneme text before them.
+const C_CARRIED_WORDS: &[(&str, &str, &str)] = &[
+    ("en", "1[[]] AB. cat", "w'0n ab k'at"),
+    ("en", "1[[]] AB's cat", "w'0n ab k'at"),
+    ("en", "1[[]] ABs cat", "w'0n ab k'at"),
+    ("en", "1[[]] ABCde cat", "w'0n ab s,i:d,i:;'i: k'at"),
+    ("en", "1[[]] AB[[x]] cat", "w'0n ab x k'at"),
+    ("en", "1[[]] _ AB cat", "w'0n ab k'at"),
+    ("en", "1[[]] -- AB cat", "w'0n_:_: ab k'at"),
+    ("en", "1[[]] 'AB cat", "w'0n_:_: ab k'at"),
+    ("en", "1[[]] AB\u{3a9} cat", "w'0n 'ab 'oUmIg@_ k'at"),
+    ("en", "1[[]] \u{3a9}\u{3a8} cat", "w'0n k'at"),
+    ("en", "1[[]] A\u{301} cat", "w'0n 'a k'at"),
+    ("en", "1[[]] A\u{ad}B cat", "w'0n ab k'at"),
+    ("en", "1[[]] \u{ff21}\u{ff22} cat", "w'0n k'at"),
+    ("en", "1[[]] \u{b9} cat", "w'0n k'at"),
+    ("en", "1[[]] %% cat", "w'0n k'at"),
+    ("en", "1[[]] 12 AB cat", "w'0n 1 'ab k'at"),
+    ("en", "1[[]] 12.5.6 cat", "w'0n 1 k'at"),
+    (
+        "ru",
+        "1[[]] \u{42f}\u{301} cat",
+        "V#d;'in_ 'ja (en)k'at(ru)",
+    ),
+    ("hi", "1[[]] \u{967}\u{968} \u{915}", "'e:k 1 k'@"),
+    ("de", "1[[]] 1,5,6 da", "_'aIns 1 z'Eks d'A:"),
+    ("tr", "1[[]] II kedi", "b'iR ked'I"),
+    ("ga", "1[[]] AB cat", "@h'e:n ab k'0t["),
+    (
+        "en",
+        "1[[]] <say-as interpret-as=\"characters\">AB</say-as> cat",
+        "w'0n_:_: k'at",
+    ),
+    (
+        "en",
+        "1[[]] <say-as interpret-as=\"characters\">ab</say-as> cat",
+        "w'0n_:_: ab k'at",
+    ),
+    (
+        "en",
+        "1[[]] <say-as interpret-as=\"digits\">12</say-as> cat",
+        "w'0n 1 k'at",
+    ),
+    (
+        "en",
+        "1[[]] <prosody rate=\"slow\">AB</prosody> cat",
+        "w'0n ab k'at",
+    ),
+    ("en", "1[[]] <sub alias=\"XY\">q</sub> cat", "w'0n x k'at"),
+];
+
+/// `-x -m` output of C f0fb11a8 with phoneme input, for words that stay text after phoneme text,
+/// or that phoneme text is glued to.
+const C_WORDS_LEFT_AS_TEXT: &[(&str, &str, &str)] = &[
+    ("en", "1[[]] Ab cat", "w'0n 'ab k'at"),
+    ("en", "1[[]] -AB cat", "w'0n 'ab k'at"),
+    ("en", "1[[]] (AB cat", "w'0n_:_: 'ab k'at"),
+    ("en", "1[[]] %%AB cat", "w'0n p3s'Entp3s'Ent 'ab k'at"),
+    ("en", "1[[]] ([[x]] cat", "w'0n k'at"),
+    ("en", "1[[]] ([[x a]] cat", "w'0n a k'at"),
+    ("en", "[[123456]] cat", "1 k'at"),
+    ("en", "[[5]] IV cat", "r,oUm@n_ f'o@ k'at"),
+    ("en", "[[5]]IV cat", "r,oUm@n_ f'o@ k'at"),
+    ("en", "[[5 ]] IV cat", "iv k'at"),
+    (
+        "hi",
+        "1[[]] 1,23,456 \u{915}",
+        "'e:k 'e:k l'a:k#_! t'e:is h'VJa:r_! c'a:rs'O: c#'Vp:@n k'@",
+    ),
+    ("nl", "1[[]] IJs kat", "_! 'e:n _!'EIs k'At"),
+];
+
+fn assert_mnemonics(rows: &[(&str, &str, &str)]) {
+    let mut failures = Vec::new();
+    for &(lang, text, mnemonics) in rows {
+        let Some(mut translator) =
+            repo_data::load(|dir| espeak_ng::Translator::new(lang, Some(dir)))
+        else {
+            return;
+        };
+        translator.set_phoneme_input(true);
+        let doc = translator.translate_ssml(text, Default::default()).unwrap();
+        let got = doc.mnemonic_lines(None, None).unwrap().join("\n");
+        if got.trim() != mnemonics {
+            failures.push(format!("{lang} {text:?}: {got:?}, expected {mnemonics:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn words_carried_from_phoneme_input_match_c() {
+    assert_mnemonics(C_CARRIED_WORDS);
+}
+
+#[test]
+fn words_left_as_text_after_phoneme_input_match_c() {
+    assert_mnemonics(C_WORDS_LEFT_AS_TEXT);
+}
+
+/// (voice, text, C f0fb11a8, port) as `-x -m` output with phoneme input. The faults do not come from
+/// the phoneme text: `1-AB`, `\u{42f}\u{301}`, `II\u{1f600}`, `AB3` and `AB cat` differ in plain text too.
+const KNOWN_DIFFERENCES_FROM_C: &[(&str, &str, &str, &str)] = &[
+    ("en", "१२a a", "_! 'eI 'eI", "a# 'eI"),
+    ("en", "1[[]]-AB cat", "w'0nab k'at", "w'0n ab k'at"),
+    (
+        "en",
+        "[[a ]] \u{42f}\u{301} cat",
+        "a j'a: a#kj'u:t_ k'at",
+        "a k'at",
+    ),
+    (
+        "en",
+        "[[a ]] II\u{1f600}",
+        "a 'I;aI gr'InIN f'eIs",
+        "a r,oUm@n_ t'u: gr'InIN f'eIs",
+    ),
+    (
+        "cmn",
+        "1[[]] AB3 cat",
+        "j'i55_| a3b_| (en)ka11t(cmn)_|",
+        "j'i55_| a22b3_| (en)ka11t(cmn)_|",
+    ),
+    (
+        "vi",
+        "1[[]] AB cat",
+        "m'o6t[_| a1b_| (en)k'a7t(vi)_|",
+        "m'o6t[_| a1b_| (en)k'a1t(vi)_|",
+    ),
+];
+
+/// Fails when a fix changes one of these, so that its row moves to a table that matches C.
+#[test]
+fn known_differences_from_c_are_unchanged() {
+    let rows: Vec<_> = KNOWN_DIFFERENCES_FROM_C
+        .iter()
+        .map(|&(lang, text, c, port)| {
+            assert_ne!(c, port);
+            (lang, text, port)
+        })
+        .collect();
+    assert_mnemonics(&rows);
+}
+
+#[test]
+fn a_key_word_after_phoneme_input_matches_c() {
+    let Some(mut translator) = repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
+    else {
+        return;
+    };
+    translator.set_phoneme_input(true);
+    let text = "[[]] <say-as interpret-as=\"tts:key\">5-</say-as> cat";
+    let doc = translator.translate_ssml(text, Default::default()).unwrap();
+    let got = doc.mnemonic_lines(None, None).unwrap().join("\n");
+    assert_eq!(got.trim(), "_| h,aIf@n_! k'at");
+}
+
+#[test]
+fn carried_pauses_in_say_as_match_c() {
+    let Some(mut translator) = repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
+    else {
+        return;
+    };
+    translator.set_phoneme_input(true);
+    for &(text, mnemonics) in C_CARRIED_PAUSES_IN_SAY_AS
+        .iter()
+        .chain(C_CARRIED_DASHES_AND_DOTS)
+        .chain(C_CARRIED_PAUSES_PAST_BLANK_KEYS)
+    {
+        let doc = translator.translate_ssml(text, Default::default()).unwrap();
+        let got = doc.mnemonic_lines(None, None).unwrap().join("\n");
+        assert_eq!(got.trim(), mnemonics, "{text:?}");
+    }
+}
+
+/// C also reads the one-letter key as phoneme input, which the port does not, so only the
+/// words after the key are compared.
+#[test]
+fn a_one_letter_key_ends_the_carried_phoneme_input_like_c() {
+    let Some(mut translator) = repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
+    else {
+        return;
+    };
+    translator.set_phoneme_input(true);
+    for (text, rest) in [
+        (
+            "[[]] <say-as interpret-as=\"tts:key\">x</say-as> & cat",
+            " and kˈat",
+        ),
+        (
+            "[[]] <say-as interpret-as=\"tts:key\">x</say-as> A cat",
+            " ɐ kˈat",
+        ),
+    ] {
+        let got = translator.text_to_ipa_ssml(text).unwrap();
+        assert!(got.ends_with(rest), "{text:?}: {got:?}");
+    }
+}
 
 /// C also writes a space at the end of the first row, which the port does not write.
 #[test]

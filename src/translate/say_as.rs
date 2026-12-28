@@ -1,7 +1,7 @@
 //! `<say-as>` as C `TranslateClause` reads it: the `Y` embedded command switches how the
 //! characters after it are cut into words (`option_sayas2`), and how each word is spoken
 //! (`option_sayas`).
-use super::{tokenize_marked, tokenize_piece, tokenize_say_as, NumberGrammar, NumberToken, Token};
+use super::{tokenize_marked, tokenize_say_as, NumberGrammar, NumberToken, PhonemeText, Token};
 
 const CHARS_GROUP: i32 = 0x10;
 const KEY: i32 = 0x24;
@@ -85,7 +85,6 @@ pub(crate) fn tokenize_clause(
         return tokenize_marked(text, grammar);
     }
     let mut tokens = Vec::new();
-    let mut carry = false;
     for piece in pieces {
         match piece {
             Piece::Command(c) => {
@@ -93,7 +92,7 @@ pub(crate) fn tokenize_clause(
                 command.iter().for_each(|t| note_mode(t, state));
                 tokens.extend(command);
             }
-            Piece::Text(t) => tokens.extend(tokenize_text(t, grammar, state, &mut carry)),
+            Piece::Text(t) => tokens.extend(tokenize_text(t, grammar, state)),
         }
     }
     tokens.dedup_by(|a, b| matches!((a, b), (Token::Space, Token::Space)));
@@ -111,39 +110,40 @@ fn note_mode(token: &Token, state: &mut SayAs) {
     }
 }
 
-fn tokenize_text(
-    text: &str,
-    grammar: &NumberGrammar,
-    state: &mut SayAs,
-    carry: &mut bool,
-) -> Vec<Token> {
+/// The tokens of `text`, with one for each mark of a carried word.
+fn tokenize_text(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<Token> {
+    let cuts_words = matches!(state.mode & 0xf0, CHARS_GROUP | DIGITS) || state.mode == KEY;
+    if !cuts_words {
+        return tokenize_marked(text, grammar);
+    }
+    let from = match state.mode & 0xf0 {
+        CHARS_GROUP => PhonemeText::SpelledInput,
+        _ => PhonemeText::Input,
+    };
+    let mut tokens = Vec::new();
+    for part in text.split_inclusive(super::is_carried_mark) {
+        let words = part.trim_end_matches(super::is_carried_mark);
+        tokens.extend(tokenize_words(words, grammar, state));
+        let mark = part.get(words.len()..).filter(|m| !m.is_empty());
+        tokens.extend(mark.map(|m| Token::InlinePhonemes(m.to_string(), from)));
+    }
+    tokens
+}
+
+fn tokenize_words(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<Token> {
     match state.mode {
-        m if m & 0xf0 == CHARS_GROUP => {
-            *carry &= text.trim().is_empty();
-            spelled_words(text, (m & 0xf) as u8, true, grammar)
-        }
-        KEY => {
-            *carry &= text.trim().is_empty();
-            key_words(text, grammar)
-        }
-        m if m & 0xf0 == DIGITS => digit_words(
-            &group_digits(text, (m & 0xf) as usize, state),
-            grammar,
-            carry,
-        ),
-        _ => tokenize_piece(text, grammar, carry),
+        m if m & 0xf0 == CHARS_GROUP => spelled_words(text, (m & 0xf) as u8, true, grammar),
+        KEY => key_words(text, grammar),
+        m => digit_words(&group_digits(text, (m & 0xf) as usize, state), grammar),
     }
 }
 
 /// C skips the word rules in this mode, so letters stay with the digits beside them
 /// (`a12` is one word) and only an all-digit word is a number.
-fn digit_words(text: &str, grammar: &NumberGrammar, carry: &mut bool) -> Vec<Token> {
+fn digit_words(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
     whitespace_words(text, |w| match w.chars().any(char::is_alphabetic) {
-        true => {
-            *carry = false;
-            vec![Token::Word(w.to_string())]
-        }
-        false => tokenize_say_as(w, grammar, carry),
+        true => vec![Token::Word(w.to_string())],
+        false => tokenize_say_as(w, grammar),
     })
 }
 
@@ -189,7 +189,7 @@ fn key_words(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
             pause: false,
             continues: false,
         }],
-        _ => tokenize_say_as(&w.to_lowercase(), grammar, &mut false)
+        _ => tokenize_say_as(&w.to_lowercase(), grammar)
             .into_iter()
             .map(key_token)
             .collect(),

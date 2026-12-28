@@ -581,9 +581,6 @@ pub struct NumberGrammar {
     pub dutch_ij: bool,
     /// C's `langopts.dotless_i`: `I` lower-cases to the dotless `ı` (Turkish, Azerbaijani).
     pub dotless_i: bool,
-    /// C's English-only plural of a capitals word: a final `s` after two or more capitals
-    /// ends the word and is not read (`ABs`).
-    pub caps_plural: bool,
     /// Italian tens-vowel elision: a tens word (trenta/quaranta/…) drops its
     /// final vowel before a vowel-initial unit (uno/otto) → "trentuno",
     /// "quarantotto".  The 20s already elide via dedicated `_21`/`_28` entries.
@@ -961,7 +958,6 @@ impl NumberGrammar {
         // split.
         grammar.dutch_ij = lang == "nl";
         grammar.dotless_i = uses_dotless_i(lang);
-        grammar.caps_plural = primary_bcp47_subtag(lang) == "en";
         grammar.lowercase_sentence = lang == "xex";
         grammar.fraction_digits_as_number = match primary_bcp47_subtag(lang) {
             // NUM_DFRACTION_2 — up to two digits read as a number.
@@ -1064,7 +1060,6 @@ impl Default for NumberGrammar {
             caps_mark_stress: false,
             dutch_ij: false,
             dotless_i: false,
-            caps_plural: false,
             elide_tens_vowel: false,
             thousands_variant: SlavicThousands::None,
             clause_text: false,
@@ -1240,11 +1235,8 @@ pub enum Token {
     /// decide whether it is silent, a connector ("Uhr") or its name.  `before` and `after`
     /// are the digit strings as written.
     DigitColon { before: String, after: String },
-    /// Inline phonemes given directly in `[[ … ]]` (espeak phoneme mnemonics).
-    /// These bypass the dictionary and are emitted verbatim.
-    /// The flag is set for the text mark form (`\u{2}`) that C writes for an announced name,
-    /// whose closing `_^_<lang>` stays in the word it follows.
-    InlinePhonemes(String, bool),
+    /// Phoneme mnemonics, which bypass the dictionary. [`PhonemeText`] tells where they come from.
+    InlinePhonemes(String, PhonemeText),
     /// An inline embedded command (`\x01[±]<value><letter>`) — a rate, pitch or
     /// amplitude change that takes effect **from this point on**, not for the
     /// whole utterance.
@@ -1274,6 +1266,18 @@ pub enum Token {
     /// Precedes a word that a rewrite added and the text does not hold, such as the `dash` of
     /// `3-4`; tokenization takes it away.
     Unwritten,
+}
+
+/// Where the phonemes of a [`Token::InlinePhonemes`] come from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhonemeText {
+    /// `[[ ]]`, or a word that C reads as phonemes after it.
+    Input,
+    /// Such a word in a `<say-as>` mode that spells words: C gives it the pause of a spelled word.
+    SpelledInput,
+    /// The text mark form (`\u{2}`) that C writes for an announced name, whose closing
+    /// `_^_<lang>` stays in the word it follows.
+    Name,
 }
 
 /// Parsed number token.
@@ -2396,20 +2400,13 @@ pub(crate) fn tokenize_marked(text: &str, grammar: &NumberGrammar) -> Vec<Token>
 }
 
 fn tokenize_with(text: &str, grammar: &NumberGrammar, mark_text_dashes: bool) -> Vec<Token> {
-    tokenize_runs(text, grammar, mark_text_dashes, true, &mut false)
+    tokenize_runs(text, grammar, mark_text_dashes, true)
 }
 
-/// [`tokenize_marked`] for one piece of a clause that embedded commands cut. `carry` says whether
-/// phoneme text before the piece leaves its `FLAG_PHONEMES` to the next word. On return, `carry`
-/// says the same for the text after the piece.
-pub(crate) fn tokenize_piece(text: &str, grammar: &NumberGrammar, carry: &mut bool) -> Vec<Token> {
-    tokenize_runs(text, grammar, true, true, carry)
-}
-
-/// [`tokenize_piece`] for the words of a say-as mode, which never takes a run of unread
+/// [`tokenize_marked`] for the words of a say-as mode, which never takes a run of unread
 /// digits as one word.
-pub(crate) fn tokenize_say_as(text: &str, grammar: &NumberGrammar, carry: &mut bool) -> Vec<Token> {
-    tokenize_runs(text, grammar, true, false, carry)
+pub(crate) fn tokenize_say_as(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
+    tokenize_runs(text, grammar, true, false)
 }
 
 fn tokenize_runs(
@@ -2417,7 +2414,6 @@ fn tokenize_runs(
     grammar: &NumberGrammar,
     mark_text_dashes: bool,
     reads_digit_runs: bool,
-    carry: &mut bool,
 ) -> Vec<Token> {
     let text = normalize_number_symbols_except(text, &grammar.listed_symbols);
     let text = ellipsis_for_dot_runs(text.as_ref());
@@ -2432,50 +2428,32 @@ fn tokenize_runs(
         tokens: Vec::new(),
         before: None,
         blank_run: 0,
-        phonemes_carry: carry.then_some(0),
     };
     while let Some(c) = tokenizer.chars.next() {
         tokenizer.step(c);
     }
-    *carry = tokenizer.carry_pending();
     tokenizer.finish()
 }
 
-/// Whether C `TranslateClause` leaves a space between `c` and a `[` glued to it.
-fn c_spaces_a_bracket_after(c: char) -> bool {
-    c == '_' || c.is_ascii_digit() || reads_as_apostrophe(c) || ucd_alpha::is_alpha(c)
+fn is_carried_mark(c: char) -> bool {
+    matches!(
+        c,
+        c_words::CARRIED_WORD_MARK | c_words::CARRIED_SYMBOLS_MARK
+    )
+}
+
+/// Gives each token that a mark of [`c_words::mark_carried_words`] left its word, in order.
+fn write_carried_words(tokens: &mut [Token], words: &[&c_words::CutWord]) {
+    let marks = tokens.iter_mut().filter_map(|t| match t {
+        Token::InlinePhonemes(p, _) if p.starts_with(is_carried_mark) => Some(p),
+        _ => None,
+    });
+    marks.zip(words).for_each(|(p, w)| p.clone_from(&w.text));
 }
 
 /// Whether `c` separates words: C `iswspace`, or an interlinear annotation mark.
 fn is_gap(c: char) -> bool {
     is_blank(c) || matches!(c, '\u{fff9}'..='\u{fffb}')
-}
-
-/// The characters C's `TranslateClause` turns into an apostrophe before it cuts words.
-fn reads_as_apostrophe(c: char) -> bool {
-    matches!(c, '\'' | '\u{92}' | '\u{b4}' | '\u{2019}' | '\u{2032}')
-}
-
-/// Whether the first letter, ASCII digit, blank or word break of `after` is a letter. Em dashes and
-/// digits of other scripts are skipped.
-fn letter_after_symbols(mut after: impl Iterator<Item = char>) -> bool {
-    let breaks_word = |c: char| {
-        c != '\u{2014}' && (matches!(c, '_' | '-') || reads_as_apostrophe(c) || is_bracket(c))
-    };
-    after
-        .find(|&c| is_gap(c) || breaks_word(c) || c.is_ascii_digit() || ucd_alpha::is_alpha(c))
-        .is_some_and(ucd_alpha::is_alpha)
-}
-
-/// Advances `ahead` past an `s` that ends the text or precedes a space, and leaves it unchanged
-/// otherwise.
-fn plural_s_follows(ahead: &mut CountedChars) -> bool {
-    let mut after = ahead.clone();
-    let plural = after.next() == Some('s') && matches!(after.peek(), None | Some(' '));
-    if plural {
-        *ahead = after;
-    }
-    plural
 }
 
 /// The state [`tokenize_with`] carries from one character to the next.
@@ -2487,8 +2465,6 @@ struct Tokenizer<'t, 'g> {
     tokens: Vec<Token>,
     before: Option<char>,
     blank_run: usize,
-    /// The index of a phoneme input token whose `FLAG_PHONEMES` C carries to the next word.
-    phonemes_carry: Option<usize>,
 }
 
 /// A word being read, and its last character for the capital splits.
@@ -2526,7 +2502,10 @@ impl<'text> Tokenizer<'text, '_> {
         let Some((c, blanks)) = self.embedded(c, previous) else {
             return;
         };
-        if !is_gap(c) && self.carried_phonemes(c, previous, blanks) {
+        if is_carried_mark(c) {
+            self.tokens
+                .push(Token::InlinePhonemes(c.to_string(), PhonemeText::Input));
+            self.hyphen_join();
             return;
         }
         self.read(c, previous, blanks);
@@ -2536,7 +2515,7 @@ impl<'text> Tokenizer<'text, '_> {
         if is_gap(c) {
             self.blank(c, blanks);
         } else if c == '[' && self.opens_phonemes() {
-            self.inline_phonemes(previous);
+            self.inline_phonemes();
         } else if c == self.grammar.decimal_separator
             && self.chars.peek().is_some_and(char::is_ascii_digit)
         {
@@ -2662,313 +2641,33 @@ impl<'text> Tokenizer<'text, '_> {
     /// text mark always does, `[` only with phoneme input on.
     fn opens_phonemes(&mut self) -> bool {
         let next = self.chars.peek().copied();
-        self.completes_opener(next)
-    }
-
-    fn completes_opener(&self, next: Option<char>) -> bool {
         next == Some(PHONEME_TEXT_MARK) || next == Some('[') && self.grammar.phoneme_input
     }
 
     /// Inline phonemes: `[[ mnemonics ]]`, read verbatim to the closing `]]`.
-    fn inline_phonemes(&mut self, previous: Option<char>) {
-        let glued = self.glued_punctuation();
-        self.phoneme_text(glued, previous);
-    }
-
-    /// Reads the rest of an opener and its phoneme text as the end of the word that `content`
-    /// starts. `previous` is the character before the opener.
-    fn phoneme_text(&mut self, mut content: String, previous: Option<char>) {
-        let announced = self.chars.next() == Some(PHONEME_TEXT_MARK);
+    fn inline_phonemes(&mut self) {
+        let mut content = self.glued_punctuation();
+        let from = match self.chars.next() {
+            Some(PHONEME_TEXT_MARK) => PhonemeText::Name,
+            _ => PhonemeText::Input,
+        };
         while let Some(nc) = self.chars.next() {
             if nc == ']' && self.chars.next_if(|&n| n == ']').is_some() {
                 break;
             }
             content.push(nc);
         }
-        if self.closes_after_blank(&content, previous) {
-            self.phonemes_carry = Some(self.tokens.len());
-        }
-        self.tokens.push(Token::InlinePhonemes(content, announced));
+        self.tokens.push(Token::InlinePhonemes(content, from));
         self.hyphen_join();
     }
 
     fn hyphen_join(&mut self) {
         let mut ahead = self.chars.clone();
-        if ahead.next() == Some('-') && ahead.next().is_some_and(char::is_alphabetic) {
+        let opens_word = |c: char| c.is_alphabetic() || c == c_words::CARRIED_WORD_MARK;
+        if ahead.next() == Some('-') && ahead.next().is_some_and(opens_word) {
             self.chars.next();
             self.tokens.push(Token::WordJoin);
         }
-    }
-
-    /// Whether phoneme text with `content` carries its `FLAG_PHONEMES` to the next word: the
-    /// content ends in a blank, or it is empty at the start of the clause or of a say-as piece,
-    /// after a space or other phoneme text, or glued to a `previous` character that C follows
-    /// with a space of its own. C `TranslateClause` reads such a `]]` as a second blank, which
-    /// ends no word.
-    fn closes_after_blank(&self, content: &str, previous: Option<char>) -> bool {
-        content.chars().last().map_or_else(
-            || {
-                previous.is_some_and(c_spaces_a_bracket_after)
-                    || matches!(
-                        self.tokens.last(),
-                        None | Some(
-                            Token::Space | Token::ClauseBoundary(_) | Token::InlinePhonemes(..)
-                        )
-                    )
-            },
-            readclause::ctype::is_blank,
-        )
-    }
-
-    fn carry_pending(&self) -> bool {
-        self.phonemes_carry
-            .is_some_and(|ix| self.only_blanks_after(ix))
-    }
-
-    fn only_blanks_after(&self, ix: usize) -> bool {
-        self.tokens
-            .get(ix + 1..)
-            .unwrap_or_default()
-            .iter()
-            .all(|t| matches!(t, Token::Space | Token::Embedded(_)))
-    }
-
-    /// Reads a word of digits, capitals or symbols as phoneme input when only blanks stand
-    /// between it and phoneme text that ends in a blank, as C `TranslateClause` does. After a
-    /// character that C drops, the next word can still be phoneme input. A capital in a
-    /// `caps_mark_stress` language still reads as text.
-    fn carried_phonemes(&mut self, first: char, previous: Option<char>, blanks: usize) -> bool {
-        let Some(ix) = self.phonemes_carry.take() else {
-            return false;
-        };
-        let blanks_only = self.only_blanks_after(ix);
-        if blanks_only && self.dropped_under_carry(first, previous) {
-            self.read(first, previous, blanks);
-            self.phonemes_carry = self.tokens.len().checked_sub(1);
-            return true;
-        }
-        if blanks_only && self.starts_digit_run(first) {
-            self.other(first, previous);
-            return true;
-        }
-        let word = if !blanks_only {
-            None
-        } else if first.is_ascii_digit() {
-            self.carried_digits(first)
-        } else if ucd_lower::is_upper(first) && !self.grammar.caps_mark_stress {
-            self.carried_capitals(first)
-        } else {
-            self.carried_symbols(first)
-        };
-        let Some(word) = word else {
-            return false;
-        };
-        let is_text = |c: char| c.is_ascii_digit() || ucd_alpha::is_alpha(c);
-        if !word.ends_with(is_text) && self.at_phoneme_opener() {
-            self.chars.next();
-            self.phoneme_text(word, None);
-        } else {
-            self.tokens.push(Token::InlinePhonemes(word, false));
-            self.hyphen_join();
-        }
-        true
-    }
-
-    fn starts_digit_run(&mut self, first: char) -> bool {
-        is_devanagari_digit(first) && self.chars.peek().copied().is_some_and(is_devanagari_digit)
-    }
-
-    /// Whether the next two characters open phoneme text.
-    fn at_phoneme_opener(&self) -> bool {
-        let mut ahead = self.chars.clone();
-        ahead.next() == Some('[') && self.completes_opener(ahead.next())
-    }
-
-    /// Whether C `TranslateClause` makes a blank of `c`: `_`, an apostrophe, a dash between two
-    /// blanks, and both dashes of `--`. The end of the text counts as a blank.
-    fn dropped_under_carry(&mut self, c: char, previous: Option<char>) -> bool {
-        match c {
-            '_' | '\'' => true,
-            '-' => {
-                let blank_before = previous.is_some_and(is_gap);
-                let next = self.chars.peek().copied();
-                previous == Some('-')
-                    || next == Some('-')
-                    || blank_before && next.is_none_or(is_gap)
-            }
-            _ => false,
-        }
-    }
-
-    /// The symbol word that `first` starts, with the digits after a decimal separator. It ends at
-    /// a blank, `_`, an apostrophe, `--`, a `-` before a letter, a clause end or phoneme text. A
-    /// clause mark ends the clause only after a letter or digit, as in C `ReadClause`, or when
-    /// `_`, an apostrophe or `--` ends the word. `None` when `first` is not a symbol, opens `[[`
-    /// or ends the clause, or when a letter follows.
-    fn carried_symbols(&mut self, first: char) -> Option<String> {
-        if !first.is_ascii_punctuation() || first == '[' && self.opens_phonemes() {
-            return None;
-        }
-        let ends_word = |rest: &CountedChars<'text>| {
-            let mut rest = rest.clone();
-            match rest.next() {
-                Some('-') => rest.next().is_some_and(ucd_alpha::is_alpha),
-                next => next.is_none_or(|c| is_gap(c) || ucd_alpha::is_alpha(c)),
-            }
-        };
-        let (word, rest) = self
-            .symbol_run(first, self.chars.any_alnum())
-            .filter(|(_, rest)| ends_word(rest))
-            .or_else(|| self.symbol_run(first, true))?;
-        if rest.clone().next().is_some_and(ucd_alpha::is_alpha) {
-            return None;
-        }
-        self.chars = rest;
-        Some(word)
-    }
-
-    /// The symbols from `first` on and the text after them. A clause mark ends the run, and gives
-    /// `None` as `first`, only when `marks_end`.
-    fn symbol_run(&self, first: char, marks_end: bool) -> Option<(String, CountedChars<'text>)> {
-        let lowercase_sentence = self.grammar.lowercase_sentence;
-        if marks_end && ends_clause_here(first, &self.chars, lowercase_sentence) {
-            return None;
-        }
-        let mut word = String::from(first);
-        let mut ahead = self.chars.clone();
-        while let Some(&next) = ahead.peek() {
-            let joins = if next.is_ascii_digit() {
-                word.ends_with(|c: char| c == self.grammar.decimal_separator || c.is_ascii_digit())
-            } else {
-                let mut after = ahead.clone();
-                after.next();
-                !(ucd_alpha::is_alpha(next)
-                    || native_digit_to_ascii(next).is_some()
-                    || next.is_control()
-                    || is_gap(next))
-                    && !(next == '_' || reads_as_apostrophe(next))
-                    && !(next == '-'
-                        && after
-                            .peek()
-                            .is_some_and(|c| *c == '-' || ucd_alpha::is_alpha(*c)))
-                    && !(next == '[' && self.completes_opener(after.peek().copied()))
-                    && !(marks_end && ends_clause_here(next, &after, lowercase_sentence))
-            };
-            if !joins {
-                break;
-            }
-            word.push(next);
-            ahead.next();
-        }
-        Some((word, ahead))
-    }
-
-    /// The digit run, plus a `.` or `,` that a non-blank follows. Digits after the decimal
-    /// separator join too; a `,` separator joins one group only. A separator that joins no
-    /// digits still ends the word. `None`, with nothing consumed, when [`letter_after_symbols`]
-    /// holds after a separator that does not start an ellipsis, or the next digit group joins
-    /// the number, so the number reads as text.
-    fn carried_digits(&mut self, first: char) -> Option<String> {
-        let mut word = String::from(first);
-        let mut rest = self.chars.clone();
-        let sep = self.grammar.decimal_separator;
-        let mut decimals = 0;
-        loop {
-            while let Some(d) = rest.next_if(char::is_ascii_digit) {
-                word.push(d);
-            }
-            let mut ahead = rest.clone();
-            let Some(mark) = ahead.next().filter(|&m| matches!(m, '.' | ',')) else {
-                break;
-            };
-            if !ahead.peek().is_some_and(|&n| !is_gap(n)) {
-                break;
-            }
-            let ellipsis = mark == '.' && ahead.clone().take(2).eq(['.', '.']);
-            if !ellipsis && letter_after_symbols(ahead.clone())
-                || self.joins_next_group(&word, mark, ahead.clone())
-            {
-                return None;
-            }
-            word.push(mark);
-            rest = ahead;
-            let goes_on = mark == sep
-                && (sep != ',' || decimals == 0)
-                && rest.peek().is_some_and(char::is_ascii_digit);
-            if !goes_on {
-                break;
-            }
-            decimals += 1;
-        }
-        self.chars = rest;
-        Some(word)
-    }
-
-    /// Whether the digits after `mark`, the voice's group separator, and its repeats join the
-    /// `word` of digits. They never do in a voice that groups digits by thousands.
-    fn joins_next_group(&self, word: &str, mark: char, after: impl Iterator<Item = char>) -> bool {
-        self.grammar.break_numbers != BREAK_THOUSANDS
-            && self.grammar.group_separator == Some(mark)
-            && word.bytes().all(|b| b.is_ascii_digit())
-            && opens_joined_group(after.skip_while(|&c| c == mark))
-    }
-
-    /// The lower-cased capitals word, ended at a non-letter or before the last of two capitals
-    /// that a lower-case letter and another letter follow. With `caps_plural`, a plural `s`
-    /// after it is consumed and not read. `None` when another letter follows, so the word
-    /// reads as text.
-    fn carried_capitals(&mut self, first: char) -> Option<String> {
-        let mut word = String::from(first);
-        let mut ahead = self.chars.clone();
-        let mut before_last = self.chars.clone();
-        while let Some((piece, after)) = self.next_capital(&ahead) {
-            if piece.is_alphabetic() {
-                before_last = ahead;
-            }
-            word.push(piece);
-            ahead = after;
-        }
-        let letters = word.chars().filter(|c| c.is_alphabetic()).count();
-        let plural = self.grammar.caps_plural && letters >= 2 && plural_s_follows(&mut ahead);
-        if plural && word.ends_with('\'') {
-            word.pop();
-        } else if !plural && self.splits_before_last_capital(&word, &ahead) {
-            word.pop();
-            ahead = before_last;
-        } else if !plural && ahead.peek().is_some_and(|c| c.is_alphabetic()) {
-            return None;
-        }
-        self.chars = ahead;
-        Some(lowercase_towlower2(&word, self.grammar.dotless_i))
-    }
-
-    /// The next capital, or an apostrophe or `word_punct` character that a letter follows. An
-    /// apostrophe comes back as `'`.
-    fn next_capital<'t>(&self, at: &CountedChars<'t>) -> Option<(char, CountedChars<'t>)> {
-        let mut after = at.clone();
-        let c = after.next()?;
-        let before_letter = after.peek().is_some_and(|n| n.is_alphabetic());
-        if ucd_lower::is_upper(c) {
-            Some((c, after))
-        } else if reads_as_apostrophe(c) && before_letter {
-            Some(('\'', after))
-        } else if self.grammar.word_punct.contains(&c) && before_letter {
-            Some((c, after))
-        } else {
-            None
-        }
-    }
-
-    /// C's split before the last of two capitals that a lower-case letter and another letter
-    /// follow (`ABcd`), except for the Dutch `IJ`.
-    fn splits_before_last_capital(&self, word: &str, ahead: &CountedChars) -> bool {
-        let mut after = ahead.clone();
-        let mut last_two = word.chars().rev().take(2);
-        last_two.all(ucd_lower::is_upper)
-            && word.chars().nth(1).is_some()
-            && after.next().is_some_and(ucd_lower::is_lower)
-            && after.peek().is_some_and(|c| c.is_alphabetic())
-            && !(self.grammar.dutch_ij && word == "IJ")
     }
 
     /// C `TranslateClause` keeps punctuation in the word that the phoneme text opened right
@@ -3065,6 +2764,7 @@ impl<'text> Tokenizer<'text, '_> {
     fn ascii_mark(&mut self, c: char, previous: Option<char>) {
         let apart = previous.is_none_or(|p| {
             is_blank(p)
+                || p == c_words::CARRIED_SYMBOLS_MARK
                 || p == CTRL_EMBEDDED
                 || p == '-'
                 || is_bracket(p)
@@ -6300,24 +6000,6 @@ fn lakh_group_follows(
     }
 }
 
-/// Whether `group` starts with an ASCII digit and its first three characters are digits or marks
-/// that hold no word break. A `.` or `,` breaks the word before a blank, and as the second character
-/// also before a letter; so does a `,` there before a digit.
-fn opens_joined_group(mut group: impl Iterator<Item = char>) -> bool {
-    let [first, second, third, fourth] = std::array::from_fn(|_| group.next());
-    let digit = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
-    let in_word = |c: Option<char>| c.is_some_and(|c| !is_gap(c));
-    let is_mark = |c: Option<char>| matches!(c, Some('.' | ','));
-    let rest_joins = if is_mark(second) {
-        in_word(third)
-            && !third.is_some_and(ucd_alpha::is_alpha)
-            && !(second == Some(',') && digit(third))
-    } else {
-        digit(second) && (digit(third) || is_mark(third) && in_word(fourth))
-    };
-    digit(first) && rest_joins
-}
-
 /// The unstressed phonemes the translation rules give `word`.
 fn rules_phonemes(word: &str, dict: &Dictionary, lang_opts: &LangOptions) -> Vec<u8> {
     let mut buf = Vec::with_capacity(word.len() + 3);
@@ -8525,8 +8207,25 @@ fn rule_context_before<'a>(
 /// The digit of a script the voice does not read, before the word at `ix` or one blank before it.
 /// C leaves it in the text, where a rule's pre-context reads it.
 fn unread_digit_before(tokens: &[Token], ix: usize) -> Option<char> {
-    let before = tokens.get(..ix)?;
-    unread_digit_at_end(before.strip_suffix(&[Token::Space]).unwrap_or(before))
+    unread_digit_at_end(tokens_before_blank(tokens, ix))
+}
+
+/// The tokens before the word at `ix`, without the blanks and embedded commands that end them.
+/// C reads those as one blank.
+fn tokens_before_blank(tokens: &[Token], ix: usize) -> &[Token] {
+    let before = tokens.get(..ix).unwrap_or_default();
+    let written = |t: &Token| !matches!(t, Token::Space | Token::Embedded(_));
+    let end = before.iter().rposition(written).map_or(0, |k| k + 1);
+    before.get(..end).unwrap_or_default()
+}
+
+/// Phoneme input before the word at `ix`, or one blank before it, that ends in such a digit.
+fn phoneme_digits_before(tokens: &[Token], ix: usize) -> Option<&str> {
+    unread_digit_before(tokens, ix)?;
+    match tokens_before_blank(tokens, ix).last()? {
+        Token::InlinePhonemes(p, _) => Some(p.trim()),
+        _ => None,
+    }
 }
 
 fn unread_digit_at_end(tokens: &[Token]) -> Option<char> {
@@ -8534,6 +8233,7 @@ fn unread_digit_at_end(tokens: &[Token]) -> Option<char> {
         Token::Punctuation(c) => *c,
         Token::Word(w) if is_digit_run(w) => w.chars().last()?,
         Token::Word(w) => lone_char(w)?,
+        token @ Token::InlinePhonemes(p, _) if is_phoneme_word(token) => p.chars().last()?,
         _ => return None,
     };
     native_digit_to_ascii(digit).map(|_| digit)
@@ -8547,7 +8247,7 @@ fn is_apostrophe(c: char) -> bool {
 /// Whether `token` is phoneme input that C counts as a word: one with any text, even text that
 /// gives no sound.
 fn is_phoneme_word(token: &Token) -> bool {
-    matches!(token, Token::InlinePhonemes(p, false) if !p.trim().is_empty())
+    matches!(token, Token::InlinePhonemes(p, from) if *from != PhonemeText::Name && !p.trim().is_empty())
 }
 
 /// Whether the token at `ix` is phoneme input, a bracket or a silent word of C's clause text. An
@@ -8721,7 +8421,7 @@ impl<'a> CountedChars<'a> {
     }
 
     fn counted(&mut self, c: char) -> char {
-        self.any_alnum |= c.is_alphanumeric();
+        self.any_alnum |= c.is_alphanumeric() || c == c_words::CARRIED_WORD_MARK;
         self.fullwidth_brackets_left = self
             .fullwidth_brackets_left
             .saturating_sub(usize::from(is_fullwidth_bracket(c)));
@@ -9528,7 +9228,7 @@ fn clause_spoken_flags(
             || silent.get(i) == Some(&true)
             || (tokens.get(i)).is_some_and(|t| is_silent_word(t) || is_phoneme_word(t))
     };
-    let unencodable_name = |i: usize| matches!(tokens.get(i), Some(Token::InlinePhonemes(p, true)) if !p.trim().is_empty());
+    let unencodable_name = |i: usize| matches!(tokens.get(i), Some(Token::InlinePhonemes(p, PhonemeText::Name)) if !p.trim().is_empty());
     let boundary = |i: usize| matches!(tokens.get(i), Some(Token::ClauseBoundary(_)));
     let mut before = Vec::with_capacity(tokens.len());
     let mut seen = false;
@@ -9582,16 +9282,6 @@ where
     after
         .peek()
         .is_none_or(|&n| is_blank(n) || is_bracket(n) || n == '?' || n == CTRL_EMBEDDED)
-}
-
-/// Whether `mark`, followed by `after`, is punctuation that ends the clause.
-fn ends_clause_here<I>(mark: char, after: &I, lowercase_sentence: bool) -> bool
-where
-    I: Iterator<Item = char> + Clone,
-{
-    matches!(mark, '.' | ',' | '!' | '?' | ';' | ':')
-        && ascii_clause_end_follows(mark, after.clone())
-        && !(mark == '.' && dot_stays_in_clause(after.clone(), lowercase_sentence))
 }
 
 /// Whether a newline is among the blanks after a clause mark, the case where C ends the clause
@@ -14044,6 +13734,7 @@ pub(crate) fn build_translate_entries(
                 // post-contexts that reach across the boundary.
                 let next_word = next_word_opening(tokens, token_ix + 1, &options.lang);
                 let tail_word = digits_glued_before(tokens, token_ix)
+                    .or_else(|| phoneme_digits_before(tokens, token_ix))
                     .or_else(|| rule_context_before(tokens, token_ix, prev_word.as_deref()));
                 // C re-reads each letter of an abandoned word from a buffer outside
                 // the clause text, where `word_end < clause_end` always holds.
@@ -14927,8 +14618,10 @@ pub(crate) fn build_translate_entries(
     // stress promotion skips them (they hold language bytes, not phonemes).
     let mut table_in_force = false;
     for (token, e) in tokens.iter().zip(entries.iter_mut()) {
-        let span_switches = matches!(token, Token::InlinePhonemes(c, false) if has_switch_word(c));
-        let plain_span = matches!(token, Token::InlinePhonemes(_, false));
+        let plain_span =
+            matches!(token, Token::InlinePhonemes(_, from) if *from != PhonemeText::Name);
+        let span_switches =
+            plain_span && matches!(token, Token::InlinePhonemes(c, _) if has_switch_word(c));
         let switch_input = span_switches || (plain_span && table_in_force);
         table_in_force =
             (table_in_force || span_switches) && !matches!(token, Token::ClauseBoundary(_));
@@ -16166,7 +15859,7 @@ impl Translator {
     /// its passes with the rest of its region.
     fn build_switched_word(&self, text: &str) -> Result<(Vec<PhonemeCode>, Vec<bool>)> {
         let loaded = self.loaded_data()?;
-        let clause = self.prepare_clause(&loaded, text, None);
+        let clause = self.prepare_clause(&loaded, text, &[], None);
         let built = CodeBuilder::new(self, &loaded, &clause, self.capital_codes(), false, false)
             .build(false);
         let mut from_dict = built.from_dict;
@@ -16203,7 +15896,7 @@ impl Translator {
         // prints "Unknown phoneme table: ''" and then crashes).
         let loaded = self.loaded_data()?;
         let cap_codes = self.capital_codes();
-        let clause = self.prepare_clause(&loaded, text, carry);
+        let clause = self.prepare_clause(&loaded, text, cut.unwrap_or_default(), carry);
         let tracking = track.is_some() || cut.is_some();
         let mut built = CodeBuilder::new(self, &loaded, &clause, cap_codes, allow_switch, tracking)
             .build(no_tonic);
@@ -16256,14 +15949,20 @@ impl Translator {
         &self,
         loaded: &LoadedData,
         text: &str,
+        cut: &[c_words::CutWord],
         mut carry: Option<&mut ClauseCarry>,
     ) -> PreparedClause {
         let (dict, phdata) = (&loaded.dict, &loaded.phdata);
         let lang = &self.options.lang;
         let alts = &self.shared.alts;
         let start_emphasis = carry.as_deref().map_or(0, |c| c.emphasis);
-        let (mut tokens, number_grammar) =
-            self.tokenize_clause_text(loaded, text, carry.as_deref_mut(), start_emphasis, alts);
+        let (mut tokens, number_grammar) = self.tokenize_clause_text(
+            loaded,
+            (text, cut),
+            carry.as_deref_mut(),
+            start_emphasis,
+            alts,
+        );
         let spelled = split_abandoned_words(
             &mut tokens,
             dict,
@@ -16379,14 +16078,18 @@ impl Translator {
     fn tokenize_clause_text(
         &self,
         loaded: &LoadedData,
-        text: &str,
+        (text, cut): (&str, &[c_words::CutWord]),
         carry: Option<&mut ClauseCarry>,
         start_emphasis: i32,
         alts: &letters::AltLangs,
     ) -> (Vec<Token>, NumberGrammar) {
         let lang = &self.options.lang;
         let dict = &loaded.dict;
-        let text = normalize_apostrophes(text, self.phoneme_input);
+        let grammar = &self.options.number_grammar;
+        let separator =
+            (grammar.group_separator).filter(|_| grammar.break_numbers != BREAK_THOUSANDS);
+        let (text, carried) = c_words::mark_carried_words(text, cut, separator);
+        let text = normalize_apostrophes(&text, self.phoneme_input);
         let text = schwa_for_article_apostrophe(&text, lang);
         let number_grammar = NumberGrammar {
             clause_text: true,
@@ -16394,10 +16097,11 @@ impl Translator {
             ..with_dict_ordinal_suffixes(&self.options.number_grammar, &text, dict)
         };
         let say_as_start = carry.as_deref().map_or(0, |c| c.say_as.mode);
-        let raw = match carry {
+        let mut raw = match carry {
             Some(c) => say_as::tokenize_clause(&text, &number_grammar, &mut c.say_as),
             None => tokenize_marked(&text, &number_grammar),
         };
+        write_carried_words(&mut raw, &carried);
         // A switched word is not a clause: a closing boundary would cost it its tonic.
         let clause = if self.options.switched {
             raw
@@ -16784,7 +16488,7 @@ impl Translator {
                 let group = |offset: u32| group_source(source_text, cut, found.at, offset);
                 let groups: Vec<(usize, Option<SourceIx>)> =
                     spans.iter().map(|s| (s.words, group(s.offset))).collect();
-                let name = matches!(token, Token::InlinePhonemes(c, true) if has_switch_word(c));
+                let name = matches!(token, Token::InlinePhonemes(c, PhonemeText::Name) if has_switch_word(c));
                 let step = u16::from(!name);
                 let own = by_owner.get(ix).map_or(&[][..], Vec::as_slice);
                 mark_word_starts(codes, own, src, pre_pause, &groups, step);
@@ -17323,7 +17027,7 @@ impl<'a> CodeBuilder<'a> {
             return false;
         };
         let silent = |ix: usize| match clause.tokens.get(ix) {
-            Some(Token::InlinePhonemes(p, false)) => {
+            Some(Token::InlinePhonemes(p, from)) if *from != PhonemeText::Name => {
                 !p.contains("_^_")
                     && (clause.entries.get(ix)).is_some_and(TranslateEntry::is_soundless)
             }
@@ -18465,6 +18169,18 @@ impl<'a> CodeBuilder<'a> {
             (!is_apostrophe(c) && c != '-').then_some((word_end, self.codes.len()));
     }
 
+    /// Joins a word to the one before phoneme input with no sound, as `[[]]` in `1[[]]-ab`.
+    fn drop_break_before_silent_phonemes(&mut self, token_ix: usize) {
+        let before = token_ix.checked_sub(2);
+        let silent = before.is_some_and(|k| {
+            matches!(self.clause.tokens.get(k), Some(Token::InlinePhonemes(..)))
+                && (self.clause.entries.get(k)).is_some_and(|e| e.phonemes.is_empty())
+        });
+        if silent && self.codes.last().is_some_and(is_end_word) {
+            self.remove_code(self.codes.len() - 1);
+        }
+    }
+
     /// Marks the start of a word in the phoneme list, as C does for every word, including
     /// a spoken symbol with no `Space` token on either side ("cat.Dog" → "cat dot dog").
     fn separate_word(&mut self, token_ix: usize) {
@@ -18478,6 +18194,7 @@ impl<'a> CodeBuilder<'a> {
         let joined = matches!(item_before(tokens, token_ix), Some(Token::WordJoin));
         if joined && !entry.is_swallowed() {
             self.drop_trailing_gap();
+            self.drop_break_before_silent_phonemes(token_ix);
         }
         // A run of nothing but pauses is a bracket's pre-pause, which belongs to the word
         // after it (`(hello)` is `_:_:h@l'oU`); a word whose own reading merely *ends* in
@@ -18575,7 +18292,8 @@ impl<'a> CodeBuilder<'a> {
                 && !dot_opens_run(&clause.tokens, token_ix)
                 && !dot_between_symbols(&clause.tokens, token_ix))
                 || clause.silent_words.get(token_ix) == Some(&true));
-        if entry.phonemes.is_empty() && !emphasized_silent {
+        let spelled_input = matches!(token, Token::InlinePhonemes(_, PhonemeText::SpelledInput));
+        if entry.phonemes.is_empty() && !emphasized_silent && !spelled_input {
             return false;
         }
         let pre_pause = self.pre_pause_count(token_ix, emphasized_silent);
@@ -18590,11 +18308,18 @@ impl<'a> CodeBuilder<'a> {
         else {
             return 0;
         };
-        let spelled_after_a_word = matches!(token, Token::Spelled { pause: true, .. })
+        let pauses = matches!(
+            token,
+            Token::Spelled { pause: true, .. }
+                | Token::InlinePhonemes(_, PhonemeText::SpelledInput)
+        );
+        let empty_input =
+            |t: &Token| matches!(t, Token::InlinePhonemes(p, _) if p.trim().is_empty());
+        let spelled_after_a_word = pauses
             && tokens
                 .iter()
                 .take(spelled_run_start(tokens, token_ix))
-                .any(is_word_token);
+                .any(|t| is_word_token(t) && !empty_input(t));
         let mut pre_pause = if spelled_after_a_word { 4 } else { 0 };
         self.prepause_timeout = self.prepause_timeout.saturating_sub(1);
         let after = tokens
@@ -18838,6 +18563,13 @@ impl<'a> CodeBuilder<'a> {
                 })
                 .is_some_and(|k| k.code == crate::phoneme::PHON_PAUSE)
         };
+        let spelled_input = matches!(
+            tokens.get(token_ix),
+            Some(Token::InlinePhonemes(_, PhonemeText::SpelledInput))
+        );
+        if spelled_input && self.pre_pauses.contains_key(&token_ix) {
+            return self.clause.embedded_carries.get(token_ix) == Some(&true);
+        }
         // C sets `words[0].pre_pause` to 0, so the clause's first word takes no pre-pause.
         self.spoken_before_clause.get(token_ix) == Some(&true)
             && self.clause.embedded_carries.get(token_ix) == Some(&true)

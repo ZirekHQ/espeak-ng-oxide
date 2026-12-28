@@ -184,7 +184,7 @@ impl super::Translator {
             word_punct: g.word_punct,
             decimal_sep: g.decimal_separator,
             dutch_ij: g.dutch_ij,
-            phoneme_input: g.phoneme_input,
+            phoneme_input: self.phoneme_input,
         };
         // Without loaded dictionary data the clause is cut with no replacement list.
         let data = self.loaded_data().ok();
@@ -196,7 +196,85 @@ impl super::Translator {
     }
 }
 
+/// Stands for one word of [`mark_carried_words`] that holds a letter or digit.
+pub(super) const CARRIED_WORD_MARK: char = '\u{3}';
+/// Stands for one word of [`mark_carried_words`] without letters and digits.
+pub(super) const CARRIED_SYMBOLS_MARK: char = '\u{4}';
+const MARKS: [char; 2] = [CARRIED_WORD_MARK, CARRIED_SYMBOLS_MARK];
+
+/// `text` with one mark in place of each word of `cut` that C reads as phonemes although it
+/// starts outside `[[ ]]`, and those words in order. A mark that `text` holds itself becomes
+/// another control character. The digit groups that C joins over `separator` stay text.
+/// `[[ ]]` still opens and closes in pairs when a word holds only one of them.
+pub(super) fn mark_carried_words<'c>(
+    text: &str,
+    cut: &'c [CutWord],
+    separator: Option<char>,
+) -> (String, Vec<&'c CutWord>) {
+    let plain = |from: usize, to: usize| {
+        let part = text.get(from..to).unwrap_or_default();
+        part.replace(MARKS, "\u{5}")
+    };
+    let mut marked = String::with_capacity(text.len());
+    let mut at = 0;
+    let next_words = cut.iter().skip(1).map(Some).chain([None]);
+    let words: Vec<_> = (cut.iter().zip(next_words))
+        .filter(|(w, next)| w.is_carried_in(text) && !w.joins_group(*next, separator))
+        .map(|(w, _)| w)
+        .collect();
+    for word in &words {
+        marked += &plain(at, word.start);
+        marked.push(word.mark());
+        at = word.end + word.reopen_brackets(text, &mut marked);
+    }
+    marked += &plain(at, text.len());
+    (marked, words)
+}
+
 impl CutWord {
+    /// Whether C reads the word as phonemes although it starts outside `[[ ]]`. The name that
+    /// [`super::PHONEME_TEXT_MARK`] opens does not count.
+    fn is_carried_in(&self, text: &str) -> bool {
+        let names = |t: &str| t.contains(super::PHONEME_TEXT_MARK);
+        self.phonemes && !self.in_brackets && self.end > self.start && !names(self.written(text))
+    }
+
+    /// Whether the word is digits and `separator`, and `next` starts with a digit and has three
+    /// bytes or more. The caller passes a `separator` only for languages where C joins these.
+    fn joins_group(&self, next: Option<&CutWord>, separator: Option<char>) -> bool {
+        let digits = separator.and_then(|s| self.text.strip_suffix(s));
+        digits.is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()))
+            && next.is_some_and(|n| {
+                n.text.starts_with(|c: char| c.is_ascii_digit()) && n.text.len() > 2
+            })
+    }
+
+    fn written<'t>(&self, text: &'t str) -> &'t str {
+        text.get(self.start..self.end).unwrap_or_default()
+    }
+
+    fn mark(&self) -> char {
+        if self.text.contains(char::is_alphanumeric) {
+            CARRIED_WORD_MARK
+        } else {
+            CARRIED_SYMBOLS_MARK
+        }
+    }
+
+    /// Keeps the phoneme text open after a word that holds its opener, as `(x` in `([[x a]]`.
+    /// Returns the bytes to skip after the word: a closer with nothing left to close, or none.
+    fn reopen_brackets(&self, text: &str, marked: &mut String) -> usize {
+        if !self.written(text).contains("[[") {
+            return 0;
+        }
+        let rest = text.get(self.end..).unwrap_or_default();
+        if rest.starts_with("]]") {
+            return 2;
+        }
+        marked.push_str("[[");
+        0
+    }
+
     /// The position and length the word's events report.
     pub(crate) fn source(&self) -> super::SourceIx {
         super::SourceIx {
@@ -773,6 +851,7 @@ impl Cut<'_> {
         if self.o.lang == "en" && is_char(st.c, 's') && st.next_in == 0x20 {
             st.c = 0x20;
             s.caps.plural = true;
+            s.cur.bytes = s.cur.bytes.map(|(start, _)| (start, s.source_index));
             if let Some(last) = s.sbuf.last_mut().filter(|l| is_char(**l, '\'')) {
                 *last = 0x20;
             }
@@ -1193,6 +1272,36 @@ mod tests {
             found,
             [("a", true), ("(x", false), ("b", true), ("ab", false)]
         );
+    }
+
+    #[test]
+    fn a_number_c_joins_over_its_separators_is_not_carried() {
+        for (text, separator, marked) in [
+            ("1[[]] 1,23,456 x ", Some(','), "1[[]] 1,23,456 x "),
+            ("1[[]] 1,23 x ", Some(','), "1[[]] \u{3}23 x "),
+            ("1[[]] 1,23,456 x ", None, "1[[]] \u{3}23,456 x "),
+            ("1[[]] 1 456 x ", Some(','), "1[[]] \u{3} 456 x "),
+        ] {
+            let (got, _) = mark_carried_words(text, &cut(text, "hi"), separator);
+            assert_eq!(got, marked, "{text:?} {separator:?}");
+        }
+    }
+
+    #[test]
+    fn marks_replace_only_the_carried_words() {
+        for (text, marked, carried) in [
+            ("1[[]] AB cat ", "1[[]] \u{3} cat ", vec!["ab"]),
+            ("1[[]] AB's cat ", "1[[]] \u{3} cat ", vec!["ab"]),
+            ("1[[]] %% cat ", "1[[]] \u{4} cat ", vec!["%%"]),
+            ("1[[]] ([[x]] cat ", "1[[]] \u{3} cat ", vec!["(x"]),
+            ("1[[]] ([[x a]] b ", "1[[]] \u{3}[[ a]] b ", vec!["(x"]),
+            ("[[a]] Ab \u{3} ", "[[a]] Ab \u{5} ", vec![]),
+        ] {
+            let cut = cut(text, "en");
+            let (got, words) = mark_carried_words(text, &cut, None);
+            let words: Vec<_> = words.iter().map(|w| w.text.as_str()).collect();
+            assert_eq!((got.as_str(), words), (marked, carried), "{text:?}");
+        }
     }
 
     #[test]
