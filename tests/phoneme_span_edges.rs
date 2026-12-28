@@ -1859,6 +1859,68 @@ const C_PHONEME_DIGIT_GROUPS: &[(&str, &str, &str)] = &[
     ("fr", "1[[]] 1234567890123 cat", "'W~ 1 1 k'a"),
 ];
 
+/// `-x -m` output of C f0fb11a8 with phoneme input, for words that C reads after the digits of
+/// a phoneme word.
+const C_PHONEME_WORD_CONTEXT: &[(&str, &str, &str)] = &[
+    ("en", "1[[]] 1,000 cat", "w'0n 1 k'at"),
+    ("en", "1[[]] 12,000 cat", "w'0n 1 k'at"),
+    ("en", "1[[]] 1,000,000 cat", "w'0n 1 k'at"),
+    ("en", "1[[]] 1,001 cat", "w'0n 1 @n w'0n k'at"),
+    ("en", "1[[]] 1,000a cat", "w'0n 1 'eI k'at"),
+    ("en", "1[[]] 1,000.5 cat", "w'0n 1 pOInt f'aIv k'at"),
+    (
+        "en",
+        "1[[]] 1,234 cat",
+        "w'0n 1 t'u:h'VndrI2d@n T'3:ti f'o@ k'at",
+    ),
+    (
+        "en",
+        "1[[]] a,000 cat",
+        "w'0n a# z'i@roUz'i@roU z'i@roU k'at",
+    ),
+    ("en", "1[[]] 5IV cat", "w'0n 'Iv k'at"),
+    ("en", "1[[]] 5 IV cat", "w'0n r,oUm@n_ f'o@ k'at"),
+    ("en", "[[]] '5IV", "'Iv"),
+    ("en", "1[[]] 5a cat", "w'0n 'eI k'at"),
+    ("en", "1[[]] 5A cat", "w'0n 'eI k'at"),
+    ("en", "1[[]] 5 a cat", "w'0n a# k'at"),
+    ("en", "1[[]] 12345a cat", "w'0n 1 3r- 'eI k'at"),
+    ("en", "[[a 5]]IV cat", "a r,oUm@n_ f'o@ k'at"),
+    ("en", "[[5]]a cat", "a# k'at"),
+    ("de", "1[[]] 1.000 cat", "_'aIns 1 k'A:t"),
+    ("de", "1[[]] 1.000.000 cat", "_'aIns 1 k'A:t"),
+    ("it", "1[[]] 1.000 cat", "'uno 1 k'at"),
+    ("fr", "1[[]] 1 000 cat", "'W~ 1 k'a"),
+    ("fr", "1[[]] 1.000 cat", "'W~ 1 k'a"),
+    ("fr", "1[[]] 5IV cat", "'W~ 'iv k'a"),
+    ("fr", "1[[]] 1  000 cat", "'W~ 1 zerozero zer'o k'a"),
+    ("de", "1[[]] 1\t000 cat", "_'aIns 1 n'Uln'Ul n'Ul k'A:t"),
+    (
+        "de",
+        "1[[]] 1.000001 cat",
+        "_'aIns 1 n'Uln'Ul_!n'Ul n'Uln'Ul_!_'aIns k'A:t",
+    ),
+    ("nl", "1[[]] 1 001 cat", "_! 'e:n 1 _! 'e:n k'At"),
+    ("hu", "1[[]] 1 001 cat", "_! 'EJ 1 _! 'EJ ts'At"),
+    ("pt", "1[[]] 1.000,5 cat", "'um 1 _v'irgul& s'iNku k'at"),
+    ("fr", "[[1]]000 cat", "1 k'a"),
+    ("fr", "[[1]] 000 cat", "1 zerozero zer'o k'a"),
+    ("en", "[[1,]]000 cat", "1 k'at"),
+    ("en", "[[1,]] 000 cat", "1 k'at"),
+    ("es", "1[[]] 5IV cat", "'uno 'ib k'at"),
+    (
+        "ru",
+        "1[[]] 1 000 cat",
+        "V#d;'in_ 1 n'oln'ol n'ol (en)k'at(ru)",
+    ),
+    ("ru", "1[[]] 5a cat", "V#d;'in_ (en)'eI k'at(ru)"),
+    ("hi", "1[[]] 5a cat", "'e:k (en)'eI k'at(hi)"),
+    ("hi", "1[[]] 12345a cat", "'e:k 1 (en)'eI k'at(hi)"),
+    ("ta", "1[[]] 12345a cat", "'onRU 1 (en)'eI k'at(ta)"),
+    ("cmn", "1[[]] 5a cat", "j'i55_| (en)eI22_| ka11t(cmn)_|"),
+    ("cmn", "1[[]] 1,000 cat", "j'i55_| (en)ka22t(cmn)_|"),
+];
+
 /// `-x -m` output of C f0fb11a8 with phoneme input, for tone numbers in phoneme words.
 const C_PHONEME_WORD_TONES: &[(&str, &str, &str)] = &[
     ("cmn", "1[[]] AB3 cat", "j'i55_| a3b_| (en)ka11t(cmn)_|"),
@@ -1981,6 +2043,11 @@ fn tones_in_phoneme_words_match_c() {
 #[test]
 fn long_digit_runs_in_phoneme_words_match_c() {
     assert_mnemonics(C_PHONEME_DIGIT_GROUPS);
+}
+
+#[test]
+fn words_after_the_digits_of_a_phoneme_word_match_c() {
+    assert_mnemonics(C_PHONEME_WORD_CONTEXT);
 }
 
 fn assert_mnemonics(rows: &[(&str, &str, &str)]) {

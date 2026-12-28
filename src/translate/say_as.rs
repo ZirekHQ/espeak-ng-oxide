@@ -119,7 +119,7 @@ fn tokenize_text(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<
     }
     let from = match state.mode & 0xf0 {
         CHARS_GROUP => PhonemeText::SpelledInput,
-        _ => PhonemeText::Input,
+        _ => PhonemeText::Word,
     };
     let mut tokens = Vec::new();
     for part in text.split_inclusive(super::is_carried_mark) {

@@ -593,6 +593,8 @@ pub struct NumberGrammar {
     pub clause_text: bool,
     /// C's `option_phoneme_input`: `[[ ]]` in the text is phonemes.
     pub phoneme_input: bool,
+    /// C's `prev_thousands` for the first digit group of the number.
+    pub after_thousands: bool,
     /// C's `langopts.lowercase_sentence`: a dot before a lower-case word still ends the clause.
     pub lowercase_sentence: bool,
     /// Longest run of 5 to 32 digits read as a cardinal; longer runs up to 32
@@ -1064,6 +1066,7 @@ impl Default for NumberGrammar {
             thousands_variant: SlavicThousands::None,
             clause_text: false,
             phoneme_input: false,
+            after_thousands: false,
             lowercase_sentence: false,
             max_digits: 14,
             break_numbers: BREAK_THOUSANDS,
@@ -1271,8 +1274,10 @@ pub enum Token {
 /// Where the phonemes of a [`Token::InlinePhonemes`] come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhonemeText {
-    /// `[[ ]]`, or a word that C reads as phonemes after it.
+    /// `[[ ]]`.
     Input,
+    /// A word that C reads as phonemes after `[[ ]]`; the words after it read its text.
+    Word,
     /// Such a word in a `<say-as>` mode that spells words: C gives it the pause of a spelled word.
     SpelledInput,
     /// The text mark form (`\u{2}`) that C writes for an announced name, whose closing
@@ -2451,6 +2456,19 @@ fn write_carried_words(tokens: &mut [Token], words: &[&c_words::CutWord]) {
     marks.zip(words).for_each(|(p, w)| p.clone_from(&w.text));
 }
 
+/// Drops the second `Space` after a carried word that does not end in a digit.
+fn drop_doubled_spaces(tokens: &mut Vec<Token>) {
+    let mut before = Vec::with_capacity(tokens.len());
+    for token in tokens.drain(..) {
+        let doubled = matches!((&token, before.last()), (Token::Space, Some(Token::Space)));
+        let word = before.split_last().and_then(|(_, t)| carried_text(t));
+        if !(doubled && word.is_some_and(|w| !ends_in_digit(w))) {
+            before.push(token);
+        }
+    }
+    *tokens = before;
+}
+
 /// Cuts the digits that start a phoneme word into groups, as C cuts those of a text word.
 fn group_phoneme_digits(tokens: &mut [Token], grammar: &NumberGrammar) {
     let grouped = |piece: &str| {
@@ -2459,7 +2477,8 @@ fn group_phoneme_digits(tokens: &mut [Token], grammar: &NumberGrammar) {
         say_as::phoneme_digit_groups(word, grammar).join(" ") + blanks
     };
     for token in tokens {
-        if let Token::InlinePhonemes(p, PhonemeText::Input | PhonemeText::SpelledInput) = token {
+        use PhonemeText::{Input, SpelledInput, Word};
+        if let Token::InlinePhonemes(p, Input | Word | SpelledInput) = token {
             *p = p.split_inclusive(is_blank).map(grouped).collect();
         }
     }
@@ -2518,7 +2537,7 @@ impl<'text> Tokenizer<'text, '_> {
         };
         if is_carried_mark(c) {
             self.tokens
-                .push(Token::InlinePhonemes(c.to_string(), PhonemeText::Input));
+                .push(Token::InlinePhonemes(c.to_string(), PhonemeText::Word));
             self.hyphen_join();
             return;
         }
@@ -2625,7 +2644,12 @@ impl<'text> Tokenizer<'text, '_> {
         self.add_blanks(blanks);
         // A second `Space` inside a clause keeps the numbers around it apart.
         if !(matches!(self.tokens.last(), Some(Token::Space)) && self.opens_clause()) {
+            let apart = (blanks > 1 || matches!(first, '\t' | '\n'))
+                && carried_text(&self.tokens).is_some();
             self.tokens.push(Token::Space);
+            if apart {
+                self.tokens.push(Token::Space);
+            }
         }
     }
 
@@ -4820,7 +4844,7 @@ fn split_scale_groups(digits: &str, grammar: &NumberGrammar) -> Vec<ScaleGroup> 
                     u8::try_from(scale).ok()
                 },
                 below,
-                after_higher: index > 0,
+                after_higher: index > 0 || grammar.after_thousands,
             }
         })
         .collect()
@@ -5521,6 +5545,7 @@ fn push_decimal_part(
     dict: &Dictionary,
     grammar: &NumberGrammar,
 ) {
+    let grammar = &*with_after_thousands(grammar, false);
     let mut decimal_point = lookup_num_phonemes(dict, "_dpt");
     if decimal_point.is_empty() && grammar.decimal_separator == '.' {
         decimal_point = lookup_num_phonemes(dict, "_.");
@@ -5780,8 +5805,8 @@ fn cardinal_pronunciation(
     // A leading zero marks a code, not a quantity (C `TranslateNumber`): a short
     // one (≤3 digits) speaks its leading zeros then the number ("007" → "zero
     // zero seven"); a longer one is spoken digit-by-digit ("0800" → "zero eight
-    // zero zero").  A lone "0" and decimals (a separate token) are unaffected.
-    if digits.len() > 1 && digits.starts_with('0') {
+    // zero zero").  A lone "0", decimals (a separate token) and groups after thousands do not.
+    if digits.len() > 1 && digits.starts_with('0') && !grammar.after_thousands {
         let mut result = Pronunciation::default();
         if digits.len() > 3 {
             // The rules speak each digit from the list and add a no-link pause
@@ -5856,7 +5881,7 @@ fn grouped_pronunciation(
     let zeros = digits
         .bytes()
         .take(first_group - 1)
-        .take_while(|&b| b == b'0')
+        .take_while(|&b| b == b'0' && !grammar.after_thousands)
         .count();
     for _ in 0..zeros {
         result.append_lookup_suffix(&lookup_num_phonemes(dict, "_0"));
@@ -5892,15 +5917,11 @@ fn push_groups(
     count: usize,
     split: bool,
 ) -> bool {
-    let mut spoken = false;
-    for (index, group) in split_scale_groups(digits, grammar)
-        .into_iter()
-        .take(count)
-        .enumerate()
-    {
+    let mut spoken = grammar.after_thousands;
+    for group in split_scale_groups(digits, grammar).into_iter().take(count) {
         let exact = scale_group_is_exact(digits, group);
         let before = result.bytes.len();
-        let zero_opening = split && index == 0 && group.value == 0 && digits.starts_with('0');
+        let zero_opening = split && !group.after_higher && group.value == 0;
         match group.scale.filter(|_| zero_opening) {
             Some(scale) => append_zero_scale_group(result, scale, dict),
             None if i32::try_from(group.value).is_err() => {
@@ -5972,7 +5993,8 @@ fn individual_digit_word(digits: &str, dict: &Dictionary) -> Vec<u8> {
 fn reads_digit_by_digit(digits: &str, grammar: &NumberGrammar) -> bool {
     let n = digits.len();
     (5..=MAX_GROUPED_DIGITS).contains(&n)
-        && (n > usize::from(grammar.max_digits) || digits.starts_with('0'))
+        && (n > usize::from(grammar.max_digits)
+            || (digits.starts_with('0') && !grammar.after_thousands))
 }
 
 fn digit_groups<'a>(digits: &'a str, grammar: &NumberGrammar) -> Vec<&'a str> {
@@ -6261,7 +6283,8 @@ fn try_ordinal_number(
     }
     let mut pronunciation = Pronunciation::default();
     // A short leading-zero run is spoken as zeros first, as for a cardinal.
-    let spoken_zeros = if numbers.digit_lookup.is_empty() || all_digits.len() > 3 {
+    let silent_zeros = grammar.after_thousands || numbers.digit_lookup.is_empty();
+    let spoken_zeros = if silent_zeros || all_digits.len() > 3 {
         0
     } else {
         all_digits
@@ -6343,12 +6366,12 @@ fn try_ordinal_number(
         append_ordinal_scale(&mut pronunciation, final_group.value, scale, dict, grammar);
         pronunciation.push_c_words(&numbers.ph_ordinal2);
     } else {
-        let previous = before.iter().any(|group| group.value != 0);
+        let previous = grammar.after_thousands || before.iter().any(|group| group.value != 0);
         pronunciation.push_c_words(&numbers.num3(final_group.value, previous, previous));
     }
 
     let mut phonemes = pronunciation.finish();
-    if starts_with_word_break(digits) {
+    if starts_with_word_break(digits, grammar) {
         phonemes.insert(0, PHON_END_WORD);
     }
     set_word_stress(
@@ -6373,9 +6396,15 @@ fn try_ordinal_number(
 /// Whether C's `LookupNum3` leaves an end-of-word marker in front of the
 /// number's first sound: it writes `hundreds + marker + tens/units`, so a
 /// leading group below 100 (1, 2, 5 or 6… digits, no leading zero) starts with
-/// the marker, and `SetWordStress` puts its vowel break before it.
-fn starts_with_word_break(digits: &str) -> bool {
-    !digits.starts_with('0')
+/// the marker, and `SetWordStress` puts its vowel break before it. The leading zeros of a group
+/// after its thousands are silent.
+fn starts_with_word_break(digits: &str, grammar: &NumberGrammar) -> bool {
+    let digits = match grammar.after_thousands {
+        true => digits.trim_start_matches('0'),
+        false => digits,
+    };
+    !digits.is_empty()
+        && !digits.starts_with('0')
         && (digits.len() <= 2 || (digits.len() > 4 && !digits.len().is_multiple_of(3)))
 }
 
@@ -6708,10 +6737,10 @@ fn translate_number_token_untoned(
             }
             let leading_break = match token {
                 NumberToken::Cardinal(digits) | NumberToken::Grouped(digits) => {
-                    digits.len() <= MAX_GROUPED_DIGITS && starts_with_word_break(digits)
+                    digits.len() <= MAX_GROUPED_DIGITS && starts_with_word_break(digits, grammar)
                 }
                 NumberToken::Decimal { integer, .. } => {
-                    integer.len() <= MAX_GROUPED_DIGITS && starts_with_word_break(integer)
+                    integer.len() <= MAX_GROUPED_DIGITS && starts_with_word_break(integer, grammar)
                 }
                 NumberToken::Ordinal(_) | NumberToken::Bare { .. } => false,
             };
@@ -8206,8 +8235,95 @@ fn digits_glued_before(tokens: &[Token], ix: usize) -> Option<&str> {
     match ix.checked_sub(1).and_then(|k| tokens.get(k)) {
         Some(Token::Number(NumberToken::Cardinal(d) | NumberToken::Grouped(d))) => Some(d),
         Some(Token::Number(NumberToken::Decimal { fractional, .. })) => Some(fractional),
+        _ => carried_text(tokens.get(..ix)?).filter(|p| ends_in_digit(p)),
+    }
+}
+
+/// The text of the carried phoneme word that ends `tokens`.
+fn carried_text(tokens: &[Token]) -> Option<&str> {
+    match tokens.last()? {
+        Token::InlinePhonemes(p, PhonemeText::Word | PhonemeText::SpelledInput) => Some(p),
         _ => None,
     }
+}
+
+fn ends_in_digit(text: &str) -> bool {
+    text.ends_with(|c: char| c.is_ascii_digit())
+}
+
+/// The grammar for the number at `ix`, which C may read as the groups after the thousands that
+/// end a phoneme word or a `[[ ]]` (`prev_thousands` of `TranslateNumber_1`).
+fn grammar_at<'g>(
+    tokens: &[Token],
+    ix: usize,
+    grammar: &'g NumberGrammar,
+) -> Cow<'g, NumberGrammar> {
+    let (Some(Token::Number(number)), Some(before)) = (tokens.get(ix), tokens.get(..ix)) else {
+        return Cow::Borrowed(grammar);
+    };
+    let after = opens_with_full_group(number, grammar) && thousands_end(before, grammar);
+    with_after_thousands(grammar, after)
+}
+
+fn with_after_thousands(grammar: &NumberGrammar, after: bool) -> Cow<'_, NumberGrammar> {
+    if grammar.after_thousands == after {
+        return Cow::Borrowed(grammar);
+    }
+    Cow::Owned(NumberGrammar {
+        after_thousands: after,
+        ..grammar.clone()
+    })
+}
+
+/// Whether the first digit group of `number` has the length of C's `group_len`.
+fn opens_with_full_group(number: &NumberToken, grammar: &NumberGrammar) -> bool {
+    let digits = match number {
+        NumberToken::Cardinal(d) | NumberToken::Grouped(d) => d,
+        NumberToken::Decimal { integer, .. } => integer,
+        NumberToken::Ordinal(ordinal) => &ordinal.digits,
+        NumberToken::Bare { .. } => return false,
+    };
+    let group_len = thousands_group_len(grammar);
+    let first = split_scale_groups(digits, grammar).first().map(|g| g.below);
+    let uncut = digits.len() <= MAX_UNSPLIT_DIGITS || is_uncut_zero_run(number, digits, grammar);
+    (!uncut || digits.len() == group_len)
+        && first.is_some_and(|below| digits.len() - below == group_len)
+}
+
+/// Whether `digits` is a run without separators that opens with a zero, which C does not cut
+/// into thousands.
+fn is_uncut_zero_run(number: &NumberToken, digits: &str, grammar: &NumberGrammar) -> bool {
+    use NumberToken::{Cardinal, Decimal, Ordinal};
+    let separated = !matches!(
+        number,
+        Cardinal(_) | Ordinal(_) | Decimal { grouped: false, .. }
+    );
+    !separated && digits.starts_with('0') && grammar.break_numbers == BREAK_THOUSANDS
+}
+
+/// C's `group_len`.
+fn thousands_group_len(grammar: &NumberGrammar) -> usize {
+    match grammar.break_numbers {
+        BREAK_MYRIADS => 4,
+        _ => 3,
+    }
+}
+
+/// Whether `before` ends in phoneme text that closes with a digit and then one thousands
+/// separator, which is a single blank in a language that groups by spaces. C reads `]]` as a
+/// blank.
+fn thousands_end(before: &[Token], grammar: &NumberGrammar) -> bool {
+    let (words, blank) = match before {
+        [words @ .., Token::Space] => (words, true),
+        words => (words, false),
+    };
+    let (text, bracket) = match words.last() {
+        Some(Token::InlinePhonemes(p, PhonemeText::Input)) => (p.as_str(), true),
+        _ => (carried_text(words).unwrap_or_default(), false),
+    };
+    let separator = |c| text.trim_end().strip_suffix(c).is_some_and(ends_in_digit);
+    (grammar.space_group && blank != bracket && ends_in_digit(text))
+        || (blank <= bracket && grammar.group_separator.is_some_and(separator))
 }
 
 /// The word before the one at `ix` as a rule's pre-context reads it: `previous`, unless that is a
@@ -14006,7 +14122,8 @@ pub(crate) fn build_translate_entries(
                     && roman_numerals_apply(options.number_grammar.c_numbers, expect.all_upper)
                     && !(expect.first_upper && !expect.all_upper)
                     && !dict_lists_word(word, dict, options)
-                    && !matches!(tokens.get(token_ix.wrapping_sub(1)), Some(Token::Number(_))))
+                    && !matches!(tokens.get(token_ix.wrapping_sub(1)), Some(Token::Number(_)))
+                    && digits_glued_before(tokens, token_ix).is_none())
                 .then(|| {
                     roman_number_phonemes(
                         &lower,
@@ -14221,7 +14338,7 @@ pub(crate) fn build_translate_entries(
                         dict,
                         phdata,
                         stress_opts,
-                        &options.number_grammar,
+                        &grammar_at(tokens, token_ix, &options.number_grammar),
                         &|symbol| symbol_phonemes(symbol, dict, options),
                         number_tail(tokens, token_ix, dict),
                     )
@@ -16118,6 +16235,7 @@ impl Translator {
             None => tokenize_marked(&text, &number_grammar),
         };
         write_carried_words(&mut raw, &carried);
+        drop_doubled_spaces(&mut raw);
         group_phoneme_digits(&mut raw, grammar);
         // A switched word is not a clause: a closing boundary would cost it its tonic.
         let clause = if self.options.switched {
@@ -16499,7 +16617,8 @@ impl Translator {
             let found = sources.as_ref().and_then(|s| s.get(ix));
             let pre_pause = pre_pauses.get(&ix).copied().unwrap_or_default();
             let runs = found.map_or(&[][..], |s| s.runs.as_slice());
-            let spans = number_group_spans(token, runs, &loaded.dict, &clause.number_grammar);
+            let grammar = grammar_at(tokens, ix, &clause.number_grammar);
+            let spans = number_group_spans(token, runs, &loaded.dict, &grammar);
             if let (Some(cut), Some((found, src))) = (cut, found.and_then(|f| Some((f, f.source?))))
             {
                 let group = |offset: u32| group_source(source_text, cut, found.at, offset);
@@ -17525,7 +17644,9 @@ impl<'a> CodeBuilder<'a> {
         let last_in_clause = symbol_ends_clause(tokens, token_ix);
         let digits_before = match item_before(tokens, token_ix) {
             Some(Token::Number(n)) => Some(n.surface().to_string()),
-            _ => unread_digit_before(tokens, token_ix).map(String::from),
+            _ => unread_digit_before(tokens, token_ix)
+                .map(String::from)
+                .or_else(|| digits_glued_before(tokens, token_ix).map(String::from)),
         };
         let replaced_symbol = match tokens.get(token_ix) {
             Some(Token::Punctuation(c) | Token::Operator(c)) => self
@@ -19143,8 +19264,8 @@ impl SourceWalk<'_> {
     /// The bytes of the next phoneme words when they are the content of `token`, whose digit
     /// groups and dropped brackets the text does not have.
     fn phoneme_words(&self, token: &Token) -> Option<(usize, usize)> {
-        let Token::InlinePhonemes(content, PhonemeText::Input | PhonemeText::SpelledInput) = token
-        else {
+        use PhonemeText::{Input, SpelledInput, Word};
+        let Token::InlinePhonemes(content, Input | Word | SpelledInput) = token else {
             return None;
         };
         let words = (self.cut.iter()).filter(|w| w.phonemes && w.end > self.cursor);
