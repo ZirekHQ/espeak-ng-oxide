@@ -6,6 +6,8 @@ fn main() {
         }
         "macos" => {
             println!("cargo:rustc-cdylib-link-arg=-Wl,-install_name,@rpath/libespeak-ng.1.dylib");
+            // Room for `install_name_tool` in `scripts/package.sh` to write a longer install name.
+            println!("cargo:rustc-cdylib-link-arg=-Wl,-headerpad_max_install_names");
         }
         _ => {}
     }

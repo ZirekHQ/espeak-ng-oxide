@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on crates.io yet (#341).
 - `scripts/publish.sh package` stops when a preflight check fails. It reported
   the failure and still exited 0 (#341).
+- `capi/scripts/package.sh` on macOS: the library header has room for the
+  install name of a long prefix.
 
 ## [0.3.0] - 2026-12-28
 
