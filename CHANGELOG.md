@@ -36,6 +36,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A word that mixes scripts is cut at C's places when it holds combining marks, Braille or Korean syllables, and in `yue`. Dotted letters of two alphabets are separate words: `bg` `ж.B` reads `Z'@ (en)b'i:(bg)` (#249).
 - `ar` reads each ideograph as a word of its own, as C does: `日本` reads `(cmn)z.i.51p'@214n(ar)` (#249).
 - A word starts behind a voice switch when C reuses the switch of the word before it, so the blank and the `-g` pause come after the switch: `ru` `aαb` reads `(en)'eI(el) 'alfa(en) b'i:(ru)` (#249).
+- A bracket's pause behind a `[[_^_xx]]` switch to the voice already in use is a word of its own, as in C: `en` `dog [[_^_en]](cat` reads `d'0g _:_: k'at`, with a blank before the pause (#249).
+- A voice switch that only one `_:` separates from the next switch is dropped, as in C's `MakePhonemeList`: `en` `[[_^_fr _: _^_en]]dog` reads `_: d'0g`, not `(fr) _: (en) d'0g` (#249).
+- A `[[_:]]` pause next to a hyphen at the start of a clause takes C's length, with no extra word start in the audio: `[[_:]][[-]]-cat`, `-[[_: a]]` (#249).
+- A word behind a `[[_:]]` pause that opens a clause starts with a blank in the phoneme text, as in C: `[[_:]] cat` reads `_: k'at` (#249).
+- A typed switch back to the voice after a word of another language replaces the automatic switch, as in C: `yue` `cat[[_^_yue]]中` keeps the word end after `cat` and pauses in front of the switch and behind it (#249).
+- A length mark without a phoneme of its own lengthens the last pause or language switch before it, as in C: `en` `cat - [[:]]` reads `k'at_:_:_:`, not `k'at:_:_:`, and `ru` `cat [[:]]` reads `(en)k'at(base)(ru)` (#249).
+- A pause between two words replaces the copy of a lengthened consonant that starts the second word, as in C: `cmn` `cat [[s:a]]` reads `(en)k'a55t(cmn)_| sa55_|`, and `en` `cat [[s:a]]` with `-g 5` reads `k'at_ sa_` (#249).
 - An alias of `<sub>` that ends the clause after a word of another voice does not start a word, as in C: `hi` `α <sub alias="x y">y</sub>` reads `(el)'alfa(en)'Eksw'aI(hi)`, without a blank before `'Eks` (#249).
 - `--punct` joins a name that ends in a digit phoneme to the minutes after a colon: `--punct=$` reads `$:12` as `d'0l3 tw'Elv`, without "colon" (#249).
 - A lone combining mark behind a letter of another script is named: `de` `α` with U+0301 reads `(el)'alfa _:(en)a#kj'u:t_(de)` (#249).

@@ -677,7 +677,7 @@ const LENGTH_ONLY_ROWS: &[Row] = &[
         21464,
         0xdb2b_ae48_3215_a3fe,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "fr",
@@ -687,7 +687,7 @@ const LENGTH_ONLY_ROWS: &[Row] = &[
         21464,
         0xdb2b_ae48_3215_a3fe,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "es",
@@ -697,7 +697,7 @@ const LENGTH_ONLY_ROWS: &[Row] = &[
         22372,
         0x903d_1e17_951b_6090,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "pt",
@@ -707,7 +707,7 @@ const LENGTH_ONLY_ROWS: &[Row] = &[
         24188,
         0x5f76_6c6a_85b3_5acd,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "fr",

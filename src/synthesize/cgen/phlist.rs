@@ -397,14 +397,20 @@ impl<'a> ListBuilder<'a> {
     }
 
     /// Whether `c` opens a word directly behind a typed pause. C's `MakePhonemeList` starts a word at
-    /// every `sourceix`; no word end is written behind a pause that opens the clause.
+    /// every `sourceix`, also where the codes hold no word end. A syllabic or length mark opens no
+    /// word: C keeps it as a flag on the entry before it.
     fn follows_pause_word(&self, idx: usize, c: &PhonemeCode) -> bool {
         let pause = |p: &Ph| p.ph.typ == PH_PAUSE && p.switch_name.is_none();
         let mut before = self.list.iter().rev();
         let word = before.find(|p| p.source.is_some() || p.newword != 0 || !pause(p));
-        let opens = matches!(c.marker, None | Some(CodeMarker::LangSwitch(_)));
+        let flag = |k: &PhonemeCode| matches!(k.code, PHON_LENGTHEN | PHON_SYLLABIC);
+        let opens = match c.marker {
+            None => !flag(c),
+            Some(CodeMarker::LangSwitch(_)) => true,
+            Some(_) => false,
+        };
         let mut rest = self.codes.iter().skip(idx);
-        let sound = rest.find(|k| k.marker.is_none());
+        let sound = rest.find(|k| k.marker.is_none() && !flag(k));
         let typed = word.is_some_and(|p| pause(p) && p.source.is_some());
         opens && typed && sound.is_some_and(PhonemeCode::has_source)
     }
