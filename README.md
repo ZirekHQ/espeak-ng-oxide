@@ -321,7 +321,7 @@ cargo test --test bundled_data_selective --features bundled-data-en,bundled-data
 # 4) Preview publish order and ETA
 scripts/publish.sh
 
-# 5) Package every crate without uploading
+# 5) Build and size-check the unpublished crates without uploading
 scripts/publish.sh package
 
 # 6) Actual publish (when ready)

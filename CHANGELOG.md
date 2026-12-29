@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Releases log in to crates.io with Trusted Publishing instead of a stored
+  token (#73).
+- `release.yaml` publishes to crates.io in one job instead of up to five chained
+  ones (#75).
+- The publish job of `release.yaml` no longer builds the crates, so no build
+  script runs beside the crates.io login. The package check before it builds
+  them, and both jobs use the same Rust version (#341).
+- **Breaking:** the second field of `translate::Token::InlinePhonemes` is a `translate::PhonemeText` instead of a `bool`: `Input` for typed `[[ ]]` input, `Word` for a word of the text that C reads as phoneme input, `SpelledInput` for a word spelled by `<say-as>` that C reads as that input, and `Name` for the text-mark form of an announced name (#249).
+- **Breaking:** `translate::NumberGrammar` loses the public field `caps_plural` and gains `after_thousands`, and its field `ideographs` is a `translate::IdeographSplit` instead of a `bool`: replace `true` with `IdeographSplit::Always` and `false` with `IdeographSplit::Never` (#249).
+
+### Fixed
+
+- `scripts/publish.sh package` packages all unpublished crates in one call. It
+  failed for a new version, because the library needs data crates that are not
+  on crates.io yet (#341).
+- `scripts/publish.sh package` stops when a preflight check fails. It reported
+  the failure and still exited 0 (#341).
+- `capi/scripts/package.sh` on macOS: the library header has room for the
+  install name of a long prefix.
+- The words after `]]` are cut as in C's `TranslateClause`: word starts, pauses, dots, hyphens and apostrophes around a word that is still phoneme input follow C. `1[[]] 'AB cat` reads `w'0n_:_: ab k'at` (#249).
+- Empty brackets `[[]]` glued to a letter, digit, underscore, apostrophe or other phoneme text leave the next word as phoneme input: `b[[]] 12` reads `b'i: 1`. While the next word is phoneme input, a dash pauses only between two spaces or as a `--` pair, so `[[]] --- %5` reads `p3s'Ent f'aIv` (#249).
+- A rule after an unread digit run sees its digit, also when `[[ ]]` input or a tag stands between them: `[[]] १२ A cat` reads `A` by its letter name (#249).
+- A run of Devanagari digits in a voice without them gives a short pause after every second digit when blanks or the text's ends stand on both sides: `de` `१२` reads `_!`. A run glued to other text can still lack the pause, as in `१२-x` (#249).
+- A phoneme that a phoneme program deletes takes its word start along: `[[;t]] a` reads `t'eI`, without an extra blank (#249).
+- A word that mixes scripts is cut at C's places when it holds combining marks, Braille or Korean syllables, and in `yue`. Dotted letters of two alphabets are separate words: `bg` `ж.B` reads `Z'@ (en)b'i:(bg)` (#249).
+- `ar` reads each ideograph as a word of its own, as C does: `日本` reads `(cmn)z.i.51p'@214n(ar)` (#249).
+- A word starts behind a voice switch when C reuses the switch of the word before it, so the blank and the `-g` pause come after the switch: `ru` `aαb` reads `(en)'eI(el) 'alfa(en) b'i:(ru)` (#249).
+- `--punct` joins a name that ends in a digit phoneme to the minutes after a colon: `--punct=$` reads `$:12` as `d'0l3 tw'Elv`, without "colon" (#249).
+- A lone combining mark behind a letter of another script is named: `de` `α` with U+0301 reads `(el)'alfa _:(en)a#kj'u:t_(de)` (#249).
+- A Korean letter or syllable next to Braille is named "Hangul" and spelled by its parts, not named "Chinese" (#249).
+- In phoneme input `-` moves the stress before it to the previous sound, and `:` after `-` at the start of a word lengthens nothing: `cat [[,-x]]` reads `k'a,t- x`, `[[-:a]]` reads `'a` (#249).
+- A phoneme word of stress marks only leaves the pause of an embedded command to the next silent word (#249).
+- A hyphen after an apostrophe is read as minus before a number: `b '- 12` reads `b'i:_:_: m'aIn@s tw'Elv` (#249).
+
+## [0.3.0] - 2026-12-28
+
 ### Added
 
 - The `parity` workflow compares every pull request that changes more than documentation with its base, and `main` with its state of a week earlier every night (#185). `parity.py run --shard I/N` and `check.py --shard I/N` split the rows and the golden languages over runners.
@@ -34,13 +72,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/parity/parity.py run` saves the C and `base` outputs and reuses them on a rerun, running both again where `new` differs from `base`; `--fresh` discards them (#174).
 - **Breaking:** `synthesize::tempo::change_tempo` and `change_pitch` run `libsonic`, the Rust port of the Sonic library that espeak-ng links, instead of an in-tree overlap-add. Both return `Result` and fail with the new `Error::PostFx` for a sample rate outside 1000–500000 Hz. `with_post_tempo` and `with_post_pitch` output changes with it.
 - **Breaking:** `synthesize::VoiceParams`, `MarkupSynthesis`, `synthesize::cgen::voice::LangSynth` and `translate::LangOptions` gain public fields for intonation state; downstream code that builds them with a struct literal naming every field must add the new ones. `VoiceParams` also gains `rate_after_voice` (`false` by default). A `<voice>` inside markup now drops the intonation group `SetParameter(INTONATION)` set for the previous voice, as C's `DoVoiceChange` does.
-- **Breaking:** `translate::Token::InlinePhonemes` gains a `translate::PhonemeText` field: `Input` for typed `[[ ]]` input, `SpelledInput` for a word spelled by `<say-as>` that C reads as that input, and `Name` for the text-mark form of an announced name, so a construction or a one-field match needs the second field (#179).
+- **Breaking:** `translate::Token::InlinePhonemes` gains a `bool` field, `true` for the text-mark form of an announced name and `false` for typed `[[ ]]` input, so a construction or a one-field match needs the second field (#179).
 - **Breaking:** `translate::LangOptions` gains the public field `switched_gaps`, so a struct literal of it needs the field (`..LangOptions::default()` keeps the rest) (#222).
 - **Breaking:** `translate::Token` gains the variant `Unwritten`, and `readclause::SourceClause` gains the field `mark`, the punctuation character that ended the clause (#104).
 - **Breaking:** `translate::default_data_dir` returns a `PathBuf`, and `dictionary::rules::translate_rules_phdata` and `translate_rules_ext` take `expect_verb`.
 - **Breaking:** `translate::ssml_driver::SsmlSettings` gains the public fields `volume`, `pitch` and `range` (#199), `MarkupSynthesis` gains `replace_lines` (#82), and `synthesize::cgen::phlist::Ph` gains `held_stress` (#201), so struct literals of these types no longer compile without them.
 - **Breaking:** `translate::NumberGrammar` gains the public field `ideographs`, so a struct literal of it needs the field (`..NumberGrammar::default()` keeps the rest). `tokenize` and the default grammar no longer split ideographs into words; pass `NumberGrammar { ideographs: true, ..NumberGrammar::default() }` to `tokenize_opts` for that (#3).
-- **Breaking:** `translate::NumberGrammar` gains the public field `dotless_i`, so a struct literal of it needs it (`..NumberGrammar::default()` keeps the rest) (#259).
+- **Breaking:** `translate::NumberGrammar` gains the public fields `dotless_i` and `caps_plural`, so a struct literal of it needs them (`..NumberGrammar::default()` keeps the rest) (#259).
 - **Breaking:** `translate::WordResult` gains the public field `switched_word` and `dictionary::rules::RulesResult` gains `buffer`, so struct literals of them need the field (#8).
 - **Breaking:** `MarkupSynthesis` gains the public fields `ending_voice` and `clause_voices`, so a struct literal of it needs them (#260).
 - **Breaking:** `translate::PosExpect` gains the public fields `clause_end_words`, `defer_alt`, `replacement_depth` and `first_word_only`, and `translate::ssml_driver::SsmlSettings` gains `embedded_speed`. Struct literals of them need the fields; `..PosExpect::default()` keeps the rest of a `PosExpect` (#249, #280).
@@ -64,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- The crates.io publish job runs in the `publish` environment, so its token can be limited to `main` (#73).
 - Sound icons and SSML `<audio src>` read only regular files of at most 16 MiB with a sample rate of 4 to 384 kHz, and one table holds at most 32 Mi decoded samples. A refused clip is treated like a missing one, so the text inside the tag is spoken. One render plays at most 32 Mi sound-icon samples; an `<audio>` or punctuation icon that no longer fits is skipped, without the `<audio>` fallback text. One render also stops opening sound files after reading 256 MiB. `synth_streaming_texts` with punctuation icons or post-processing renders each text on its own; with markup alone all texts form one render. A WAV with an oversized chunk length no longer hangs or panics on 32-bit targets. The public `ClauseExtras` struct gains an `icon_budget` field. On Unix the library now depends on the `libc` crate in every build.
 
 ### Fixed
@@ -89,7 +128,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An emphasized word with `$alt` or `$alt2` keeps the vowel the rules chose, as in C: Italian `<emphasis>somma</emphasis>` reads `s'Omma`, not `s'omma`. For the other words the vowel change now follows end-of-clause stress, and it also reaches the words before an abbreviation such as `dr.` (#226).
 - `-v mn`, `-v Mongolian` and `<voice name="mn">` select the voice `xgn/mn`, as C's `espeak_ng_SetVoiceByName` does, not the voice `xgn/mn-f` (Ankhmaa). `-v Ankhmaa` still selects `xgn/mn-f`. A voice file that sets `dictrules` and has no dictionary under its own file name uses its language's dictionary (#277).
 - An English word in `cmn`, `zh` or `cmn-Latn-pinyin` text has the same length as in C. The port now reads the tone that C's `CalcPitches_Tone` gives each of its syllables from the voice's table. It used to read that tone from the English table as an extra vowel (#276).
-- A run of Devanagari digits in a voice without them gives a short pause after every second digit, as in C, when blanks or the text's ends stand on both sides: `de` `१२` reads `_!`. A run that the dictionary lists is read from the list. A run glued to other text can still lack the pause, as in `१२-x` (#249). A phoneme that a phoneme program deletes takes its word start along, so `[[;t]] a` reads `t'eI`, without an extra blank (#249).
 - Dictionary rules read a Devanagari digit as a digit, as C's `IsDigit` does, and no longer an Arabic-Indic one. A word handed to another language reads such a digit before it: `ko` `.१a x` spells the `a` (#249).
 - A one-letter word that a voice hands to another language is read as a word when the next word starts with a letter of the same alphabet, as C's `TranslateWord3` does. `mn`, `yue` and `cmn` now read `a a` as `a# 'eI`, not `'eI 'eI`. A hyphen between a mark and a letter joins their words, as in C's `TranslateClause`, so `b +-a` reads `b'i: pl'Vs'eI` (#224).
 - A voice whose file declares a longer language than the name that selects it, such as `chr` (`lang/iro/chr`, language `chr-US-Qaaa-x-west`), takes its settings from that file, as C's `LoadVoice` does. `chr` now pauses after every word as its `words 2 1` asks (#223).
@@ -110,7 +148,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In `[[ ]]` input, a `_^_<table>` switch selects only that phoneme table and keeps it up to the clause end, as C's `SwitchLanguage` does. Later phoneme words and text words read that table for stress, `;` linking, phoneme programs and the clause tonic. A code missing from the table becomes a schwa, as in `SetWordStress`. A dash after a vowel is no pause for stress: `[[a -]] the [[e]]` stresses `e`. A `-g` word gap now follows each phoneme word, and a word break inside a word takes a gap only when a sound follows it. A `-` or `:` with no phoneme before it takes no gap: `[[-||a ]] the`. The pause of a bracket counts as a phoneme, so `( [[- o]]` takes one. A `-g` gap also follows a word that switched language. None comes inside a hyphenated word such as `cat-cat`, nor before a symbol that `--punct` names at the clause end, such as `cat %`. A gap follows the pause of a bracket or quote that opens the clause, as in `( cat` and `"cat"`, except before `<sub>` alias text and in `(-cat`. A clause that holds only tags takes one gap. Voicing assimilation and phoneme programs read across `-g` gaps, as in C (`без кота` in `uk`, `[[_^_de]] dog cat` in `en`). `_^_base` names table 0, which C does not take as a switch. A switch keeps its table after the caller changes `dict_condition` or `exact_table` (#254; `_^_pt` in the `pt` voice still selects `pt-pt`).
 - When `]]` follows a blank, the next word stays phoneme input unless it holds a lower-case letter, as in C's `TranslateClause`: `[[ a ]] IV` reads the phonemes `iv`, and digits, capitals, an English plural `s` and a hyphen join follow C (#259).
 - A word of symbols after `]]` and a blank is phoneme input too: `[[ a ]] %5` reads `a` and `five`. After `_`, an apostrophe or a spaced or doubled dash, the next word can still be phoneme input. A phoneme word counts as a word with or without a sound, so an apostrophe or dash before it keeps its pause: `[[ a ]] '5` reads `'a_:_:`. A single dash right after `]]` is a phoneme word of its own, so the next word reads as text: `[[% ]]- %` reads `p3s'Ent`. A symbol word right before `[[` joins that phoneme text: `[[a ]]*[[@]]` reads `a *@`. The symbol word takes non-ASCII symbols too, and clause marks while the clause has no letter or digit: `[[]] !( a`. A `-` before a letter ends it: `[[]] (-cat` reads `k'at`. A last clause whose only words are phoneme input that gives no sound, such as `[[%]]` or `[[]]%`, keeps its end pause (#262).
-- Empty brackets `[[]]` glued to a letter, digit, underscore, apostrophe or other phoneme text now leave the next word as phoneme input, as in C: `b[[]] 12` reads `bˈiː 1`. That also holds into a `say-as` section. While the next word is phoneme input, a dash pauses only between two spaces or as a `--` pair, so `[[]] --- %5` reads `p3s'Ent f'aIv`, and a second dot starts its own word. A word of capitals or digits after `]]` keeps C's word starts and pauses: `1[[]] 'AB cat` reads `w'0n_:_: ab k'at`. A rule after an unread digit run sees its digit, also when `[[ ]]` input or a tag stands between them, so `[[]] १२ A cat` reads `A` by its letter name (#249).
 - A clause places its tonic once, after the words of every language in it are joined, as C's `CalcPitches` does: `ru` `дом he` stresses `дом`, and `the he` stresses `the`. A hyphen joins the words around an empty `[[ ]]`, so `dog-[[]]t` keeps one language switch in `ru`, and a span that opens with a dash joins the word before it: `hello [[- a]]` reads `h@l'oU a` (#249).
 - A dictionary phrase marked `$atend` applies when its last word ends the clause, as in C's `LookupDict2`, also before trailing marks and inside a run of words that switched language (#249).
 - The last word of a clause is found as in C's `TranslateClause`, which steps back over ASCII brackets and quotes only. The stress and length of the last word change before a closing bracket, quote or apostrophe (es `a)`, fr `a'`, en `I know this “`), before a silent symbol such as `「`, and for an abbreviation such as `see Dr). Smith` (#239).
@@ -288,8 +325,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The library no longer reads the debugging variables `ESPEAK_DEBUG_RULES`, `ESPEAK_RS_DEBUG_STRESS`, `ESPEAK_RS_SPDUMP` and `ESPEAK_RS_DUMP_FRAMES`, so it prints nothing and writes no file on their account. `scripts/dump_c_frames.sh` and `scripts/compare_frames.py`, which compared the frame dumps, are removed.
 - `scripts/publish_all_crates.py`; publish with `scripts/publish.sh` (#148).
 - English no longer reads `8x10` as "eight by ten", `2^10` as "two to the power of ten" or `1980s` as "nineteen eighties". These readings were not in C. The text now reads as C reads it ("eight ex ten", "two ten", "nineteen hundred and eighty z"), and word events and `text_to_ipa_words` follow (#231).
-
-## [0.3.0] - 2026-12-01
 
 ### Added
 

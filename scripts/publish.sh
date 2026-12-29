@@ -19,7 +19,7 @@
 # index is skipped, so re-running after a failure costs nothing.
 #
 #   ./scripts/publish.sh                 # plan: preflight + order + ETA
-#   ./scripts/publish.sh package         # offline `cargo package` of each crate
+#   ./scripts/publish.sh package         # `cargo package` of the unpublished crates
 #   ./scripts/publish.sh publish         # the real thing
 #
 set -euo pipefail
@@ -72,7 +72,8 @@ usage() {
 
 Modes:
   plan               preflight checks, publish order, ETA (default; no writes)
-  package            `cargo package` every crate offline, verifying it builds
+  package            build and size-check every unpublished crate in one
+                     `cargo package` call; uploads nothing
   publish            publish for real, paced against the rate limits
 
 Selection:
@@ -205,10 +206,101 @@ for name in order:
 '
 }
 
+# ----------------------------------------------------- trusted publishing --
+
+TOKEN_URL=https://crates.io/api/v1/trusted_publishing/tokens
+TOKEN_LIFETIME_SECS=1800        # crates.io's limit, not a setting
+TOKEN_REFRESH_SECS=${TOKEN_REFRESH_SECS:-900}
+TOKEN_RETRY_SECS=${TOKEN_RETRY_SECS:-10}
+TOKEN_ISSUED=0
+TRUSTED=0
+if [[ -z "${CARGO_REGISTRY_TOKEN:-}" && -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]]; then
+    TRUSTED=1
+fi
+# cargo runs build scripts and tests, which must not inherit the job's GitHub identity.
+export -n ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN
+
+# Prints a string field of the JSON object on stdin; fails unless it is non-empty ASCII without spaces.
+json_field() {
+    local field=$1
+    python3 -I -c 'import json, re, sys
+value = json.load(sys.stdin)[sys.argv[1]]
+print(value) if re.fullmatch(r"[\x21-\x7e]+", value) else sys.exit(1)' "$field" 2>/dev/null
+}
+
+# The error text of a crates.io response. Never the response itself: it can hold a token.
+refusal_reason() {
+    python3 -I -c 'import json, sys
+print("; ".join(e["detail"] for e in json.load(sys.stdin)["errors"]))' 2>/dev/null || echo "no reason given"
+}
+
+# crates.io accepts each GitHub identity token once, so every exchange requests a new one.
+exchange_token() {
+    local jwt response token
+    jwt=$(printf 'Authorization: bearer %s\n' "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" \
+        | curl -sS --fail --max-time 30 -H @- "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=crates.io" \
+        | json_field value) || { warn "GitHub gave no identity token"; return 1; }
+    if ! response=$(printf '{"jwt":"%s"}' "$jwt" | curl -sS --fail-with-body --max-time 30 \
+        -H 'Content-Type: application/json' --data @- "$TOKEN_URL"); then
+        warn "the crates.io login failed: $(refusal_reason <<<"$response")"
+        return 1
+    fi
+    token=$(json_field token <<<"$response") || { warn "crates.io sent no usable token"; return 1; }
+    printf '::add-mask::%s\n' "$token"
+    TOKEN_ISSUED=$(now)
+    export CARGO_REGISTRY_TOKEN="$token"
+}
+
+revoke_token() {
+    local token=$1
+    printf 'Authorization: Bearer %s\n' "$token" \
+        | curl -sS --fail --max-time 30 -X DELETE -H @- "$TOKEN_URL" \
+        || warn "could not revoke the crates.io token; it ends by itself after 30 minutes"
+}
+
+# Tries the login 3 times. Returns RC_DEFERRED when a retry would overrun --max-runtime.
+log_in() {
+    local attempt=1 wait
+    until exchange_token; do
+        [[ "$attempt" -lt 3 ]] || return 1
+        wait=$((attempt * TOKEN_RETRY_SECS))
+        out_of_time "$(( $(now) + wait ))" && return "$RC_DEFERRED"
+        sleep "$wait"
+        attempt=$((attempt + 1))
+    done
+}
+
+# True when the current token outlasts one verify build and upload.
+token_covers_upload() {
+    local age=$(( $(now) - TOKEN_ISSUED ))
+    [[ $((age + VERIFY_MARGIN_SECS + EST_PUBLISH_SECS)) -lt "$TOKEN_LIFETIME_SECS" ]]
+}
+
+# Replaces a token older than TOKEN_REFRESH_SECS, or keeps it if the login fails and it still
+# covers an upload. No-op unless TRUSTED.
+refresh_token() {
+    local previous=${CARGO_REGISTRY_TOKEN:-} issued=$TOKEN_ISSUED rc=0
+    [[ "$TRUSTED" -eq 1 && $(( $(now) - issued )) -ge "$TOKEN_REFRESH_SECS" ]] || return 0
+    log_in || rc=$?
+    if [[ "$rc" -eq 0 ]]; then
+        [[ "$issued" -eq 0 ]] || revoke_token "$previous"
+    elif token_covers_upload; then
+        warn "the crates.io login failed; keeping the current crates.io token"
+    else
+        [[ "$rc" -eq "$RC_DEFERRED" ]] || err "Trusted Publishing gave no crates.io token"
+        return "$rc"
+    fi
+}
+
+clean_up() {
+    rm -rf "$INDEX_CACHE"
+    [[ "$TOKEN_ISSUED" -eq 0 ]] || revoke_token "$CARGO_REGISTRY_TOKEN"
+}
+
 # --------------------------------------------------------------- the index --
 
 INDEX_CACHE=$(mktemp -d "${TMPDIR:-/tmp}/publish-index.XXXXXX")
-trap 'rm -rf "$INDEX_CACHE"' EXIT
+trap clean_up EXIT
 
 # crates.io sparse-index layout: 1/x, 2/xy, 3/x/xyz, else xx/yy/name.
 index_path() {
@@ -427,11 +519,13 @@ check_patch_section() {
 check_credentials() {
     if [ -n "${CARGO_REGISTRY_TOKEN:-}" ]; then
         ok "registry token from CARGO_REGISTRY_TOKEN"
+    elif [[ "$TRUSTED" -eq 1 ]]; then
+        ok "registry token from crates.io Trusted Publishing"
     elif [ -f "${CARGO_HOME:-$HOME/.cargo}/credentials.toml" ] \
       || [ -f "${CARGO_HOME:-$HOME/.cargo}/credentials" ]; then
         ok "registry token from cargo credentials file"
     else
-        pf_fail "no crates.io credentials; run 'cargo login' or set CARGO_REGISTRY_TOKEN"
+        pf_fail "no crates.io credentials; run 'cargo login', set CARGO_REGISTRY_TOKEN, or give the job 'id-token: write'"
     fi
 }
 
@@ -530,6 +624,7 @@ publish_one() {
         out_of_time "$(next_slot "$kind")" && return "$RC_DEFERRED"
         throttle "$kind"
         [ "$attempt" -gt 1 ] && info "retry $attempt/$MAX_RETRIES"
+        refresh_token || return "$?"
         log "  \$ ${cmd[*]}"
 
         set +e
@@ -606,33 +701,31 @@ publish_one() {
 
 MAX_CRATE_BYTES=${MAX_CRATE_BYTES:-10485760}   # crates.io hard limit
 
-package_one() {
-    local name=$1 version=$2 out rc crate bytes
-    log "  \$ cargo package -p $name --allow-dirty"
-    set +e
-    out=$(cargo package -p "$name" --allow-dirty 2>&1 </dev/null)
-    rc=$?
-    set -e
-    [ -n "$LOG_FILE" ] && printf '%s\n' "$out" >>"$LOG_FILE"
-    if [ "$rc" -ne 0 ]; then
-        printf '%s\n' "$out" >&2
+# One call for all pending crates: cargo then resolves a new version of a data crate from the
+# workspace, where a separate call for the library finds it only on crates.io.
+package_all() {
+    local pending=$1 name args=()
+    while IFS=$'\t' read -r name _; do args+=(-p "$name"); done <"$pending"
+    cargo package "${args[@]}" --allow-dirty </dev/null
+}
+
+cargo_target_dir() {
+    cargo metadata --format-version 1 --no-deps </dev/null \
+        | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])'
+}
+
+# crates.io refuses an oversized upload through the CDN as an opaque 503.
+check_crate_size() {
+    local name=$1 version=$2 crate="$3/package/$1-$2.crate" bytes
+    [ -f "$crate" ] || { err "$crate is missing, so its size is unknown"; return 1; }
+    bytes=$(wc -c <"$crate")
+    if [ "$bytes" -gt "$MAX_CRATE_BYTES" ]; then
+        err "$name $version packages to $(mb "$bytes"), over the $(mb "$MAX_CRATE_BYTES") crates.io limit"
+        err "  largest paths:"
+        tar tzvf "$crate" 2>/dev/null | sort -k3 -rn | head -5 | sed 's/^/      /' >&2 || true
         return 1
     fi
-
-    # Checking the size here is the whole point of packaging before publishing:
-    # crates.io refuses an oversized upload through the CDN as an opaque 503.
-    crate="$ROOT/target/package/$name-$version.crate"
-    if [ -f "$crate" ]; then
-        bytes=$(stat -f%z "$crate" 2>/dev/null || stat -c%s "$crate" 2>/dev/null || echo 0)
-        if [ "$bytes" -gt "$MAX_CRATE_BYTES" ]; then
-            err "$name $version packages to $(mb "$bytes"), over the $(mb "$MAX_CRATE_BYTES") crates.io limit"
-            err "  largest paths:"
-            tar tzvf "$crate" 2>/dev/null | sort -k3 -rn | head -5 | sed 's/^/      /' >&2
-            return 1
-        fi
-        info "    $(mb "$bytes")"
-    fi
-    return 0
+    ok "$name $version: $(mb "$bytes")"
 }
 
 # -------------------------------------------------------------------- main --
@@ -652,8 +745,8 @@ check_data_freshness
 check_tests
 log ""
 
-if [ "$preflight_failed" -gt 0 ] && [ "$MODE" = publish ]; then
-    die "$preflight_failed preflight check(s) failed; refusing to publish"
+if [ "$preflight_failed" -gt 0 ] && [ "$MODE" != plan ]; then
+    die "$preflight_failed preflight check(s) failed; refusing to $MODE"
 fi
 
 # Build the work list, classifying each crate as new / existing / done.
@@ -733,18 +826,24 @@ fi
 if [ "$MODE" = package ]; then
     log ""
     log "${B}Packaging${R}"
+    target_dir=$(cargo_target_dir) || { rm -f "$PENDING"; die "cargo metadata failed"; }
+    package_all "$PENDING" || { rm -f "$PENDING"; die "cargo package failed"; }
     failed=0
     while IFS=$'\t' read -r name version kind; do
-        log "- $name $version"
-        if package_one "$name" "$version"; then ok "packaged $name"; else err "failed to package $name"; failed=$((failed + 1)); fi
+        check_crate_size "$name" "$version" "$target_dir" || failed=$((failed + 1))
     done <"$PENDING"
     rm -f "$PENDING"
     log ""
     [ "$failed" -eq 0 ] && { ok "all crates package cleanly"; exit 0; }
-    die "$failed crate(s) failed to package"
+    die "$failed crate(s) failed the size check"
 fi
 
 # ---- publish -----------------------------------------------------------------
+
+if [[ "$TRUSTED" -eq 1 && "$NEW_COUNT" -gt 0 ]]; then
+    rm -f "$PENDING"
+    die "Trusted Publishing cannot create a crate; publish the $NEW_COUNT new one(s) with a token first (see PUBLISHING.md)"
+fi
 
 log ""
 if ! confirm "Publish $PENDING_COUNT crate(s) to crates.io? This cannot be undone."; then

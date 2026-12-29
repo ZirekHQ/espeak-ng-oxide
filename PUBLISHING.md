@@ -18,7 +18,7 @@ hand. It resolves the order from `cargo metadata`:
 
 ```bash
 ./scripts/publish.sh                  # plan: preflight, order, ETA. No writes.
-./scripts/publish.sh package          # cargo package every crate, offline
+./scripts/publish.sh package          # build and size-check the unpublished crates. No upload.
 ./scripts/publish.sh publish          # the real thing
 ```
 
@@ -34,8 +34,8 @@ crates.io meters publishing in two separate buckets:
 The script paces itself with a GCRA token bucket, one per bucket, so it spends
 the burst immediately and then settles into the sustained rate. Time spent
 building and uploading counts against the interval, so the verification step is
-effectively free. A full release of ~100 crates takes a little over an hour;
-`plan` mode prints the estimate up front.
+effectively free. A full release of 126 new versions takes about 1h40m; `plan`
+mode prints the estimate up front.
 
 If crates.io returns 429 anyway — most often because an earlier run already
 drained the bucket — the script parses the `try again after <timestamp>` out of
@@ -67,26 +67,26 @@ A failed crate stops the run and prints the exact resume command:
 ```
 
 `--max-runtime SECS` stops cleanly before a publish would overrun the budget and
-exits 75. `release.yaml` chains five `publish-crates.yaml` chunks of 5h30m each,
-so the first release (about 19h for 126 new names) fits GitHub's 6h job cap.
-The budget also holds back a cold verify build (`VERIFY_MARGIN_SECS`, 600) and the
-index wait (`INDEX_TIMEOUT`, 300), so a chunk stops about 15 minutes early.
-Each chunk resumes where the last stopped and reports `remaining`; the next chunk
-is skipped when none is left. The last chunk fails if crates remain.
-If a release run is cancelled part-way, re-run the failed jobs. To lift the limit
-instead, ask help@crates.io for a new-crate rate increase.
+exits 75. The `crates` job of `release.yaml` sets 5h30m, because GitHub caps a job
+at 6h; a full release needs about 1h40m. The budget also holds back a cold verify
+build (`VERIFY_MARGIN_SECS`, 600, also with `--no-verify`) and the index wait
+(`INDEX_TIMEOUT`, 300), so the job stops about 15 minutes early. It fails if crates
+remain.
+If that happens, or a release run is cancelled part-way, re-run the failed jobs:
+the new attempt skips the published crates.
 
 Progress is appended to `target/publish-state.tsv` and the full cargo output to
 `target/publish-logs/<timestamp>.log`.
 
 ### Preflight
 
-`publish` mode refuses to start unless these pass (`plan` reports them but does
-not abort):
+`package` and `publish` refuse to start unless these pass (`plan` reports them but
+does not abort). `package` needs no credentials and skips that check:
 
 - the working tree is clean (or `--allow-dirty`)
 - `[patch.crates-io]` is absent from the root `Cargo.toml`
-- crates.io credentials are available
+- crates.io credentials are available: `CARGO_REGISTRY_TOKEN`, a `cargo login`,
+  or Trusted Publishing in a GitHub Actions job with `id-token: write`
 - `python3` is 3.11 or later, because the data ownership check reads the crate
   manifests with `tomllib`
 - **every data crate matches `espeak-ng-data/`**, each file there belongs to
@@ -121,7 +121,9 @@ and prints the `--from` command to pick up where it left off.
 1. Remove the `[patch.crates-io]` section from the root `Cargo.toml`.
 2. Confirm the `version` numbers in `[dependencies]` for the data crates
    match the versions just published.
-3. Run `cargo package -p espeak-ng-oxide` to verify the package is valid.
+3. Run `./scripts/publish.sh package` to verify the packages. It packages all
+   unpublished crates in one `cargo package` call: `cargo package -p espeak-ng-oxide`
+   alone fails until the new data crates are on crates.io.
 
 ## Versioning
 
@@ -151,18 +153,52 @@ Releases run from GitHub Actions, in two workflows:
    PR. Merging that PR is the release decision.
 2. **Release** (`release.yaml`) runs when the bump commit lands on `main`. It
    first runs the CI jobs of `ci.yml` and the golden ratchets of `golden.yml`
-   on that commit, and a failure of either stops the release before the tag. It then tags `vX.Y.Z`, runs `scripts/publish.sh package` for every crate and builds
-   the C library, then publishes to crates.io with `scripts/publish.sh publish`
-   and creates the GitHub Release with the `libespeak-ng` tarball.
+   on that commit, and a failure of either stops the release before the tag. It then
+   tags `vX.Y.Z`, builds the unpublished crates with `scripts/publish.sh package` and
+   builds the C library. Then it publishes to crates.io with
+   `scripts/publish.sh publish --no-verify`, so the job that holds the crates.io
+   login builds nothing, and creates the GitHub Release with the `libespeak-ng`
+   tarball.
 
 To release a version already in `Cargo.toml` (no bump PR), run **Prepare
 release** with `new_tag=vX.Y.Z`. That path needs approval on the `release`
 environment and honours `dry_run`.
 
-The repository needs a `CARGO_REGISTRY_TOKEN` secret and a `release`
-environment. A crates.io Trusted Publishing token would expire during the
-~1 hour publish, so the workflow uses a token. `RELEASE_PR_TOKEN` (a PAT or App
-token) is optional; without it the bump PR gets no CI run.
+The repository needs two environments, both limited to `main`:
+
+- `release`, with reviewers, approves the `new_tag` path.
+- `publish`, without reviewers, is the environment that crates.io accepts
+  publishes from. A reviewer here would hold every release after its tag exists.
+
+No crates.io token is stored. The publish job logs in with
+[Trusted Publishing](https://crates.io/docs/trusted-publishing): `publish.sh`
+exchanges the job's GitHub identity for a crates.io token that lasts 30 minutes.
+Before an upload it replaces a token older than 15 minutes, and keeps the old one
+if the login fails while the old one still covers the upload. It revokes each
+token it replaces and the last one when it exits. If that fails, the token ends
+by itself.
+
+Every crate needs two GitHub publishers on crates.io, both with the repository
+`ZirekHQ/espeak-ng-oxide` and the environment `publish`:
+
+- workflow `release.yaml`, for a release that starts from a merged bump PR
+- workflow `prepare-release.yaml`, for the `new_tag` path
+
+Both are needed because crates.io compares the workflow that started the run, not
+the one that holds the publish job. `publish.sh` does not check the publishers: an
+upload of a crate without one fails after the crates before it are published. Add
+the publisher, then re-run the failed jobs.
+
+Trusted Publishing cannot create a crate, and `publish.sh` refuses to start when
+a crate name is new. To add a data crate, before the release that includes it:
+
+1. From a local checkout, publish it with a token that has the `publish-new`
+   scope, at a lower version than the release will use. The release skips a
+   version that is already on crates.io, even if its content differs.
+2. Add both publishers.
+
+`RELEASE_PR_TOKEN` (a PAT or App token) is optional; without it the bump PR gets
+no CI run.
 
 ## Crate sizes (compressed `.crate` files)
 
