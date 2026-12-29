@@ -49,6 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Korean letter or syllable next to Braille is named "Hangul" and spelled by its parts, not named "Chinese" (#249).
 - In phoneme input `-` moves the stress before it to the previous sound, and `:` after `-` at the start of a word lengthens nothing: `cat [[,-x]]` reads `k'a,t- x`, `[[-:a]]` reads `'a` (#249).
 - A `[[_^_name]]` switch that names no phoneme table also repeats a word of an earlier `[[ ]]`, as in C: `[[a]] [[_^_zz]]` reads `a 'a` (#249).
+- A `[[_^_name]]` switch that names no phoneme table carries the pause of a tag before it, as in C: `<mark name="m"/>[[_^_zz]] cat` reads `_| k'at`, not `k'at` (#249).
+- The first word of a clause keeps its word start behind the pause that opens the clause, as in C: `vi` `[[-]] <say-as interpret-as="characters">ab` reads `_:_:_|,a:1_|b'e7_!_|` (#249).
+- A word behind a language switch that opens the clause keeps the space before it, as in C: `[[_^_fr]] (cat` reads `(fr)_:_: k'at`, not `(fr)_:_:k'at` (#249).
+- `||` inside a phoneme word gives one word break and one `-g` gap: `[[a||a _^_fr a]]` with `-g 5` reads `a_ a_ (fr)_ 'a_` (#249).
+- Mandarin, Cantonese and Vietnamese put their short pause behind a language switch without a word, as in C: `yue` `[[_^_fr]]` reads `(fr)_|`, not `(fr)` (#249).
 - A phoneme word of stress marks only leaves the pause of an embedded command to the next silent word (#249).
 - A hyphen after an apostrophe is read as minus before a number: `b '- 12` reads `b'i:_:_: m'aIn@s tw'Elv` (#249).
 

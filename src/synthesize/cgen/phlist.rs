@@ -426,6 +426,7 @@ impl<'a> ListBuilder<'a> {
             CodeMarker::LangSwitch(lang) => self.switch_language(idx, lang),
             CodeMarker::SyllabicAfterVowel(before) => self.lower_vowel(*before),
             CodeMarker::Syllabic => self.syllabify_last(),
+            CodeMarker::ClauseStart => self.start_word(),
             _ => {}
         }
     }

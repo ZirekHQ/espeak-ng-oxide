@@ -8129,12 +8129,31 @@ fn drop_word_breaks_from(codes: &mut Vec<PhonemeCode>, from: usize) {
     }
 }
 
+/// Where the clause start stands that only breaks and markers follow.
+fn trailing_clause_start(codes: &[PhonemeCode]) -> Option<usize> {
+    let silent = |c: &PhonemeCode| c.is_boundary || c.marker.is_some();
+    let behind_sound = (codes.iter().rposition(|c| !silent(c))).map_or(0, |at| at + 1);
+    (codes.iter().skip(behind_sound))
+        .position(|c| c.marker == Some(CodeMarker::ClauseStart))
+        .map(|at| behind_sound + at)
+}
+
+fn clause_start_code() -> PhonemeCode {
+    PhonemeCode {
+        marker: Some(CodeMarker::ClauseStart),
+        ..Default::default()
+    }
+}
+
 /// Whether the codes since the last clause boundary are nothing but the pauses
-/// of a bracket, which belong to the word that follows. Markers, syllabic
-/// marks and `-g` gaps do not count.
+/// of a bracket, which belong to the word that follows. A switch that is a word of its own is
+/// spoken; other markers, syllabic marks and `-g` gaps are ignored.
 fn only_pauses_since_clause_start(codes: &[PhonemeCode]) -> bool {
     let entry = |&(at, c): &(usize, &PhonemeCode)| {
-        c.marker.is_none() && !in_syllabic_mark(codes, at) && !letters::in_inserted_gap(codes, at)
+        c.own_word
+            || c.marker.is_none()
+                && !in_syllabic_mark(codes, at)
+                && !letters::in_inserted_gap(codes, at)
     };
     let mut spoken = (codes.iter().enumerate().rev())
         .filter(entry)
@@ -9131,8 +9150,9 @@ fn opening_silent_words(
 
 /// C gives a word with no phonemes a very short pause when an embedded command is attached to
 /// it (translate.c:649); the pause already in an emphasized word's phonemes serves instead.
-/// A bracket keeps its empty entry, whose pause the renderer builds. A `[[ ]]` span whose first
-/// word encodes to nothing takes the pause as its phonemes; a lone stress mark encodes to a code.
+/// A bracket keeps its empty entry, whose pause the renderer builds. A `[[ ]]` span carries the
+/// pause when its first word encodes to nothing or switches to an unknown table; phonemes the
+/// entry has already stay as they are. A lone stress mark encodes to a code.
 /// The returned mask marks every word carrying such a pause.
 fn carry_embedded_in_silent_words(
     tokens: &[Token],
@@ -9166,8 +9186,11 @@ fn carry_embedded_in_silent_words(
         let empty_phoneme_word = entry.phonemes.is_empty()
             && matches!(tokens.get(ix), Some(Token::InlinePhonemes(p, _))
                 if p.split_whitespace().next().is_some_and(|w| parse_inline_phonemes(w, phdata).is_empty()));
-        if empty_phoneme_word && carries(ix) {
-            entry.phonemes = vec![crate::phoneme::PHON_PAUSE_VSHORT];
+        let unknown_switch = opens_with_unknown_switch(tokens, ix, phdata);
+        if (empty_phoneme_word || unknown_switch) && carries(ix) {
+            if entry.phonemes.is_empty() {
+                entry.phonemes = vec![crate::phoneme::PHON_PAUSE_VSHORT];
+            }
             if let Some(carry) = embedded_carries.get_mut(ix) {
                 *carry = true;
             }
@@ -9186,6 +9209,23 @@ fn carry_embedded_in_silent_words(
         }
     }
     embedded_carries
+}
+
+/// Whether the token at `ix` is phoneme input that opens with a `_^_name` switch to a table that
+/// does not exist, and no word stands before it that C repeats there.
+fn opens_with_unknown_switch(tokens: &[Token], ix: usize, phdata: &PhonemeData) -> bool {
+    let Some(Token::InlinePhonemes(content, _)) = tokens.get(ix) else {
+        return false;
+    };
+    let name = (content.split_whitespace().next()).and_then(|w| w.strip_prefix("_^_"));
+    let unknown = |name: &str| {
+        let table = phdata.find_table(&name.to_ascii_lowercase());
+        !table.is_ok_and(|ix| ix > 0)
+    };
+    let no_word = |t: &Token| {
+        matches!(t, Token::Space | Token::Embedded(_) | Token::WordJoin) || is_underscore(t)
+    };
+    name.is_some_and(unknown) && tokens.iter().take(ix).all(no_word)
 }
 
 /// Whether the token is a phoneme word of only stress marks, word breaks (`||`), lengtheners
@@ -17110,6 +17150,16 @@ fn end_word_code() -> PhonemeCode {
     }
 }
 
+/// The codes of one phoneme word with each inner `||` as one word break. A `||` at either end adds
+/// nothing to the break that stands there already.
+fn with_inner_breaks(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
+    codes
+        .split(|c| c.marker.is_none() && c.code == crate::phoneme::PHON_END_WORD)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(&end_word_code())
+}
+
 fn is_end_word(code: &PhonemeCode) -> bool {
     code.code == crate::phoneme::PHON_END_WORD && code.is_boundary && code.marker.is_none()
 }
@@ -17406,7 +17456,7 @@ impl<'a> CodeBuilder<'a> {
         let mut lengthen_earlier = false;
         let mut flag_on_dropped_switch = false;
         let opens_clause = holds_no_entry_since_clause_start(&self.codes);
-        for word in self.repeat_unknown_switches(content, self.typed_word_before(token_ix)) {
+        for word in self.repeat_unknown_switches(content, self.word_to_repeat(token_ix)) {
             if let Some(name) = word.strip_prefix("_^_") {
                 let name = name.to_ascii_lowercase();
                 self.prepare_switch_target(token_ix, &name);
@@ -17506,28 +17556,39 @@ impl<'a> CodeBuilder<'a> {
     ) -> Vec<&'c str> {
         let mut words = Vec::new();
         for word in content.split_whitespace() {
-            match word.strip_prefix("_^_") {
-                Some(name) if self.has_phoneme_table(&name.to_ascii_lowercase()) => {
-                    previous = None;
-                    words.push(word);
-                }
-                Some(_) => words.extend(previous),
-                None => {
-                    previous = Some(word);
-                    words.push(word);
-                }
+            if self.is_known_switch(word) {
+                previous = None;
+                words.push(word);
+            } else if word.starts_with("_^_") {
+                words.extend(previous);
+            } else {
+                previous = Some(word);
+                words.push(word);
             }
         }
         words
     }
 
+    /// Whether `word` is a `_^_name` switch that names a phoneme table.
+    fn is_known_switch(&self, word: &str) -> bool {
+        word.strip_prefix("_^_")
+            .is_some_and(|name| self.has_phoneme_table(&name.to_ascii_lowercase()))
+    }
+
+    /// What an unknown switch at the start of the token at `token_ix` writes: the pause that
+    /// carries an embedded command, or the plain word before it.
+    fn word_to_repeat(&self, token_ix: usize) -> Option<&'a str> {
+        let carries = self.clause.embedded_carries.get(token_ix) == Some(&true);
+        if carries {
+            Some("_|")
+        } else {
+            self.typed_word_before(token_ix)
+        }
+    }
+
     /// The last plain word of the phoneme input that only spaces and unknown switches separate
     /// from the token at `token_ix`, unless a known switch follows that word.
     fn typed_word_before(&self, token_ix: usize) -> Option<&'a str> {
-        let is_known_switch = |word: &str| {
-            word.strip_prefix("_^_")
-                .is_some_and(|name| self.has_phoneme_table(&name.to_ascii_lowercase()))
-        };
         (self.clause.tokens.iter().take(token_ix).rev())
             .map_while(|token| match token {
                 Token::InlinePhonemes(p, PhonemeText::Word | PhonemeText::Input) => {
@@ -17537,7 +17598,7 @@ impl<'a> CodeBuilder<'a> {
                 _ => None,
             })
             .flat_map(|p| p.split_whitespace().rev())
-            .find(|word| !word.starts_with("_^_") || is_known_switch(word))
+            .find(|word| !word.starts_with("_^_") || self.is_known_switch(word))
             .filter(|word| !word.starts_with("_^_"))
     }
 
@@ -17632,7 +17693,7 @@ impl<'a> CodeBuilder<'a> {
         let (kept, leading) = settle_phoneme_word(&codes, phdata);
         let mut codes: Vec<PhonemeCode> = kept.into_iter().map(plain_code).collect();
         tr.resolve_programs_marked(&mut codes, true);
-        Some((codes, leading))
+        Some((with_inner_breaks(&codes), leading))
     }
 
     /// Removes the syllabic or length mark that opens `codes` behind a dropped switch, and a word
@@ -18667,6 +18728,18 @@ impl<'a> CodeBuilder<'a> {
             .count()
     }
 
+    /// Adds the pauses of a bracket. A clause start that stands at the end moves behind them, as
+    /// C's bracket is a silent word whose pause goes to the word that starts there.
+    fn push_bracket_pauses(&mut self, count: usize) {
+        let start = trailing_clause_start(&self.codes).filter(|_| count > 0);
+        if let Some(at) = start {
+            self.remove_code(at);
+        }
+        let pause = plain_code(crate::phoneme::PHON_PAUSE);
+        self.codes.extend(std::iter::repeat_n(pause, count));
+        self.codes.extend(start.map(|_| clause_start_code()));
+    }
+
     fn pause_at_bracket(&mut self, token_ix: usize, c: char, word_end: usize) {
         let clause = self.clause;
         let tokens = &clause.tokens;
@@ -18738,9 +18811,7 @@ impl<'a> CodeBuilder<'a> {
         if starts_word && self.word_is_open() {
             self.codes.push(end_word_code());
         }
-        for _ in open_pauses..pauses + left_over {
-            self.codes.push(plain_code(crate::phoneme::PHON_PAUSE));
-        }
+        self.push_bracket_pauses((pauses + left_over).saturating_sub(open_pauses));
         let joins_next = tokens
             .iter()
             .skip(word_end + 1)
@@ -19024,10 +19095,12 @@ impl<'a> CodeBuilder<'a> {
             .map_or(0, |i| i + 1);
         let at = at + self.codes.get_mut(at..).map_or(0, lift_switch_markers);
         // A bracket's pause is the larger of the two, not an
-        // addition (C's `pre_pause = max(pre_pause, pre_pause_add)`).
+        // addition (C's `pre_pause = max(pre_pause, pre_pause_add)`). Behind a dropped switch the
+        // `-g` gap follows the bracket's pauses.
+        let gap = (self.trailing_gap()).filter(|_| self.follows_dropped_switch());
         let pending = 2 * self
             .codes
-            .get(..at)
+            .get(..gap.map_or(at, |gap| gap.min(at)))
             .unwrap_or_default()
             .iter()
             .rev()
@@ -19065,24 +19138,14 @@ impl<'a> CodeBuilder<'a> {
             && holds_no_entry_since_clause_start(self.codes.get(..at).unwrap_or_default());
         if clause_start {
             drop_word_breaks_from(&mut self.codes, at + n);
-            self.gap_after_opening_pre_pause(at + n);
+        }
+        // Only a switched word is built with `allow_switch` off; the clause it joins has its own
+        // start.
+        if clause_start && self.allow_switch {
+            self.codes.insert(at + n, clause_start_code());
         }
         self.from_dict.resize(self.codes.len(), false);
         clause_start
-    }
-
-    /// Inserts the language's own word gap at `at`, behind the pause that opens a clause: C gives
-    /// that pause no `sourceix`, so the next word starts behind it. `insert_word_gaps` adds the
-    /// gap itself when a silent mark stands there.
-    fn gap_after_opening_pre_pause(&mut self, at: usize) {
-        let gap = (self.tr.loaded_data().ok())
-            .filter(|loaded| self.tr.inserts_word_gaps(loaded))
-            .map_or(0, |loaded| {
-                word_gap_phoneme(0, loaded.stress_opts.word_gap, 0, 0, false)
-            });
-        if gap != 0 && !has_silent_mark(self.codes.get(at..).unwrap_or_default()) {
-            self.codes.insert(at, plain_code(gap));
-        }
     }
 
     /// Whether a dropped switch stands before the token in the same clause. `MakePhonemeList` moves
@@ -20222,6 +20285,7 @@ fn insert_word_gaps(
     }
     apply_gap_inserts(codes, inserts);
     insert_switch_start_gaps(codes, phdata, vowel_pause, word_gap);
+    insert_lone_switch_gaps(codes, phdata, vowel_pause, word_gap);
 }
 
 /// A gap phoneme to insert before the code at `at`. The `moved` codes that stand before the
@@ -20260,7 +20324,9 @@ impl GapInsert {
 /// punctuation and embedded commands.
 fn between_words(codes: &[PhonemeCode]) -> usize {
     let between = |c: &PhonemeCode| match c.marker {
-        Some(CodeMarker::Punctuation(_) | CodeMarker::Embedded(_)) => true,
+        Some(CodeMarker::Punctuation(_) | CodeMarker::Embedded(_) | CodeMarker::ClauseStart) => {
+            true
+        }
         Some(_) => false,
         None => c.is_boundary || c.code == crate::phoneme::PHON_END_WORD,
     };
@@ -20340,10 +20406,13 @@ fn opens_sourceless_word(after_switch: &[PhonemeCode]) -> bool {
 
 /// Whether `c` is a `_^_` switch word read from the text, which starts a word.
 fn starts_switch_word(c: &PhonemeCode) -> bool {
-    matches!(c.marker, Some(CodeMarker::LangSwitch(_)))
-        && c.own_word
-        && c.source.is_some()
-        && !c.is_sourceless()
+    is_typed_switch(c) && c.source.is_some()
+}
+
+/// Whether `c` is a `_^_` switch word that has a source in C, recorded on `c` only for the first
+/// word of its phoneme input.
+fn is_typed_switch(c: &PhonemeCode) -> bool {
+    matches!(c.marker, Some(CodeMarker::LangSwitch(_))) && c.own_word && !c.is_sourceless()
 }
 
 /// Applies `inserts` from the last to the first, so `inserts` must ascend by position.
@@ -20428,6 +20497,45 @@ fn insert_switch_start_gaps(
             codes.splice(brk..brk, pause);
         }
     }
+}
+
+/// Inserts the word gap behind each typed switch that ends its phoneme input, in front of the entry
+/// that C's phoneme list has there: a sound of a later word, or the end of the clause.
+fn insert_lone_switch_gaps(
+    codes: &mut Vec<PhonemeCode>,
+    phdata: &PhonemeData,
+    vowel_pause: u32,
+    word_gap: u8,
+) {
+    let (level, _) = stress_levels(codes, phdata);
+    let gaps = (0..codes.len())
+        .filter(|&at| codes.get(at).is_some_and(is_typed_switch))
+        .filter_map(|at| {
+            let next = entry_behind_lone_switch(codes, at + 1)?;
+            let typ = next.map_or(0, |k| phdata.get(code_at(codes, k)).map_or(0, |p| p.typ));
+            let stressed = next.is_some_and(|k| level.get(k).is_some_and(|&l| l >= 4));
+            let gap = word_gap_phoneme(vowel_pause, word_gap, 0, typ, stressed);
+            (gap != 0 && phdata.get(gap).is_some()).then(|| GapInsert::new(at + 1, gap))
+        })
+        .collect();
+    apply_gap_inserts(codes, gaps);
+}
+
+/// What starts a word behind the lone switch that ends at `from`: `Some(Some(index))` for the first
+/// sound of a later word and `Some(None)` for the end of the clause. `None` when a pre-pause, a
+/// word without a source, a marker or a sound of the same word follows.
+fn entry_behind_lone_switch(codes: &[PhonemeCode], from: usize) -> Option<Option<usize>> {
+    let breaks = between_words(codes.get(from..).unwrap_or_default());
+    let clause_ends = (codes.iter().skip(from).take(breaks)).any(is_clause_end);
+    let Some(next) = codes.get(from + breaks).filter(|_| !clause_ends) else {
+        return Some(None);
+    };
+    if is_clause_end(next) {
+        return Some(None);
+    }
+    let sounds = next.marker.is_none() && is_sound_code(next.code);
+    let starts = sounds && !is_pre_pause_code(next.code) && !next.is_sourceless();
+    (breaks > 1 && starts).then_some(Some(from + breaks))
 }
 
 /// Apply the voice file's `replace <flags> <old> <new>` substitutions to the
@@ -21033,7 +21141,11 @@ fn code_at(codes: &[PhonemeCode], i: usize) -> u8 {
 /// C's `isWordStart` tests the word's source index, which a word that opens
 /// with a language switch gives to the `phonSWITCH` entry, not to its first sound.
 fn starts_word(gap: &[PhonemeCode], first: bool) -> bool {
-    let is_break = |c: &PhonemeCode| c.is_boundary || c.code == crate::phoneme::PHON_END_WORD;
+    let is_break = |c: &PhonemeCode| {
+        c.is_boundary
+            || c.code == crate::phoneme::PHON_END_WORD
+            || c.marker == Some(CodeMarker::ClauseStart)
+    };
     let after_break = match gap.iter().rposition(is_break) {
         Some(b) => gap.get(b + 1..).unwrap_or_default(),
         None if first => gap,
@@ -21343,8 +21455,8 @@ fn clause_has_entry(codes: &[PhonemeCode]) -> bool {
         .rev()
         .take_while(|c| !is_clause_end(c))
         .any(|c| {
-            matches!(c.marker, Some(CodeMarker::LangSwitch(_)))
-                || (!c.is_boundary && c.marker.is_none() && is_sound_code(c.code))
+            let sounds = !c.is_boundary && c.marker.is_none() && is_sound_code(c.code);
+            matches!(c.marker, Some(CodeMarker::LangSwitch(_))) || (sounds && !is_phoneme_flag(c))
         })
 }
 
@@ -22711,6 +22823,9 @@ pub enum CodeMarker {
     /// Ends a clause whose only words are phoneme input or listed words that give no
     /// sound. C's `word_count` still counts them.
     SilentWord,
+    /// The clause's first word starts here, behind the pause that opens the clause. C's
+    /// `PHLIST_START_OF_CLAUSE` hides the space before it; the word start itself stays.
+    ClauseStart,
 }
 
 fn push_replaced(codes: &mut Vec<PhonemeCode>, lines: &[String]) {
