@@ -48,6 +48,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A lone combining mark behind a letter of another script is named: `de` `α` with U+0301 reads `(el)'alfa _:(en)a#kj'u:t_(de)` (#249).
 - A Korean letter or syllable next to Braille is named "Hangul" and spelled by its parts, not named "Chinese" (#249).
 - In phoneme input `-` moves the stress before it to the previous sound, and `:` after `-` at the start of a word lengthens nothing: `cat [[,-x]]` reads `k'a,t- x`, `[[-:a]]` reads `'a` (#249).
+- A `[[_^_name]]` switch that names no phoneme table also repeats a word of an earlier `[[ ]]`, as in C: `[[a]] [[_^_zz]]` reads `a 'a` (#249).
 - A phoneme word of stress marks only leaves the pause of an embedded command to the next silent word (#249).
 - A hyphen after an apostrophe is read as minus before a number: `b '- 12` reads `b'i:_:_: m'aIn@s tw'Elv` (#249).
 

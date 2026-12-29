@@ -354,7 +354,7 @@ fn a_typed_pause_starts_a_word_like_c() {
             "en",
             "0",
             "[[_:]]/ cat",
-            None,
+            Some("_: sl'aS k'at"),
             (42394, 0x3929_a2ef_e7d1_f1aa),
         ),
         (
@@ -375,7 +375,7 @@ fn a_typed_pause_starts_a_word_like_c() {
             "en",
             "0",
             "[[_:]] [[s]] cat",
-            None,
+            Some("_: s k'at"),
             (32974, 0x4286_6fde_638d_73e5),
         ),
         (
@@ -396,7 +396,7 @@ fn a_typed_pause_starts_a_word_like_c() {
             "cmn",
             "0",
             "[[_:]]好 [[_:]]/ 好",
-            None,
+            Some("_:_| X'Au21_| _:_| (en)sla44S(cmn)_| X'Au214_|"),
             (58022, 0xe30d_02de_5c57_c746),
         ),
     ]);
@@ -409,14 +409,14 @@ fn each_typed_pause_word_starts_a_word_like_c() {
             "cmn",
             "0",
             "[[_: _:]]好",
-            None,
+            Some("_:_| _:_| X'Au214_|"),
             (32732, 0x2c65_6cf8_fa00_179e),
         ),
         (
             "ru",
             "0",
             "[[_: _:]]😀",
-            None,
+            Some("_: _: SyrVk'o ulyb'AjitsV"),
             (55520, 0x767d_93f9_8ddd_35d2),
         ),
         (
@@ -430,14 +430,14 @@ fn each_typed_pause_word_starts_a_word_like_c() {
             "cmn",
             "0",
             "[[_! _!]]好",
-            None,
+            Some("_!_| _!_| X'Au214_|"),
             (30088, 0xe827_1bcf_4104_31ee),
         ),
         (
             "cmn",
             "0",
             "[[_: _: _:]]好",
-            None,
+            Some("_:_| _:_| _:_| X'Au214_|"),
             (35156, 0xb5e5_5f36_747a_15fe),
         ),
         (
@@ -671,7 +671,7 @@ fn a_hyphen_behind_a_typed_pause_starts_no_word_like_c() {
             "fr",
             "0",
             "x[[_!]]chat",
-            None,
+            Some("_!'iks _! S'a"),
             (38620, 0xeade_ac35_901b_691c),
         ),
     ]);
@@ -1127,6 +1127,171 @@ fn a_language_pause_goes_behind_a_command_and_a_switch_like_c() {
         ("vi", "0", "cat [[-]] x", Some("(en)k'a1t(vi)_| 'i3c_|"), (39998, 0x9d32_3361_eb80_fda6)),
         ("yue", "0", "<say-as interpret-as=\"tts:char\">b</say-as>[[-]]<prosody pitch=\"high\">cat</prosody>", Some("(en)b'i:1_!(yue)_| _|_:_:_| (en)pr'01s@1di1_| p'I1tS_| _:'i:1kw@L1z_:(yue)_:_:_| (en)h'aI1(yue)_:_:_| (en)k'a1t(yue)_|"), (129560, 0xf89b_7640_8aa7_5b1a)),
         ("fr", "0", " .[[_^_ru]]<s>x</s><say-as interpret-as=\"tts:char\">b</say-as>", Some("(ru)_:_: _!d;s_:_: _!'iks\nb'e_!"), (62160, 0x4a40_0623_9011_a83f)),
+    ]);
+}
+
+#[test]
+fn an_unknown_switch_repeats_the_word_of_an_earlier_input_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "en",
+            "0",
+            "[[a]] [[_^_zz]]",
+            Some("a 'a"),
+            (24590, 0x93c2_fa13_8679_d72a),
+        ),
+        (
+            "en",
+            "0",
+            "[[a]][[_^_zz]]",
+            Some("a 'a"),
+            (24590, 0x93c2_fa13_8679_d72a),
+        ),
+        (
+            "en",
+            "0",
+            "[[a]] [[b]] [[_^_zz]] cat",
+            Some("a b b k'at"),
+            (36308, 0x5ef1_bc5b_7238_cd03),
+        ),
+        (
+            "en",
+            "0",
+            ",[[_ _^_de_^_en]]",
+            Some("_ _"),
+            (14858, 0x500f_4419_df00_b78d),
+        ),
+        (
+            "en",
+            "0",
+            ",[[a _^_zz b]]",
+            Some(",a 'a b"),
+            (27342, 0xa192_dc5a_8814_a506),
+        ),
+        (
+            "yue",
+            "2",
+            "-[[a _^_zz]] [[a]]",
+            Some("a1_ a1_ a1_"),
+            (30278, 0xd0f0_5c7e_d84b_7130),
+        ),
+        (
+            "cmn",
+            "2",
+            "?[[a _^_zz]]cat",
+            Some("?a55_ ?a55_ (en)k'a55t(cmn)_"),
+            (47924, 0x35d2_0ec0_4d58_5ce9),
+        ),
+        (
+            "en",
+            "0",
+            "-/[[a _^_zz]]<s",
+            Some("_:_:'Es"),
+            (28544, 0x38a5_362e_e051_bc18),
+        ),
+        (
+            "en",
+            "0",
+            "-/[[- _^_zz]]<s",
+            Some("_:_:'Es"),
+            (28544, 0x38a5_362e_e051_bc18),
+        ),
+        (
+            "en",
+            "0",
+            "-/[[a _^_zz]] (cat",
+            Some("_:_:k'at"),
+            (32492, 0xd047_a403_a88e_df3b),
+        ),
+    ]);
+}
+
+#[test]
+fn a_length_mark_behind_a_dropped_phoneme_is_dropped_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "en",
+            "0",
+            ";[[:]] cat",
+            Some("k'at"),
+            (27644, 0x8eb1_411e_a474_0c7b),
+        ),
+        (
+            "en",
+            "0",
+            ";[[::k'at]]",
+            Some("k'at"),
+            (27644, 0x8eb1_411e_a474_0c7b),
+        ),
+        (
+            "en",
+            "0",
+            ";[[:t]]",
+            Some("t"),
+            (16988, 0x960c_a02f_dec0_9a07),
+        ),
+        (
+            "fr",
+            "2",
+            ";[[:]]-cat",
+            Some("k'a_"),
+            (24626, 0x5698_51f9_25dd_a6cd),
+        ),
+    ]);
+}
+
+#[test]
+fn a_word_behind_an_opening_pause_starts_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "cmn",
+            "0",
+            "[[-]] <say-as interpret-as=\"characters\">a</say-as>",
+            Some("_:_:_|(en)'eI55_!(cmn)_|"),
+            (27242, 0xc876_629d_d95a_f7f4),
+        ),
+        (
+            "vi",
+            "0",
+            "-/[[-]] <say-as interpret-as=\"characters\">a</say-as>",
+            Some("_:_:_|'a:7_!_|"),
+            (31160, 0x3761_8667_03fe_6f47),
+        ),
+        (
+            "cmn",
+            "0",
+            "[[_^_cmn]] <say-as interpret-as=\"characters\">a</say-as>",
+            Some("_:_:_| (en)'eI55_!(cmn)_|"),
+            (27242, 0xc876_629d_d95a_f7f4),
+        ),
+        (
+            "cmn",
+            "0",
+            "/[[a]] <say-as interpret-as=\"characters\">a</say-as>",
+            Some("_:_:_|(en)'eI55_!(cmn)_|"),
+            (27242, 0xc876_629d_d95a_f7f4),
+        ),
+        (
+            "en",
+            "0",
+            "[[_^_en -]] <say-as interpret-as=\"characters\">a</say-as>",
+            Some("_:_: 'eI_!"),
+            (30248, 0x8ed7_8c1a_0647_8e75),
+        ),
+        (
+            "en",
+            "0",
+            "[[_^_en]] [[-]] <say-as interpret-as=\"characters\">a</say-as>",
+            Some("_:_: 'eI_!"),
+            (30248, 0x8ed7_8c1a_0647_8e75),
+        ),
+        (
+            "en",
+            "0",
+            "-/[[a _^_en]]<say-as interpret-as=\"characters\">a</say-as>",
+            Some("_:_: s'eIaz Int'3:prItaz _:'i:kw@Lz_:_:_: k'arI2kt3z_:_: 'eI"),
+            (136900, 0xfa9f_5361_0c20_860f),
+        ),
     ]);
 }
 
