@@ -26,7 +26,7 @@ pub(crate) struct CutOptions {
     pub lang: String,
     pub letter_bits_offset: u32,
     pub tone_numbers: bool,
-    pub ideographs: bool,
+    pub ideographs: super::IdeographSplit,
     pub caps_in_word: bool,
     pub caps_word_split: bool,
     pub apostrophe: u8,
@@ -262,13 +262,16 @@ impl CutWord {
         }
     }
 
-    /// Turns the dots between a letter and a word that starts with a hyphen into a blank, as
-    /// C `TranslateClause` does. The mark hides that hyphen from the tokenizer.
+    /// Drops the dots before a word that starts with a hyphen: C reads the `a` of `a.-[[x]]` like
+    /// that of `a-[[x]]`, not of `a -[[x]]`. Dots behind a blank leave a second blank. The
+    /// [`mark`](Self::mark) in place of the word hides that hyphen from the tokenizer.
     fn blank_dots_before(&self, text: &str, marked: &mut String) {
         let before = text.get(..self.start).unwrap_or_default();
         if before.ends_with('.') && self.written(text).starts_with('-') {
             marked.truncate(marked.trim_end_matches('.').len());
-            marked.push(' ');
+            if marked.ends_with(char::is_whitespace) {
+                marked.push(' ');
+            }
         }
     }
 
@@ -286,15 +289,16 @@ impl CutWord {
 
     /// Keeps the phoneme text open after a word that holds its opener, as `(x` in `([[x a]]`.
     /// Returns the bytes to skip after the word: the `]]` that closes the opener, or none.
-    /// A `]]` before an apostrophe or a dot is not skipped, so the apostrophe or dot stays
-    /// outside the word.
+    /// A `]]` before an apostrophe, a dot, a hyphen or a letter is not skipped, so what follows
+    /// stays outside the word.
     fn reopen_brackets(&self, text: &str, marked: &mut String) -> usize {
         if !self.written(text).contains("[[") {
             return 0;
         }
         let rest = text.get(self.end..).unwrap_or_default();
         let closed = rest.strip_prefix("]]");
-        if closed.is_some_and(|after| !after.starts_with(['\'', '.'])) {
+        let apart = |c: char| matches!(c, '\'' | '.' | '-') || c.is_alphabetic();
+        if closed.is_some_and(|after| !after.starts_with(apart)) {
             return 2;
         }
         marked.push_str("[[");
@@ -780,7 +784,7 @@ impl Cut<'_> {
         let foreign = |x: u32| {
             letters::alphabet_from_char(x).is_some_and(|a| a.offset != o.letter_bits_offset)
         };
-        let split_ideograph = o.ideographs && (st.c > 0x3040 || s.prev_out > 0x3040);
+        let split_ideograph = o.ideographs.splits(st.c, s.prev_out);
         let starts_word = emoji_break
             || !alpha(s.prev_out)
             || split_ideograph
@@ -1214,7 +1218,7 @@ mod tests {
             lang: lang.to_string(),
             letter_bits_offset: 0,
             tone_numbers: false,
-            ideographs: false,
+            ideographs: super::super::IdeographSplit::Never,
             caps_in_word: false,
             caps_word_split: false,
             apostrophe: 0,
@@ -1330,7 +1334,7 @@ mod tests {
             ("1[[]] AB.-cat ", "1[[]] \u{3}-cat ", vec!["ab"]),
             ("1[[]] AB. cat ", "1[[]] \u{3}. cat ", vec!["ab"]),
             ("1[[]] ([[a]]. c ", "1[[]] \u{3}[[]]. c ", vec!["(a"]),
-            ("b.-[[x]] c ", "b \u{3} c ", vec!["-x"]),
+            ("b.-[[x]] c ", "b\u{3} c ", vec!["-x"]),
             ("b,-[[x]] c ", "b\u{3} c ", vec![",-x"]),
             ("[[a]] Ab \u{3} ", "[[a]] Ab \u{5} ", vec![]),
         ] {

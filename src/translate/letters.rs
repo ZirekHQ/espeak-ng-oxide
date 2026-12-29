@@ -18,7 +18,10 @@ use super::{
 };
 use crate::dictionary::stress::{set_word_stress, StressOpts};
 use crate::dictionary::Dictionary;
-use crate::phoneme::{PhonemeData, PHON_END_WORD, PHON_PAUSE, PHON_PAUSE_VSHORT, PHON_SWITCH};
+use crate::phoneme::{
+    PhonemeData, PHON_CAPITAL, PHON_END_WORD, PHON_PAUSE, PHON_PAUSE_SHORT, PHON_PAUSE_VSHORT,
+    PHON_SWITCH,
+};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Alphabet {
@@ -91,6 +94,11 @@ const ALPHABETS: [Alphabet; 28] = [
 /// C's `AlphabetFromChar`.
 pub(crate) fn alphabet_from_char(c: u32) -> Option<&'static Alphabet> {
     ALPHABETS.iter().find(|a| c <= a.max).filter(|a| c >= a.min)
+}
+
+/// Whether `c` is in the alphabet C marks `AL_IDEOGRAPHS`.
+pub(crate) fn is_ideographic_alphabet(c: u32) -> bool {
+    alphabet_from_char(c).is_some_and(|a| a.offset == 0x3100)
 }
 
 /// `langopts.alt_alphabet`, its language, and `langopts.our_alphabet`.
@@ -279,9 +287,18 @@ pub(super) fn with_capital(tr: Ctx, announce: bool, name: &[u8]) -> Vec<u8> {
 pub(crate) struct StreamTail {
     at: usize,
     before: String,
+    /// False for a switch that the code list leaves out: one to the table in force, or one that
+    /// the next switch replaces. `at` is then the length of the list.
+    written: bool,
 }
 
 impl StreamTail {
+    /// Whether this switch is left out of the codes and still ends them.
+    pub(super) fn silently_ends(&self, codes: &[PhonemeCode]) -> bool {
+        let last = self.at.checked_sub(1).filter(|_| !self.written);
+        last.is_some_and(|at| ends_codes(codes, at) && pauses_after(codes, at) == 0)
+    }
+
     /// The index of the switch in the codes.
     pub(super) fn at(&self) -> usize {
         self.at
@@ -318,18 +335,15 @@ fn marker(table: &str) -> PhonemeCode {
     }
 }
 
+/// Whether the items open with a switch, or with a pause and a switch. C keeps a word start as a
+/// flag, so a word break before or between them does not count.
 fn opens_with_switch(items: &[Item]) -> bool {
-    matches!(
-        items,
-        [Item::Switch(_), ..]
-            | [Item::Ph(PHON_PAUSE), Item::Switch(_), ..]
-            | [
-                Item::Ph(PHON_PAUSE),
-                Item::Ph(PHON_END_WORD),
-                Item::Switch(_),
-                ..
-            ]
-    )
+    let mut opening = items.iter().filter(|i| **i != Item::Ph(PHON_END_WORD));
+    match opening.next() {
+        Some(Item::Switch(_)) => true,
+        Some(Item::Ph(PHON_PAUSE)) => matches!(opening.next(), Some(Item::Switch(_))),
+        _ => false,
+    }
 }
 
 /// A word break: a clause end is not one, since each clause closes its own switch.
@@ -396,45 +410,70 @@ pub(super) fn closing_marker(codes: &[PhonemeCode], voice: &str) -> Option<Strea
         Some(CodeMarker::LangSwitch(t)) => Some(t.clone()),
         _ => None,
     })?;
-    Some(StreamTail { at, before })
+    Some(StreamTail {
+        at,
+        before,
+        written: true,
+    })
+}
+
+/// Where the `-k 1` capital sounds that end the codes start. C starts the word before them.
+fn before_capital_sound(codes: &[PhonemeCode]) -> usize {
+    let is = |c: &PhonemeCode, b: u8| c.marker.is_none() && !c.is_boundary && c.code == b;
+    let sounds = codes.rchunks_exact(2).take_while(
+        |pair| matches!(pair, [a, b] if is(a, PHON_PAUSE_SHORT) && is(b, PHON_CAPITAL)),
+    );
+    codes.len() - 2 * sounds.count()
 }
 
 /// C's `phonSWITCH` clean-up in `MakePhonemeList`: a switch to the table already
 /// in force, or one followed by another switch (a pause may sit between), is dropped.
+/// A word that takes over no earlier switch starts before its own, as in `TranslateWord2`.
 pub(super) fn push_stream(
     codes: &mut Vec<PhonemeCode>,
     bytes: &[u8],
     voice: &str,
     tail: &mut Option<StreamTail>,
 ) -> Option<usize> {
-    let items = decode(bytes);
+    let mut items = decode(bytes);
     let mut current = voice.to_string();
     let mut dropped = None;
-    if tail.is_none() {
-        *tail = closing_marker(codes, voice);
-    }
-    if let Some(t) = tail.take() {
+    let earlier = tail.take();
+    let mut follows_switch = earlier.as_ref().is_some_and(|t| t.silently_ends(codes));
+    let written = earlier.filter(|t| t.written);
+    if let Some(t) = written.or_else(|| closing_marker(codes, voice)) {
         let pauses =
             pauses_after(codes, t.at) + usize::from(items.first() == Some(&Item::Ph(PHON_PAUSE)));
         if ends_codes(codes, t.at) && opens_with_switch(&items) && pauses <= 1 {
+            follows_switch = pauses == 0;
             codes.remove(t.at);
             dropped = Some(t.at);
             current = t.before;
         }
+    }
+    let own_word = matches!(
+        items.as_slice(),
+        [Item::Switch(_), Item::Ph(PHON_END_WORD), ..]
+    );
+    if own_word && !follows_switch {
+        items.remove(1);
+        codes.insert(before_capital_sound(codes), code(PHON_END_WORD));
     }
     for (ix, item) in items.iter().enumerate() {
         match item {
             Item::Ph(b) => codes.push(code(*b)),
             Item::Switch(table) => {
                 let rest = items.get(ix + 1..).unwrap_or_default();
-                if *table == current || opens_with_switch(rest) {
-                    continue;
-                }
+                let written = *table != current && !opens_with_switch(rest);
                 if ix + 1 == items.len() {
                     *tail = Some(StreamTail {
                         at: codes.len(),
                         before: current.clone(),
+                        written,
                     });
+                }
+                if !written {
+                    continue;
                 }
                 codes.push(marker(table));
                 current = table.clone();
