@@ -9,7 +9,7 @@ use espeak_ng::engine::EventKind;
 use espeak_ng::synthesize::cgen::Resumed;
 use espeak_ng::translate::start::StartAt;
 use espeak_ng::translate::{
-    data_dir_from_path, default_data_dir, resolve_dict_stem, split_voice_variant,
+    data_dir_from_path, default_data_dir, resolve_dict_stem, split_voice_variant, LastWord,
 };
 use espeak_ng::voices::select::{select_voice as select_voice_request, VoiceRequest};
 use espeak_ng::voices::{
@@ -288,9 +288,14 @@ pub struct Rendered {
 }
 
 /// The phoneme string of each clause of plain text, as C prints it to the trace
-/// stream and hands it to the phoneme callback.
-pub fn phoneme_lines(settings: &Settings, text: &str, mode: i32) -> Vec<String> {
-    crate::phonemes::lines(settings, text, mode).unwrap_or_default()
+/// stream and hands it to the phoneme callback. `entering` is the last word of the call before.
+pub fn phoneme_lines(
+    settings: &Settings,
+    text: &str,
+    mode: i32,
+    entering: LastWord,
+) -> Vec<String> {
+    crate::phonemes::lines(settings, text, mode, entering).unwrap_or_default()
 }
 
 /// The `Replace:` lines C prints before each clause's phoneme string when the trace mode has

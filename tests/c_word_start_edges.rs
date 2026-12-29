@@ -1970,3 +1970,167 @@ fn a_repeated_switch_loses_the_syllabic_mark_of_the_first_like_c() {
         ),
     ]);
 }
+
+#[test]
+fn a_repeated_switch_keeps_its_own_syllabic_mark_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "en",
+            "0",
+            "[[_^_fr]] [[_^_fr -]] [[a]]",
+            Some("(fr) 'a"),
+            (30786, 0xd0d2_58d2_c74e_1e30),
+        ),
+        (
+            "en",
+            "0",
+            "1[[_^_en : ||:]]",
+            Some("w'0n"),
+            (28146, 0x6161_26cb_c238_d361),
+        ),
+        (
+            "en",
+            "0",
+            "hi of[[||:a_ _^_en]]",
+            Some("h'aI 0vv a_"),
+            (38042, 0xdae3_c6f2_dffe_fb26),
+        ),
+    ]);
+}
+
+#[test]
+fn a_length_mark_behind_a_syllabic_mark_lengthens_the_sound_before_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "it",
+            "5",
+            "[[a: -||:m]]",
+            Some("'a:_ m_"),
+            (27738, 0xd531_ed08_b5bc_3dde),
+        ),
+        (
+            "ka",
+            "5",
+            "[[t||-||:m]]",
+            None,
+            (21078, 0x948c_6226_5583_8a03),
+        ),
+        (
+            "ar",
+            "2",
+            "[[n - :m]]",
+            None,
+            (17270, 0xdbd6_5dc3_4f4e_0b68),
+        ),
+        (
+            "en",
+            "0",
+            "[[a - : a]]",
+            Some("a: 'a"),
+            (25534, 0x1eb0_4e8d_6b3d_00f0),
+        ),
+        (
+            "en",
+            "0",
+            ") [[:; _]]",
+            None,
+            (21338, 0x454a_fe6d_a4e6_73cd),
+        ),
+    ]);
+}
+
+#[test]
+fn an_unknown_switch_repeats_the_last_word_spoken_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "en",
+            "0",
+            "cat [[_^_zz]]",
+            Some("k'at k'at"),
+            (40212, 0x8d01_d92e_ffa5_2177),
+        ),
+        (
+            "en",
+            "0",
+            "x [[_^_zz]] [[a]]",
+            Some("'Eks 'Eks a"),
+            (42170, 0x209e_6039_02f1_0dd9),
+        ),
+        (
+            "en",
+            "0",
+            "the [[_^_zz]]",
+            Some("D@ D'@"),
+            (30384, 0x5744_52d9_f075_c1bf),
+        ),
+        (
+            "en",
+            "0",
+            "BBC [[_^_zz]]",
+            Some("b,i:b,i:s'i: b,i:b,i:s'i:"),
+            (60780, 0xdf1a_fcb2_c48b_06cf),
+        ),
+        (
+            "en",
+            "0",
+            "3.14 [[_^_zz]] cat",
+            Some("Tr'i: pOInt w'0n f'o@ Tr'i: pOInt w'0n f'o@ k'at"),
+            (113650, 0x8e1d_fa8e_ffa9_021e),
+        ),
+        (
+            "ru",
+            "0",
+            "кот cat [[_^_zz]]",
+            Some("k'ot (en)k'at(ru) k'At"),
+            (48994, 0x103f_e2fc_b58d_2a9d),
+        ),
+    ]);
+}
+
+#[test]
+fn an_unknown_switch_repeats_the_last_word_of_an_earlier_clause_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "en",
+            "0",
+            "[[a]]. [[_^_zz]] dog",
+            Some("'a\na d'0g"),
+            (53294, 0xf0c6_a792_94b0_7522),
+        ),
+        (
+            "en",
+            "0",
+            "[[_^_fr a]]. [[_^_zz]]",
+            Some("(fr) 'a\n'a"),
+            (44604, 0xf296_1181_8d9e_248f),
+        ),
+        (
+            "en",
+            "0",
+            "cat, dog; [[_^_zz]] x. [[_^_zz]]",
+            Some("k'at\nd'0g\nd'0g 'Eks\n'Eks"),
+            (90824, 0x8d97_08e7_1f78_4cd0),
+        ),
+        (
+            "cmn",
+            "0",
+            "好. [[_^_zz]] 好",
+            Some("X'Au214_|\nX'Au35_| X'Au214_|"),
+            (67286, 0x6e1e_ab26_4ee8_3f01),
+        ),
+        (
+            "cs",
+            "2",
+            "[[n ;]].[[_^_zz ||]]",
+            Some("n__\n_"),
+            (30550, 0x8797_b4f8_54f0_94c3),
+        ),
+        (
+            "sv",
+            "2",
+            "[[t]][[_|]].[[_^_base ||]]",
+            Some("t_ _|_\n_|_"),
+            (13972, 0xc8d7_15ac_e799_cbaa),
+        ),
+    ]);
+}

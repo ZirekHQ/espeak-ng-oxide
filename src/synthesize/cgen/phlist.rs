@@ -119,6 +119,8 @@ pub struct ClauseCodes {
     pub voice_after: Option<String>,
     /// The message-wide counts C reads while generating the clause; `None` for a clause built from bare phoneme codes.
     pub counters: Option<ClauseCounters>,
+    /// What C's `word_phonemes` holds after the clause; `None` for a clause built from bare phoneme codes.
+    pub last_word: Option<crate::translate::LastWord>,
 }
 
 /// What `TranslateClause` leaves in `clause_start_char`, `clause_start_word` and
@@ -154,6 +156,7 @@ impl ClauseCodes {
             eof: false,
             voice_after: None,
             counters: None,
+            last_word: None,
         }
     }
 }

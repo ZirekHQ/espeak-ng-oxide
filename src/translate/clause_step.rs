@@ -44,7 +44,12 @@ impl Translator {
         let terminator = clause.terminator;
         // C prints these phonemes before `CalcPitches`, so no syllable is the tonic one.
         clause.tone_override = Some(INTONATION_NONE);
-        let translated = self.translate_source_clause(clause, 0, &mut ClauseCarry::default())?;
+        let mut statics = ClauseCarry {
+            last_word: self.last_word(),
+            ..ClauseCarry::default()
+        };
+        let translated = self.translate_source_clause(clause, 0, &mut statics)?;
+        self.set_last_word(statics.last_word);
         let phonemes = self.clause_line(&translated.codes, format)?;
         Ok(ClauseStep {
             phonemes,

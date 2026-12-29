@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   script runs beside the crates.io login. The package check before it builds
   them, and both jobs use the same Rust version (#341).
 - **Breaking:** the second field of `translate::Token::InlinePhonemes` is a `translate::PhonemeText` instead of a `bool`: `Input` for typed `[[ ]]` input, `Word` for a word of the text that C reads as phoneme input, `SpelledInput` for a word spelled by `<say-as>` that C reads as that input, and `Name` for the text-mark form of an announced name (#249).
+- **Breaking:** `synthesize::cgen::phlist::ClauseCodes` gains the public field `last_word`: use `None` for a clause built from bare phoneme codes. `translate::CodeMarker` gains the variants `SilentWord` and `ClauseStart`, which an exhaustive `match` must handle (#249).
 - **Breaking:** `translate::NumberGrammar` loses the public field `caps_plural` and gains `after_thousands`, and its field `ideographs` is a `translate::IdeographSplit` instead of a `bool`: replace `true` with `IdeographSplit::Always` and `false` with `IdeographSplit::Never` (#249).
 
 ### Fixed
@@ -42,16 +43,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A word behind a `[[_:]]` pause that opens a clause starts with a blank in the phoneme text, as in C: `[[_:]] cat` reads `_: k'at` (#249).
 - A typed switch back to the voice after a word of another language replaces the automatic switch, as in C: `yue` `cat[[_^_yue]]中` keeps the word end after `cat` and pauses in front of the switch and behind it (#249).
 - A length mark without a phoneme of its own lengthens the last pause or language switch before it, as in C: `en` `cat - [[:]]` reads `k'at_:_:_:`, not `k'at:_:_:`, and `ru` `cat [[:]]` reads `(en)k'at(base)(ru)` (#249).
-- A lengthened language switch replaces the switches directly before it, and a repeated switch replaces the first with its length mark, as in C: `en` `[[a]] [[_^_de]] [[_^_hi :]] [[a]]` reads `a(base) (hi) 'a`, and `[[a _^_vi :]] [[_^_vi a]]` reads `a (vi) 'a` (#249).
+- A lengthened language switch replaces the switches directly before it, and a repeated switch replaces the first with its length and syllabic marks, as in C: `en` `[[a]] [[_^_de]] [[_^_hi :]] [[a]]` reads `a(base) (hi) 'a`, and `[[a _^_vi :]] [[_^_vi a]]` reads `a (vi) 'a` (#249).
 - A lengthened switch keeps its `(base)` copy in the voices that pause only before vowels (such as `de`, `nl` and `hu`), as in C: `de` `[[a]] [[_^_hi :]] [[a]]` reads `'a(base) (hi) a` (#249).
-- A sound that the phoneme rules of a switched table delete takes the length mark behind it with it, and a repeated switch takes the syllabic mark of the first with it, as in C: `en` `[[a]] [[_^_fr a]] [[;]] [[:]]` reads `a (fr) 'a`, not `a (fr) 'a:` (#249).
+- A sound that the phoneme rules of a switched table delete takes the length mark behind it with it, as in C: `en` `[[a]] [[_^_fr a]] [[;]] [[:]]` reads `a (fr) 'a`, not `a (fr) 'a:` (#249).
+- A length mark behind a lone `-` lengthens the sound before it, as in C: `en` `[[a - : a]]` reads `a: 'a`, not `a 'a` (#249).
 - A pause between two words replaces the copy of a lengthened consonant that starts the second word, as in C: `cmn` `cat [[s:a]]` reads `(en)k'a55t(cmn)_| sa55_|`, and `en` `cat [[s:a]]` with `-g 5` reads `k'at_ sa_` (#249).
 - An alias of `<sub>` that ends the clause after a word of another voice does not start a word, as in C: `hi` `α <sub alias="x y">y</sub>` reads `(el)'alfa(en)'Eksw'aI(hi)`, without a blank before `'Eks` (#249).
 - `--punct` joins a name that ends in a digit phoneme to the minutes after a colon: `--punct=$` reads `$:12` as `d'0l3 tw'Elv`, without "colon" (#249).
 - A lone combining mark behind a letter of another script is named: `de` `α` with U+0301 reads `(el)'alfa _:(en)a#kj'u:t_(de)` (#249).
 - A Korean letter or syllable next to Braille is named "Hangul" and spelled by its parts, not named "Chinese" (#249).
 - In phoneme input `-` moves the stress before it to the previous sound, and `:` after `-` at the start of a word lengthens nothing: `cat [[,-x]]` reads `k'a,t- x`, `[[-:a]]` reads `'a` (#249).
-- A `[[_^_name]]` switch that names no phoneme table also repeats a word of an earlier `[[ ]]`, as in C: `[[a]] [[_^_zz]]` reads `a 'a` (#249).
+- A `[[_^_name]]` switch that names no phoneme table repeats the last word before it, spoken or typed, also from an earlier clause, stdin line or `espeak_Synth` call, as in C: `cat. [[_^_zz]] dog` reads `k'at`, then `k'at d'0g` (#249).
 - A `[[_^_name]]` switch that names no phoneme table carries the pause of a tag before it, as in C: `<mark name="m"/>[[_^_zz]] cat` reads `_| k'at`, not `k'at` (#249).
 - The first word of a clause keeps its word start behind the pause that opens the clause, as in C: `vi` `[[-]] <say-as interpret-as="characters">ab` reads `_:_:_|,a:1_|b'e7_!_|` (#249).
 - A word behind a language switch that opens the clause keeps the space before it, as in C: `[[_^_fr]] (cat` reads `(fr)_:_: k'at`, not `(fr)_:_:k'at` (#249).

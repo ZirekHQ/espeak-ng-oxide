@@ -8,13 +8,14 @@ use std::path::{Path, PathBuf};
 use espeak_ng::engine::{EspeakNg, Parameter};
 use espeak_ng::getopt::{self, HasArg, LongOpt};
 use espeak_ng::phoneme::PhonemeData;
-use espeak_ng::translate::{default_data_dir, Translator};
+use espeak_ng::translate::{default_data_dir, LastWord, Translator};
 use espeak_ng::voices::{listed_voices, resolve_voice};
 
 #[derive(Debug, Default)]
 struct Cli {
     voice: String,
     voice_carry: std::cell::RefCell<espeak_ng::translate::ssml_driver::Entering>,
+    last_word: std::cell::RefCell<LastWord>,
     quiet: bool,
     ipa: bool,
     x_mnem: bool,
@@ -476,9 +477,10 @@ fn speaks_to_wav(cli: &Cli, mbrola_pho: bool) -> bool {
 /// One `espeak_Synth` call's phoneme output. `-q` silences `--pho`, and so does
 /// speaking to a WAV, where C prints the script only for an MBROLA voice.
 fn text_output(cli: &Cli, text: &str, pho_script: bool) -> std::io::Result<()> {
+    let entering = cli.last_word.borrow().clone();
     emit(cli, &announcement(cli, text)?.concat())?;
     if cli.pho && !cli.quiet && pho_script {
-        pho_output(cli, text)?;
+        pho_output(cli, text, entering)?;
     }
     Ok(())
 }
@@ -909,7 +911,7 @@ fn emit(cli: &Cli, text: &str) -> std::io::Result<()> {
 /// diphone database's `_phtrans` table.  C only produces `.pho` for an MBROLA
 /// voice; here any voice works, and a non-MBROLA one simply keeps eSpeak's own
 /// phoneme names (an empty translation table is the identity mapping).
-fn pho_output(cli: &Cli, text: &str) -> std::io::Result<()> {
+fn pho_output(cli: &Cli, text: &str, entering: LastWord) -> std::io::Result<()> {
     use espeak_ng::mbrola::{write_pho, MbrolaTable};
     use espeak_ng::synthesize::Synthesizer;
 
@@ -936,7 +938,9 @@ fn pho_output(cli: &Cli, text: &str) -> std::io::Result<()> {
     if let Some(g) = cli.word_gap {
         translator.options.word_gap = g as i32;
     }
+    translator.set_last_word(entering);
     let codes = translator.translate_to_codes(text).map_err(ioerr)?;
+    cli.last_word.replace(translator.last_word());
     let mut phdata = PhonemeData::load(&data_dir).map_err(ioerr)?;
     espeak_ng::translate::select_phoneme_table(
         &mut phdata,
@@ -1000,6 +1004,7 @@ fn phoneme_lines(cli: &Cli, text: &str) -> std::io::Result<Vec<String>> {
     translator.options.ipa_tie = cli.tie;
     translator.options.ipa_separator = cli.sep;
     translator.set_phoneme_input(true);
+    translator.set_last_word(cli.last_word.borrow().clone());
 
     clause_phoneme_lines(cli, &translator, text)
 }
@@ -1047,6 +1052,7 @@ fn clause_phoneme_lines(
             .map_err(ioerr)?
     };
     *cli.voice_carry.borrow_mut() = doc.ending();
+    cli.last_word.replace(translator.last_word());
     let mut lines = if cli.ipa {
         doc.ipa_lines(false)
     } else {

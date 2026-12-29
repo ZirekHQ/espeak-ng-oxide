@@ -19,15 +19,15 @@ use crate::voices::{list_catalog, list_voices, select_voice_by_name, VoiceEntry}
 pub(super) const INTONATION_NONE: u8 = 4;
 
 /// The translator statics C keeps across the clauses of one text (`option_emphasis` and
-/// `word_emphasis`, reset only by `InitText`).
-#[derive(Clone, Copy, Debug, Default)]
+/// `word_emphasis`, reset only by `InitText`), and `last_word`, which also outlives the text.
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ClauseCarry {
     pub emphasis: i32,
     pub say_as: super::say_as::SayAs,
     pub counts: MessageCounts,
     pub dot_after_last_word: bool,
-    /// Whether the clauses read so far leave a word in C's `word_phonemes`.
-    pub holds_word: bool,
+    /// C's `word_phonemes` as the clauses read so far leave it.
+    pub last_word: super::LastWord,
 }
 
 /// `count_words`, `count_sentences` and `new_sentence`: kept for the whole message, across
@@ -375,7 +375,11 @@ fn is_pre_pause(codes: &[PhonemeCode], at: usize) -> bool {
     codes
         .get(at)
         .is_some_and(|k| is_pause(k) && k.source.is_none())
-        && (codes.iter().skip(at).find(|k| !is_pause(k))).is_some_and(
+        && (codes
+            .iter()
+            .skip(at)
+            .find(|k| !is_pause(k) && !super::is_phoneme_flag(k)))
+        .is_some_and(
             |k| matches!(k.marker, Some(super::CodeMarker::Punctuation(p)) if !p.is_numeric()),
         )
 }
@@ -465,6 +469,8 @@ pub struct TranslatedClause {
     pub(super) end_mark: Option<char>,
     /// [`SourceClause::mark`].
     mark: Option<char>,
+    /// The last word translated once this clause is.
+    last_word: super::LastWord,
 }
 
 /// The clause mark with `terminator`'s intonation, for a clause that no ASCII mark ended.
@@ -704,6 +710,7 @@ impl SsmlDocument<'_> {
             eof: clause.eof,
             voice_after: clause.voice_after.clone(),
             counters: Some(clause.counters),
+            last_word: Some(clause.last_word.clone()),
         }
     }
 
@@ -964,6 +971,7 @@ impl Translator {
             tokens,
             end_mark: clause.end_mark,
             mark: clause.mark,
+            last_word: carry.last_word.clone(),
         })
     }
 
@@ -1127,7 +1135,10 @@ impl<'a> SsmlDocument<'a> {
         catalogs: (&[VoiceEntry], &[VoiceEntry]),
         entering: &Entering,
     ) -> Result<()> {
-        let mut carry = ClauseCarry::default();
+        let mut carry = ClauseCarry {
+            last_word: self.base.last_word(),
+            ..ClauseCarry::default()
+        };
         let mut voice = self.restore(reader, entering, catalogs);
         while !reader.at_end() {
             let translated = self.next_clause(reader, start, voice, &mut carry)?;
@@ -1142,6 +1153,7 @@ impl<'a> SsmlDocument<'a> {
         }
         self.names = reader.tags_mut().state.names.clone();
         self.uri_clauses = std::mem::take(&mut reader.tags_mut().state.uri_clauses);
+        self.base.set_last_word(carry.last_word);
         Ok(())
     }
 

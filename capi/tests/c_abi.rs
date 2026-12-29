@@ -397,6 +397,41 @@ fn markup_voice_scenarios() -> Vec<Scenario> {
     ]
 }
 
+/// An unknown `_^_name` switch repeats the last word that C's `word_phonemes` holds.
+fn last_word_scenarios() -> Vec<Scenario> {
+    vec![
+        Scenario {
+            fixture: "expected/multi_last_word.txt",
+            args: args(&["multi", "en", "0x100", "cat", "[[_^_zz]]", "[[_^_zz]] a"]),
+        },
+        Scenario {
+            fixture: "expected/multi_last_word_after_stop.txt",
+            args: args(&[
+                "multi",
+                "en",
+                "0x100",
+                "!25000",
+                "One. Two. Three.",
+                "[[_^_zz]]",
+            ]),
+        },
+        Scenario {
+            fixture: "expected/multi_last_word_after_voice.txt",
+            args: args(&[
+                "multi",
+                "en",
+                "0x100",
+                "cat",
+                "@de",
+                "[[_^_zz]]",
+                "hund",
+                "@en",
+                "[[_^_zz]]",
+            ]),
+        },
+    ]
+}
+
 fn scenarios() -> Vec<Scenario> {
     let mut list = vec![
         Scenario {
@@ -478,6 +513,7 @@ fn scenarios() -> Vec<Scenario> {
         });
     }
     list.extend(markup_voice_scenarios());
+    list.extend(last_word_scenarios());
     list.extend(final_pause_scenarios());
     list.extend(closing_quote_scenarios());
     list.extend(event_scenarios());
@@ -578,6 +614,17 @@ fn an_ssml_voice_at_a_stop_point_stays_in_effect_like_c() {
 #[test]
 fn an_ssml_voice_left_open_stays_in_effect_like_c() {
     assert_scenario("expected/multi_ssml_voice_left_open.txt");
+}
+
+#[test]
+fn the_last_word_carries_across_synth_calls_like_c() {
+    for fixture in [
+        "expected/multi_last_word.txt",
+        "expected/multi_last_word_after_stop.txt",
+        "expected/multi_last_word_after_voice.txt",
+    ] {
+        assert_scenario(fixture);
+    }
 }
 
 /// `pl` has `intonation 2`, which clears the caps flag when its `<voice>` loads.
