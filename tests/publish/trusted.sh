@@ -17,6 +17,7 @@ case "$1" in
         {"name":"espeak-ng-oxide","version":"1.0.0","publish":null}]}' ;;
     test) echo "${ACTIONS_ID_TOKEN_REQUEST_URL:-}${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" >>"$STUB_DIR/identity" ;;
     publish) echo "$3 $CARGO_REGISTRY_TOKEN" >>"$STUB_DIR/uploads"
+        echo "$*" >>"$STUB_DIR/publish-calls"
         echo "${ACTIONS_ID_TOKEN_REQUEST_URL:-}${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" >>"$STUB_DIR/identity"
         if [ -n "$STUB_FAIL_UPLOAD" ]; then echo "error: crate is invalid"; exit 101; fi
         if [ -n "$STUB_RATE_LIMIT" ] && [ ! -e "$STUB_DIR/limited" ]; then
@@ -107,6 +108,9 @@ expect_output() { grep -qF "$1" "$DIR/out.log" || fail "'$1' is not shown"; }
 case_login() {
     run 0
     expect_file uploads "espeak-ng-oxide-data-phonemes tp-1" "espeak-ng-oxide tp-1"
+    expect_file publish-calls \
+        "publish -p espeak-ng-oxide-data-phonemes --locked --allow-dirty --no-verify" \
+        "publish -p espeak-ng-oxide --locked --allow-dirty --no-verify"
     expect_file bodies '{"jwt":"jwt-1"}'
     expect_file revoked tp-1
     expect_file identity ""
@@ -143,6 +147,13 @@ case_refused_renewal() {
 
 case_refused_renewal_of_old_token() {
     run 1 TOKEN_REFRESH_SECS=0 VERIFY_MARGIN_SECS=1800 STUB_REFUSED="2 3 4"
+    expect_file uploads "espeak-ng-oxide-data-phonemes tp-1"
+    expect_file revoked tp-1
+    expect_output "Trusted Publishing gave no crates.io token"
+}
+
+case_refused_renewal_without_upload_time() {
+    run 1 TOKEN_REFRESH_SECS=0 VERIFY_MARGIN_SECS=0 TOKEN_UPLOAD_SECS=1800 STUB_REFUSED="2 3 4"
     expect_file uploads "espeak-ng-oxide-data-phonemes tp-1"
     expect_file revoked tp-1
     expect_output "Trusted Publishing gave no crates.io token"
@@ -257,7 +268,7 @@ case_own_token() {
 
 pids=()
 for CASE in login renewal renewal_after_pacing renewal_after_rate_limit refused_renewal \
-    refused_renewal_of_old_token deferred_renewal deferred_renewal_of_old_token two_refusals \
+    refused_renewal_of_old_token refused_renewal_without_upload_time deferred_renewal deferred_renewal_of_old_token two_refusals \
     refused refused_near_deadline deferred failed_upload failed_revocation no_identity \
     empty_identity null_token numeric_token preflight_tests cut_off_response new_crate \
     own_token; do

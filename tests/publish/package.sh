@@ -18,6 +18,13 @@ cat >"$WORK/bin/cargo" <<'STUB'
 set -euo pipefail
 case "$1" in
     metadata)
+        echo x >>"$METADATA_LOG"
+        if [ "$(grep -c x "$METADATA_LOG")" -eq 2 ]; then
+            case "$STUB_SECOND_METADATA" in
+                fail) exit 101 ;;
+                empty-list) for list in "$TMPDIR"/publish-pending.*; do : >"$list"; done ;;
+            esac
+        fi
         printf '{"target_directory":"%s","packages":[' "$STUB_TARGET"
         printf '{"name":"%s","version":"2.0.0","publish":null},' "$PHONEMES" "$DICT"
         printf '{"name":"%s","version":"2.0.0","publish":null}]}\n' "$LIBRARY" ;;
@@ -35,9 +42,10 @@ case "$1" in
             if [ "$1" = -p ]; then
                 shift
                 size=100
-                [ "$1" != "$STUB_LARGE" ] || size=$((${MAX_CRATE_BYTES:-10485760} + 1))
-                [ "$1" = "$STUB_MISSING" ] \
-                    || head -c "$size" /dev/zero >"$STUB_TARGET/package/$1-2.0.0.crate"
+                [[ " $STUB_LARGE " != *" $1 "* ]] || size=$((${MAX_CRATE_BYTES:-10485760} + 1))
+                crate="$STUB_TARGET/package/$1-2.0.0.crate"
+                if [ -n "$STUB_CONTENT" ]; then cp "$STUB_CONTENT" "$crate"
+                elif [ "$1" != "$STUB_MISSING" ]; then head -c "$size" /dev/zero >"$crate"; fi
             fi
             shift
         done ;;
@@ -54,17 +62,22 @@ done
 if [[ " $STUB_LIVE " == *" ${url##*/} "* ]]; then echo '{"vers":"2.0.0"}' >"$out"; echo 200
 else : >"$out"; echo 404; fi
 STUB
-chmod +x "$WORK/bin/cargo" "$WORK/bin/curl"
+mkdir "$WORK/broken-wc"
+printf '#!/bin/sh\nexit 1\n' >"$WORK/broken-wc/wc"
+chmod +x "$WORK/bin/cargo" "$WORK/bin/curl" "$WORK/broken-wc/wc"
 
 export PHONEMES=espeak-ng-oxide-data-phonemes DICT=espeak-ng-oxide-data-dict-en
 export LIBRARY=espeak-ng-oxide PACKAGE_LOG="$WORK/package.log" STUB_TARGET="$TREE/target"
 export MAX_CRATE_BYTES=1000 STUB_LIVE="" STUB_LARGE="" STUB_MISSING=""
+export METADATA_LOG="$WORK/metadata.log" STUB_SECOND_METADATA="" STUB_CONTENT="" TMPDIR="$WORK/tmp"
+mkdir "$TMPDIR"
 unset CARGO_TARGET_DIR
 
 run() {
     rc=0
-    rm -rf "$STUB_TARGET"
+    rm -rf "${TREE:?}/target" "$STUB_TARGET"
     : >"$PACKAGE_LOG"
+    : >"$METADATA_LOG"
     PATH="$WORK/bin:$PATH" bash "$TREE/scripts/publish.sh" package --yes --allow-dirty \
         --skip-data-check "$@" >"$WORK/out.log" 2>&1 || rc=$?
 }
@@ -78,12 +91,18 @@ expect_call() { [ "$(cat "$PACKAGE_LOG")" = "$2" ] || fail "$1: cargo got '$(cat
 run
 expect_rc "a new version of every crate" 0
 expect_message "a new version of every crate" "all crates package cleanly"
-expect_call "a new version of every crate" "package -p $PHONEMES -p $DICT -p $LIBRARY --allow-dirty"
+expect_call "a new version of every crate" "package -p $PHONEMES -p $DICT -p $LIBRARY --locked --allow-dirty"
 
 STUB_LIVE="$PHONEMES $DICT"
 run
 expect_rc "only the library is left" 0
-expect_call "only the library is left" "package -p $LIBRARY --allow-dirty"
+expect_call "only the library is left" "package -p $LIBRARY --locked --allow-dirty"
+
+STUB_LIVE="$PHONEMES $DICT $LIBRARY"
+run
+expect_rc "every crate is published" 0
+expect_message "every crate is published" "nothing to publish"
+expect_call "every crate is published" ""
 STUB_LIVE=""
 
 run --only '^espeak-ng-oxide$'
@@ -98,6 +117,40 @@ for STUB_LARGE in "$PHONEMES" "$LIBRARY"; do
     expect_message "$STUB_LARGE over the limit" "1 crate(s) failed the size check"
 done
 
+STUB_LARGE="$PHONEMES $LIBRARY"
+run
+expect_rc "two crates over the limit" 1
+expect_message "two crates over the limit" "2 crate(s) failed the size check"
+
+mkdir "$WORK/content"
+head -c 3000 /dev/urandom >"$WORK/content/a-large"
+echo small >"$WORK/content/z-small"
+tar czf "$WORK/content.crate" -C "$WORK/content" z-small a-large
+STUB_LARGE="" STUB_CONTENT="$WORK/content.crate"
+run
+expect_rc "the largest paths" 1
+[ "$(grep -A1 -F 'largest paths:' "$WORK/out.log" | sed -n '2s/^ *//p')" = "3000 a-large" ] \
+    || fail "the largest paths: a-large is not first"
+STUB_CONTENT=""
+
+MAX_CRATE_BYTES=10MB run
+expect_rc "a limit that is not a number" 1
+expect_message "a limit that is not a number" "MAX_CRATE_BYTES must be a byte count, got '10MB'"
+
+STUB_SECOND_METADATA=fail
+run
+expect_rc "the target directory is unknown" 1
+expect_message "the target directory is unknown" "cargo metadata failed"
+expect_call "the target directory is unknown" ""
+
+STUB_SECOND_METADATA=empty-list
+run
+expect_rc "the list of crates is lost" 1
+expect_message "the list of crates is lost" "no crate to package"
+expect_call "the list of crates is lost" ""
+STUB_SECOND_METADATA=""
+
+STUB_LARGE=$LIBRARY
 unset MAX_CRATE_BYTES
 run
 expect_rc "one byte over the crates.io limit" 1
@@ -108,8 +161,12 @@ STUB_LARGE=""
 STUB_MISSING=$PHONEMES
 run
 expect_rc "cargo leaves no crate file" 1
-expect_message "cargo leaves no crate file" "so its size is unknown"
+expect_message "cargo leaves no crate file" ".crate is missing, so its size is unknown"
 STUB_MISSING=""
+
+PATH="$WORK/broken-wc:$PATH" run
+expect_rc "a crate file cannot be read" 1
+expect_message "a crate file cannot be read" "3 crate(s) failed the size check"
 
 STUB_TARGET="$WORK/other-target"
 run
