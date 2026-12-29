@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A word behind a `[[_:]]` pause that opens a clause starts with a blank in the phoneme text, as in C: `[[_:]] cat` reads `_: k'at` (#249).
 - A typed switch back to the voice after a word of another language replaces the automatic switch, as in C: `yue` `cat[[_^_yue]]中` keeps the word end after `cat` and pauses in front of the switch and behind it (#249).
 - A length mark without a phoneme of its own lengthens the last pause or language switch before it, as in C: `en` `cat - [[:]]` reads `k'at_:_:_:`, not `k'at:_:_:`, and `ru` `cat [[:]]` reads `(en)k'at(base)(ru)` (#249).
+- A lengthened language switch replaces the switches directly before it, and a repeated switch replaces the first with its length mark, as in C: `en` `[[a]] [[_^_de]] [[_^_hi :]] [[a]]` reads `a(base) (hi) 'a`, and `[[a _^_vi :]] [[_^_vi a]]` reads `a (vi) 'a` (#249).
+- A lengthened switch keeps its `(base)` copy in the voices that pause only before vowels (such as `de`, `nl` and `hu`), as in C: `de` `[[a]] [[_^_hi :]] [[a]]` reads `'a(base) (hi) a` (#249).
+- A sound that the phoneme rules of a switched table delete takes the length mark behind it with it, and a repeated switch takes the syllabic mark of the first with it, as in C: `en` `[[a]] [[_^_fr a]] [[;]] [[:]]` reads `a (fr) 'a`, not `a (fr) 'a:` (#249).
 - A pause between two words replaces the copy of a lengthened consonant that starts the second word, as in C: `cmn` `cat [[s:a]]` reads `(en)k'a55t(cmn)_| sa55_|`, and `en` `cat [[s:a]]` with `-g 5` reads `k'at_ sa_` (#249).
 - An alias of `<sub>` that ends the clause after a word of another voice does not start a word, as in C: `hi` `α <sub alias="x y">y</sub>` reads `(el)'alfa(en)'Eksw'aI(hi)`, without a blank before `'Eks` (#249).
 - `--punct` joins a name that ends in a digit phoneme to the minutes after a colon: `--punct=$` reads `$:12` as `d'0l3 tw'Elv`, without "colon" (#249).

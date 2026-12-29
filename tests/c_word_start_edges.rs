@@ -1446,6 +1446,265 @@ fn a_bracket_behind_a_dropped_switch_counts_the_pause_before_the_gap_like_c() {
 }
 
 #[test]
+fn an_unknown_switch_carries_a_command_only_behind_an_empty_word_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "en",
+            "2",
+            r#"[[_^_zz]] <s> <mark name="m"/> [[_^_zz a]]"#,
+            Some("_|_ 'a_"),
+            (47006, 0x2785_afec_ecb5_9862),
+        ),
+        (
+            "en",
+            "2",
+            r#"cat ( <s> <mark name="m"/> [[_^_zz a]]"#,
+            Some("k'at_\n_|_ 'a_"),
+            (62316, 0xf5c0_5c40_cc1a_5176),
+        ),
+        (
+            "en",
+            "2",
+            r#"cat <s> ( <s> <mark name="m"/> [[_^_zz a]]"#,
+            Some("k'at_\n\n_|_ 'a_"),
+            (85556, 0x9505_b2a8_d318_9916),
+        ),
+        (
+            "en",
+            "2",
+            r#"[[||]] <s> <mark name="m"/> [[_^_zz a]]"#,
+            Some("'a_"),
+            (46080, 0x1c54_397c_0e67_56ba),
+        ),
+        (
+            "en",
+            "2",
+            r#"[[:]] <s> <mark name="m"/> [[_^_zz a]]"#,
+            Some("'a_"),
+            (46080, 0x1c54_397c_0e67_56ba),
+        ),
+    ]);
+}
+
+#[test]
+fn a_length_mark_behind_a_word_end_lengthens_the_sound_before_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "en",
+            "0",
+            "a [[_^_fr ||:]] cat",
+            Some("a#(base) (fr) k'at"),
+            (32534, 0x0e81_27ce_14ae_c11e),
+        ),
+        (
+            "yue",
+            "0",
+            "[[_^_fr ||:]][[a]]",
+            Some("(fr)_| a1_|"),
+            (19082, 0x1f03_deff_6dd1_6f05),
+        ),
+        (
+            "en",
+            "0",
+            "[[a]] [[||:a]] cat",
+            Some("a: a k'at"),
+            (34066, 0x6232_3b14_b7bc_c3d5),
+        ),
+        (
+            "de",
+            "2",
+            "[[_^_zz]] [[; :]]",
+            Some("_"),
+            (14200, 0x9d15_1d21_7f97_7685),
+        ),
+    ]);
+}
+
+#[test]
+fn a_lengthened_switch_replaces_the_switches_ahead_of_it_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "en",
+            "0",
+            "[[a]] [[_^_de]] [[_^_hi :]] [[a]]",
+            Some("a(base) (hi) 'a"),
+            (26172, 0xc812_cbae_3654_0c38),
+        ),
+        (
+            "en",
+            "0",
+            "[[a]] [[_^_de :]] [[_^_hi :]] [[a]]",
+            Some("a(base) (hi) 'a"),
+            (26172, 0xc812_cbae_3654_0c38),
+        ),
+        (
+            "en",
+            "0",
+            "[[a]] [[_^_de]] [[_^_hi ||:]] [[a]]",
+            Some("a(base) (hi) 'a"),
+            (26172, 0xc812_cbae_3654_0c38),
+        ),
+        (
+            "en",
+            "0",
+            "[[a]] [[_^_vi]] [[_^_en :]] [[a]]",
+            Some("a 'a"),
+            (24590, 0x93c2_fa13_8679_d72a),
+        ),
+    ]);
+}
+
+#[test]
+fn a_lengthened_switch_is_copied_in_voices_that_pause_only_before_vowels_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "de",
+            "0",
+            "[[a]] [[_^_hi :]] [[a]]",
+            Some("'a(base) (hi) a"),
+            (22116, 0x6fd7_0f0d_7a27_8451),
+        ),
+        (
+            "de",
+            "0",
+            "[[_ _^_vi :]] [[_^_hi :]] [[a]]",
+            Some("_(base) (hi) 'a"),
+            (22412, 0x1809_dba8_3360_1dcb),
+        ),
+        (
+            "nl",
+            "0",
+            "[[a _^_vi :]] [[_^_hi :]]",
+            Some("'a(base) (hi)"),
+            (21166, 0xb5fa_9a8e_de40_665f),
+        ),
+    ]);
+}
+
+#[test]
+fn a_dropped_lengthened_switch_leaves_no_word_gap_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "en",
+            "5",
+            "[[_^_vi :]] [[_:]][[_^_vi]][[a]]",
+            Some("_:_ (vi)_ 'a_"),
+            (35178, 0xb07e_e8da_f55e_faf0),
+        ),
+        (
+            "en",
+            "5",
+            "[[a]] [[_^_vi :]] [[_:]][[_^_vi]][[a]]",
+            Some("a_ _:_ (vi)_ 'a_"),
+            (41958, 0xefee_4f80_4397_201f),
+        ),
+    ]);
+}
+
+#[test]
+fn a_repeated_switch_replaces_the_length_of_the_first_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "en",
+            "0",
+            "[[_ _^_vi :]] [[_^_vi]] [[a]]",
+            Some("_ (vi) 'a"),
+            (26670, 0x33e6_ccca_e107_e6b5),
+        ),
+        (
+            "en",
+            "0",
+            "[[a _^_vi]] [[_^_vi :]] [[a]]",
+            Some("a(base) (vi) 'a"),
+            (30674, 0xf397_27ee_b51a_c643),
+        ),
+        (
+            "en",
+            "0",
+            "[[a _^_vi]] [[_^_vi : a]]",
+            Some("a(base) (vi) 'a"),
+            (30674, 0xf397_27ee_b51a_c643),
+        ),
+        (
+            "en",
+            "0",
+            "[[a _^_vi :]] [[_^_vi a]]",
+            Some("a (vi) 'a"),
+            (30366, 0x2e01_b70f_85c9_0b93),
+        ),
+        (
+            "en",
+            "0",
+            "[[a _^_vi : _^_vi]] [[a]]",
+            Some("a (vi) 'a"),
+            (30366, 0x2e01_b70f_85c9_0b93),
+        ),
+        (
+            "yue",
+            "2",
+            "[[_^_hi :]] [[_^_hi :]] [[-]] [[a]]",
+            Some("(hi)_ a1_"),
+            (28678, 0x2144_dc57_e92e_bf4e),
+        ),
+    ]);
+}
+
+#[test]
+fn a_length_mark_next_to_a_switched_word_follows_c() {
+    assert_rows_with_gap(&[
+        (
+            "hi",
+            "0",
+            "I[[:]].ab",
+            Some("(en)'aI; 'ab(hi)"),
+            (30210, 0xd378_c3f6_6175_573c),
+        ),
+        (
+            "hi",
+            "0",
+            "I[[:]]",
+            Some("(en)'aI(base)(hi)"),
+            (23112, 0xc78e_d6de_62e1_47ab),
+        ),
+        (
+            "ar",
+            "0",
+            "cat[[:]][[_^_de]]",
+            Some("(en)k'at (de)"),
+            (27788, 0x6266_62d1_3900_b043),
+        ),
+        (
+            "ar",
+            "0",
+            "cat[[:]][[_^_de a]]",
+            Some("(en)k'at (de) a"),
+            (31352, 0xf5c8_82aa_f3cb_194d),
+        ),
+        (
+            "ar",
+            "0",
+            "cat[[:]] cat",
+            Some("(en)k'at k'at(ar)"),
+            (40804, 0x93ef_ae00_53be_4b5b),
+        ),
+        (
+            "hi",
+            "0",
+            "[[_ _^_vi :]]ab",
+            Some("_(base) (en) 'ab(hi)"),
+            (25390, 0x5b63_c299_7c79_031b),
+        ),
+        (
+            "hi",
+            "0",
+            "[[a _^_vi :]]ab",
+            Some("a(base) (en) 'ab(hi)"),
+            (28268, 0x3da7_993f_123a_88c8),
+        ),
+    ]);
+}
+
+#[test]
 fn an_opening_mark_before_a_lengthened_switch_makes_no_copy_like_c() {
     assert_rows_with_gap(&[
         (
@@ -1654,6 +1913,60 @@ fn a_word_gap_goes_behind_the_switch_a_word_takes_over_like_c() {
             "cat α x",
             Some("(en)k'at(el)_ 'alfa(en)_ 'Eks(ru)_"),
             (62210, 0x0c9d_fe06_7ccc_c70d),
+        ),
+    ]);
+}
+
+#[test]
+fn a_deleted_sound_of_another_table_takes_the_length_mark_behind_it_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "de",
+            "0",
+            "cat [[_:]] [[_^_fr]] [[;]] [[:]]",
+            Some("k'A:t _: (fr)"),
+            (32330, 0x953f_31d8_5962_e4bc),
+        ),
+        (
+            "en",
+            "0",
+            "[[a]] [[_^_fr a]] [[;]] [[:]]",
+            Some("a (fr) 'a"),
+            (27220, 0x7e6b_c9ad_8514_0e1b),
+        ),
+        (
+            "en",
+            "0",
+            "[[a]] [[_^_fr]] [[;]] [[_^_de :]] [[a]]",
+            Some("a (fr)(base) (de) 'a"),
+            (24662, 0x0651_a348_b8b6_f6e0),
+        ),
+    ]);
+}
+
+#[test]
+fn a_repeated_switch_loses_the_syllabic_mark_of_the_first_like_c() {
+    assert_rows_with_gap(&[
+        (
+            "en",
+            "0",
+            "[[_^_fr]] [[-]] [[_^_fr]]",
+            Some("(fr)"),
+            (13582, 0xd6f1_977e_8bd2_3edd),
+        ),
+        (
+            "en",
+            "0",
+            "[[: _^_fr]] [[: _^_fr]] [[-]] [[: _^_fr]]",
+            Some("(fr)"),
+            (13582, 0xd6f1_977e_8bd2_3edd),
+        ),
+        (
+            "en",
+            "5",
+            "[[a]] [[_^_fr - _^_fr :]] [[a]]",
+            Some("a_ (fr)_ 'a_"),
+            (34096, 0x84c0_8922_b8a6_3e9b),
         ),
     ]);
 }

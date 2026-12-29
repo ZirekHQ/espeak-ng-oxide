@@ -7974,7 +7974,10 @@ fn settle_phoneme_word(word: &[u8], phdata: &PhonemeData) -> (Vec<u8>, bool) {
         } else if c == crate::phoneme::PHON_LENGTHEN && !spoken {
             leading = true;
         } else {
-            spoken |= c != crate::phoneme::PHON_SYLLABIC;
+            spoken |= !matches!(
+                c,
+                crate::phoneme::PHON_SYLLABIC | crate::phoneme::PHON_END_WORD
+            );
             if is_vowel_code(phdata, c) {
                 kept.extend(stress.take());
             } else if c == crate::phoneme::PHON_SYLLABIC {
@@ -9153,6 +9156,8 @@ fn opening_silent_words(
 /// A bracket keeps its empty entry, whose pause the renderer builds. A `[[ ]]` span carries the
 /// pause when its first word encodes to nothing or switches to an unknown table; phonemes the
 /// entry has already stay as they are. A lone stress mark encodes to a code.
+/// `holds_word` says that an earlier clause left a word in C's `word_phonemes`. C then repeats
+/// that word at the unknown switch, so the span carries no pause.
 /// The returned mask marks every word carrying such a pause.
 fn carry_embedded_in_silent_words(
     tokens: &[Token],
@@ -9160,6 +9165,7 @@ fn carry_embedded_in_silent_words(
     emphasized: &[bool],
     swallowed: &[bool],
     phdata: &PhonemeData,
+    holds_word: bool,
 ) -> Vec<bool> {
     let mut embedded_carries = vec![false; entries.len()];
     let carries = |ix: usize| {
@@ -9186,7 +9192,7 @@ fn carry_embedded_in_silent_words(
         let empty_phoneme_word = entry.phonemes.is_empty()
             && matches!(tokens.get(ix), Some(Token::InlinePhonemes(p, _))
                 if p.split_whitespace().next().is_some_and(|w| parse_inline_phonemes(w, phdata).is_empty()));
-        let unknown_switch = opens_with_unknown_switch(tokens, ix, phdata);
+        let unknown_switch = !holds_word && opens_with_unknown_switch(tokens, ix, phdata);
         if (empty_phoneme_word || unknown_switch) && carries(ix) {
             if entry.phonemes.is_empty() {
                 entry.phonemes = vec![crate::phoneme::PHON_PAUSE_VSHORT];
@@ -9217,15 +9223,44 @@ fn opens_with_unknown_switch(tokens: &[Token], ix: usize, phdata: &PhonemeData) 
     let Some(Token::InlinePhonemes(content, _)) = tokens.get(ix) else {
         return false;
     };
-    let name = (content.split_whitespace().next()).and_then(|w| w.strip_prefix("_^_"));
-    let unknown = |name: &str| {
-        let table = phdata.find_table(&name.to_ascii_lowercase());
-        !table.is_ok_and(|ix| ix > 0)
-    };
+    let mut words = content.split_whitespace();
+    let unknown = words.next().is_some_and(|w| names_unknown_table(w, phdata));
     let no_word = |t: &Token| {
         matches!(t, Token::Space | Token::Embedded(_) | Token::WordJoin) || is_underscore(t)
     };
-    name.is_some_and(unknown) && tokens.iter().take(ix).all(no_word)
+    unknown && tokens.iter().take(ix).all(no_word)
+}
+
+/// Whether the last word of the clause leaves phonemes in C's `word_phonemes`, or `None` when no
+/// token writes a word. A silent word empties the buffer, and an unknown switch keeps it.
+fn last_word_sounds(
+    tokens: &[Token],
+    entries: &[TranslateEntry],
+    silent_words: &[bool],
+    phdata: &PhonemeData,
+) -> Option<bool> {
+    let sounds = |(ix, token): (usize, &Token)| match token {
+        Token::Space | Token::Embedded(_) | Token::WordJoin | Token::ClauseBoundary(_) => None,
+        Token::InlinePhonemes(p, _) if p.trim().is_empty() => Some(false),
+        Token::InlinePhonemes(p, _) => {
+            let mut words = p.split_whitespace();
+            words
+                .any(|w| !names_unknown_table(w, phdata))
+                .then_some(true)
+        }
+        _ if silent_words.get(ix) == Some(&true) || is_underscore(token) => Some(false),
+        Token::Punctuation(_) if entries.get(ix).is_some_and(|e| e.phonemes.is_empty()) => None,
+        _ => Some(true),
+    };
+    tokens.iter().enumerate().rev().find_map(sounds)
+}
+
+/// Whether `word` is a `_^_name` switch that C rejects: no table has the name, or its index is 0.
+fn names_unknown_table(word: &str, phdata: &PhonemeData) -> bool {
+    word.strip_prefix("_^_").is_some_and(|name| {
+        let table = phdata.find_table(&name.to_ascii_lowercase());
+        !table.is_ok_and(|ix| ix > 0)
+    })
 }
 
 /// Whether the token is a phoneme word of only stress marks, word breaks (`||`), lengtheners
@@ -16327,9 +16362,6 @@ impl Translator {
             self.mark_switched_abbreviations(&tokens, &mut entries);
         }
         let outer_continues = self.options.switched && !self.options.switched_last;
-        if let Some(c) = carry {
-            c.emphasis = end_emphasis;
-        }
         let caps_emphasized = self.options.emphasize_allcaps.then(|| {
             let hyphen_unstress =
                 loaded.stress_opts.stress_flags & crate::dictionary::stress::S_HYPEN_UNSTRESS != 0;
@@ -16343,8 +16375,20 @@ impl Translator {
             .collect();
         promote_translate_entries(&mut entries, &promoted, phdata, lang, outer_continues);
         let silent_words = opening_silent_words(&tokens, &entries, &swallowed);
-        let embedded_carries =
-            carry_embedded_in_silent_words(&tokens, &mut entries, &emphasized, &swallowed, phdata);
+        let holds_word = carry.as_deref().is_some_and(|c| c.holds_word);
+        if let Some(c) = carry {
+            c.emphasis = end_emphasis;
+            c.holds_word =
+                last_word_sounds(&tokens, &entries, &silent_words, phdata).unwrap_or(holds_word);
+        }
+        let embedded_carries = carry_embedded_in_silent_words(
+            &tokens,
+            &mut entries,
+            &emphasized,
+            &swallowed,
+            phdata,
+            holds_word,
+        );
         if primary_bcp47_subtag(lang) == "en" {
             apply_en_or_linking_r(&mut entries, phdata);
         }
@@ -16507,8 +16551,8 @@ impl Translator {
         (switched, words): (&ClauseTables, &SwitchedWords),
         no_tonic: bool,
     ) -> Vec<PhonemeCode> {
-        let gaps = self.options.word_gap > 0 || self.inserts_word_gaps(loaded);
-        double_lengthened_switches(&mut codes, &mut from_dict, gaps);
+        let gaps = self.options.word_gap > 0 || self.inserts_gaps_before_switches(loaded);
+        double_lengthened_switches(&mut codes, &mut from_dict, &self.options.lang, gaps);
         let tone = |codes, flags, in_switched| {
             tone_every_table(
                 codes,
@@ -16736,6 +16780,14 @@ impl Translator {
         self.options.word_gap == 0
             && !self.options.switched
             && (opts.vowel_pause != 0 || opts.word_gap & 7 != 0)
+    }
+
+    /// Whether `finish_clause` can put a pause before a word that starts with a switch: the low
+    /// `word_gap` bits need no vowel there, and of the `vowel_pause` bits only 0x200 needs none.
+    fn inserts_gaps_before_switches(&self, loaded: &LoadedData) -> bool {
+        let opts = &loaded.stress_opts;
+        let without_vowel = opts.word_gap & 7 != 0 || opts.vowel_pause & 0x200 != 0;
+        without_vowel && self.inserts_word_gaps(loaded)
     }
 
     fn finish_clause(
@@ -17151,17 +17203,35 @@ fn end_word_code() -> PhonemeCode {
 }
 
 /// The codes of one phoneme word with each inner `||` as one word break. A `||` at either end adds
-/// nothing to the break that stands there already.
+/// nothing to the break that stands there already. A syllabic or length mark behind a `||` is a
+/// flag of the phoneme before it, so it stays ahead of the break.
 fn with_inner_breaks(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
-    codes
-        .split(|c| c.marker.is_none() && c.code == crate::phoneme::PHON_END_WORD)
-        .filter(|part| !part.is_empty())
-        .collect::<Vec<_>>()
-        .join(&end_word_code())
+    let mut out: Vec<PhonemeCode> = Vec::with_capacity(codes.len());
+    for part in codes.split(|c| c.marker.is_none() && c.code == crate::phoneme::PHON_END_WORD) {
+        let is_flag = |c: &&PhonemeCode| !out.is_empty() && is_phoneme_flag(c);
+        let (flags, phonemes) = part.split_at(part.iter().take_while(is_flag).count());
+        out.extend_from_slice(flags);
+        if !phonemes.is_empty() && !out.is_empty() {
+            out.push(end_word_code());
+        }
+        out.extend_from_slice(phonemes);
+    }
+    out
 }
 
 fn is_end_word(code: &PhonemeCode) -> bool {
     code.code == crate::phoneme::PHON_END_WORD && code.is_boundary && code.marker.is_none()
+}
+
+fn deleted_sound() -> PhonemeCode {
+    PhonemeCode {
+        marker: Some(CodeMarker::Deleted),
+        ..Default::default()
+    }
+}
+
+fn is_deleted_sound(c: &PhonemeCode) -> bool {
+    c.marker == Some(CodeMarker::Deleted)
 }
 
 fn plain_code(code: u8) -> PhonemeCode {
@@ -17455,6 +17525,7 @@ impl<'a> CodeBuilder<'a> {
         let mut codes = Vec::new();
         let mut lengthen_earlier = false;
         let mut flag_on_dropped_switch = false;
+        let mut repeats_switch = None::<bool>;
         let opens_clause = holds_no_entry_since_clause_start(&self.codes);
         for word in self.repeat_unknown_switches(content, self.word_to_repeat(token_ix)) {
             if let Some(name) = word.strip_prefix("_^_") {
@@ -17479,7 +17550,12 @@ impl<'a> CodeBuilder<'a> {
             let Some((word_codes, leading)) = self.phoneme_word_codes(&table, word) else {
                 return false;
             };
+            if behind_dropped_switch && !relengthen_last_switch(&mut codes, leading) {
+                repeats_switch = codes.is_empty().then_some(leading);
+            }
             let leading = leading && !behind_dropped_switch;
+            let on_deleted = (codes.iter().rfind(|c| !c.is_boundary)).is_some_and(is_deleted_sound);
+            let leading = leading && !on_deleted;
             if leading && codes.iter().any(|c| !c.is_boundary) {
                 let ended = codes.last().is_some_and(|c| c.is_boundary);
                 let at = codes.len() - usize::from(ended);
@@ -17505,6 +17581,9 @@ impl<'a> CodeBuilder<'a> {
             carried = None;
             table = self.take_switch_before(&name, &mut codes).unwrap_or(table);
             dropped = name == table;
+            if dropped && !relengthen_last_switch(&mut codes, false) && codes.is_empty() {
+                repeats_switch = Some(false);
+            }
             if !dropped {
                 codes.extend([switch_word_marker(&name), end_word_code()]);
                 table = name;
@@ -17513,6 +17592,9 @@ impl<'a> CodeBuilder<'a> {
         self.span_table = Some(carried.unwrap_or(table));
         if lengthen_earlier {
             self.lengthen_earlier_sound();
+        }
+        if let Some(lengthened) = repeats_switch {
+            self.take_length_of_repeated_switch(lengthened);
         }
         self.drop_switch_round_trip(&mut codes);
         let on_dropped_switch = self.drop_flag_on_dropped_switch(&mut codes);
@@ -17634,22 +17716,40 @@ impl<'a> CodeBuilder<'a> {
         spaced
     }
 
+    /// Replaces the marks of the last switch with the length mark of a typed switch that repeats
+    /// it: `MakePhonemeList` drops the earlier one of two adjacent switches with its flags.
+    fn take_length_of_repeated_switch(&mut self, lengthened: bool) {
+        if !self.ends_with_live_switch() {
+            return;
+        }
+        let is_switch = |c: &PhonemeCode| switch_target_of(c).is_some();
+        let Some(at) = self.codes.iter().rposition(is_switch) else {
+            return;
+        };
+        self.remove_marks_of_switch(at);
+        if lengthened {
+            self.lengthen_earlier_sound();
+        }
+    }
+
     /// Inserts a length mark behind the clause's last phoneme or language switch, C's
     /// `ph_list2[n_ph_list2-1]`. A `-g` gap is no entry there. Inserts nothing when the clause
-    /// ends in an open or a dropped switch: C loses the mark with that switch.
+    /// ends in an open or a dropped switch or a deleted sound: C loses the mark with that entry.
     fn lengthen_earlier_sound(&mut self) {
         let is_entry = |(i, c): (usize, &PhonemeCode)| match c.marker {
             None => {
                 let sound = !c.is_boundary && c.code != 0 && is_list_entry(c.code);
                 sound && !letters::in_inserted_gap(&self.codes, i)
             }
-            Some(CodeMarker::LangSwitch(_)) => true,
+            Some(CodeMarker::LangSwitch(_) | CodeMarker::Deleted) => true,
             Some(_) => false,
         };
         let start = self.codes.iter().rposition(is_clause_end);
         let last = self.codes.iter().enumerate().rposition(is_entry);
-        let on_dropped_switch = self.open_switch.is_some() || self.ends_with_dropped_switch();
-        let Some(at) = last.filter(|&at| !on_dropped_switch && Some(at) > start) else {
+        let on_deleted = (last.and_then(|at| self.codes.get(at))).is_some_and(is_deleted_sound);
+        let on_dropped_entry =
+            on_deleted || self.open_switch.is_some() || self.ends_with_dropped_switch();
+        let Some(at) = last.filter(|&at| !on_dropped_entry && Some(at) > start) else {
             return;
         };
         let at = at + 1;
@@ -17692,7 +17792,11 @@ impl<'a> CodeBuilder<'a> {
         let codes = stress_phoneme_words(word, phdata);
         let (kept, leading) = settle_phoneme_word(&codes, phdata);
         let mut codes: Vec<PhonemeCode> = kept.into_iter().map(plain_code).collect();
+        let holds_sound = !codes.is_empty();
         tr.resolve_programs_marked(&mut codes, true);
+        if holds_sound && codes.is_empty() {
+            codes.push(deleted_sound());
+        }
         Some((with_inner_breaks(&codes), leading))
     }
 
@@ -17778,15 +17882,15 @@ impl<'a> CodeBuilder<'a> {
         if !is_lone_pause(behind.chain(codes.iter())) {
             return None;
         }
-        self.remove_switch(at);
         self.remove_marks_of_switch(at);
+        self.remove_switch(at);
         Some(self.table_before(at))
     }
 
-    /// Removes the syllabic and length marks between a switch removed at `at` and the next sound:
-    /// C keeps them as flags on the switch.
+    /// Removes the syllabic and length marks between the switch at `at` and the next sound: C
+    /// keeps them as flags on the switch.
     fn remove_marks_of_switch(&mut self, at: usize) {
-        while let Some(mark) = (at..self.codes.len())
+        while let Some(mark) = (at + 1..self.codes.len())
             .find(|&i| {
                 let boundary = self.codes.get(i).is_some_and(|c| c.is_boundary);
                 !boundary && !letters::in_inserted_gap(&self.codes, i)
@@ -17932,7 +18036,8 @@ impl<'a> CodeBuilder<'a> {
     /// such a switch when another switch follows.
     fn ends_with_live_switch(&self) -> bool {
         let is_entry = |&(at, c): &(usize, &PhonemeCode)| {
-            !c.is_boundary && !is_end_word(c) && !letters::in_inserted_gap(&self.codes, at)
+            let in_list = !c.is_boundary && !is_end_word(c) && !is_phoneme_flag(c);
+            in_list && !letters::in_inserted_gap(&self.codes, at)
         };
         let is_pause = |c: &PhonemeCode| c.marker.is_none() && c.code == crate::phoneme::PHON_PAUSE;
         (self.codes.iter().enumerate().rev().filter(is_entry))
@@ -22016,25 +22121,137 @@ const FIRST_TABLE: &str = "base";
 
 /// C's `MakePhonemeList` also doubles a lengthened language switch. The copy names no table, so
 /// it selects the first one, and it belongs to the word before the switch. A pause that `gaps`
-/// puts before a switch with a word of its own takes the place of the copy.
-fn double_lengthened_switches(codes: &mut Vec<PhonemeCode>, flags: &mut Vec<bool>, gaps: bool) {
+/// puts before a switch with a word of its own takes the place of the copy. `MakePhonemeList`
+/// first drops a switch that another one follows, and one to the table in force; `lang` names the
+/// table in force at the start of `codes`.
+fn double_lengthened_switches(
+    codes: &mut Vec<PhonemeCode>,
+    flags: &mut Vec<bool>,
+    lang: &str,
+    gaps: bool,
+) {
     flags.resize(codes.len(), false);
-    for at in (0..codes.len()).rev() {
+    let mut end = codes.len();
+    while let Some(at) = end.checked_sub(1) {
+        end = at;
         let marks = lengtheners_after(codes, at);
         let switch = codes.get(at).filter(|c| switch_target_of(c).is_some());
-        let Some(switch) = switch.filter(|_| marks > 0) else {
+        let Some(own_word) = switch.filter(|_| marks > 0).map(|c| c.own_word) else {
             continue;
         };
-        let earlier = codes.get(..at).unwrap_or_default();
-        let copied = clause_has_entry(earlier) && !(gaps && switch.own_word);
-        let breaks = earlier.iter().rev().take_while(|c| ends_word(c)).count();
         codes.drain(at + 1..=at + marks);
         flags.drain(at + 1..=at + marks);
-        if copied {
+        if !outlasts_next_switch(codes, flags, at, lang) {
+            continue;
+        }
+        let at = if own_word && !gaps {
+            drop_switches_ahead(codes, flags, at)
+        } else {
+            at
+        };
+        end = at;
+        if own_word && !gaps && switch_repeats_table(codes, at, lang) {
+            codes.remove(at);
+            flags.remove(at);
+            continue;
+        }
+        let earlier = codes.get(..at).unwrap_or_default();
+        let breaks = earlier.iter().rev().take_while(|c| ends_word(c)).count();
+        if clause_has_entry(earlier) && !(gaps && own_word) {
             codes.insert(at - breaks, switch_marker(FIRST_TABLE));
             flags.insert(at - breaks, false);
         }
     }
+}
+
+/// Drops each switch that directly precedes the typed one at `at`, with the word break behind it,
+/// as C's `MakePhonemeList` does. Returns where the typed switch then stands.
+fn drop_switches_ahead(codes: &mut Vec<PhonemeCode>, flags: &mut Vec<bool>, at: usize) -> usize {
+    let mut at = at;
+    loop {
+        let earlier = codes.get(..at).unwrap_or_default();
+        let previous = earlier.iter().rposition(|c| switch_target_of(c).is_some());
+        let Some(previous) = previous.filter(|&p| switch_directly_after(codes, p) == Some(at))
+        else {
+            return at;
+        };
+        let last = previous + lengtheners_after(codes, previous);
+        let word_end = codes.get(last + 1).is_some_and(ends_word);
+        let dropped = previous..=last + usize::from(word_end);
+        at -= dropped.clone().count();
+        codes.drain(dropped.clone());
+        flags.drain(dropped);
+    }
+}
+
+/// Whether the switch at `at` names the table that is in force ahead of it.
+fn switch_repeats_table(codes: &[PhonemeCode], at: usize, lang: &str) -> bool {
+    let earlier = codes.get(..at).unwrap_or_default();
+    let in_force = (earlier.iter().rev().find_map(switch_target_of)).unwrap_or(lang);
+    codes.get(at).and_then(switch_target_of) == Some(in_force)
+}
+
+/// Settles the lengthened switch at `at` with a switch that directly follows it, and returns
+/// whether a switch is left at `at`. A word handed to another language reuses the entry of the
+/// switch before it (C `TranslateWord2`), so that entry takes the table of the word. C's
+/// `MakePhonemeList` drops a switch ahead of a typed one, and a switch to the table in force.
+fn outlasts_next_switch(
+    codes: &mut Vec<PhonemeCode>,
+    flags: &mut Vec<bool>,
+    at: usize,
+    lang: &str,
+) -> bool {
+    let Some(next) = switch_directly_after(codes, at) else {
+        return true;
+    };
+    let earlier = codes.get(..at).unwrap_or_default();
+    let in_force = (earlier.iter().rev().find_map(switch_target_of)).unwrap_or(lang);
+    let typed = codes.get(next).is_some_and(|c| c.own_word);
+    let returns = codes.get(next).and_then(switch_target_of) == Some(in_force);
+    if !typed {
+        codes.swap(at, next);
+        codes.remove(next);
+        flags.remove(next);
+    }
+    if typed || returns {
+        codes.remove(at);
+        flags.remove(at);
+    }
+    !(typed || returns)
+}
+
+/// The index of the switch behind the one at `at` with no phoneme between them. A `-g` gap is no
+/// phoneme there.
+fn switch_directly_after(codes: &[PhonemeCode], at: usize) -> Option<usize> {
+    let is_switch = |c: &PhonemeCode| switch_target_of(c).is_some();
+    let is_entry = |i: usize, c: &PhonemeCode| {
+        let silent = c.is_boundary || (c.marker.is_some() && !is_switch(c) && !is_deleted_sound(c));
+        !silent && !letters::in_inserted_gap(codes, i)
+    };
+    let at = at + lengtheners_after(codes, at);
+    (codes.iter().enumerate().skip(at + 1))
+        .take_while(|(_, c)| !is_clause_end(c))
+        .find(|&(i, c)| is_entry(i, c))
+        .filter(|(_, c)| is_switch(c))
+        .map(|(i, _)| i)
+}
+
+/// Replaces the marks of the switch that ends `codes` with a length mark if `lengthened`, for a
+/// typed switch that repeats it. Returns whether `codes` ends in a switch.
+fn relengthen_last_switch(codes: &mut Vec<PhonemeCode>, lengthened: bool) -> bool {
+    let is_entry = |c: &PhonemeCode| !c.is_boundary && !is_end_word(c) && !is_phoneme_flag(c);
+    let last = codes.iter().rposition(is_entry);
+    let is_switch = |&at: &usize| codes.get(at).and_then(switch_target_of).is_some();
+    let Some(at) = last.filter(is_switch) else {
+        return false;
+    };
+    let marks_from = codes.len().min(at + 1);
+    let marks = codes.split_off(marks_from);
+    codes.extend(marks.into_iter().find(|c| !is_phoneme_flag(c)));
+    if lengthened {
+        codes.insert(at + 1, plain_code(crate::phoneme::PHON_LENGTHEN));
+    }
+    true
 }
 
 /// How many length marks stand directly behind the code at `at`.
@@ -22433,10 +22650,7 @@ fn resolve_virtual_phonemes_in_codes(
     for &i in deleted.iter().rev() {
         if dropped.contains(&i) {
             if let Some(slot) = codes.get_mut(i) {
-                *slot = PhonemeCode {
-                    marker: Some(CodeMarker::Deleted),
-                    ..Default::default()
-                };
+                *slot = deleted_sound();
             }
         } else {
             codes.remove(i);

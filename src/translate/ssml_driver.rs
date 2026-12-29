@@ -26,6 +26,8 @@ pub(crate) struct ClauseCarry {
     pub say_as: super::say_as::SayAs,
     pub counts: MessageCounts,
     pub dot_after_last_word: bool,
+    /// Whether the clauses read so far leave a word in C's `word_phonemes`.
+    pub holds_word: bool,
 }
 
 /// `count_words`, `count_sentences` and `new_sentence`: kept for the whole message, across
