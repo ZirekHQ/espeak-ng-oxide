@@ -46,7 +46,6 @@ MAX_WAIT=${MAX_WAIT:-5400}      # refuse to sleep longer than this on a 429
 MAX_RETRIES=${MAX_RETRIES:-6}
 INDEX_TIMEOUT=${INDEX_TIMEOUT:-300}
 EST_PUBLISH_SECS=25             # rough per-crate build+upload, for the ETA and the --max-runtime check
-VERIFY_MARGIN_SECS=${VERIFY_MARGIN_SECS:-600}   # cold verify build, held back from --max-runtime
 
 ONLY=""
 EXCLUDE=""
@@ -87,8 +86,10 @@ Selection:
 
 Behaviour:
   -y, --yes          do not prompt for confirmation
-  --allow-dirty      pass --allow-dirty to cargo publish
-  --no-verify        pass --no-verify (skips the packaged-crate build)
+  --allow-dirty      accept a dirty tree (package, publish) and pass
+                     --allow-dirty to cargo publish
+  --no-verify        pass --no-verify to cargo publish, which skips the build of
+                     the packaged crate (no effect on package)
   --test             run the test suite as part of preflight
   --skip-data-check  do not compare crate data/ against espeak-ng-data/
   --assume-drained   pace as if the rate-limit buckets are empty
@@ -124,6 +125,10 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
+
+# Cold verify build, held back from --max-runtime and from the token's lifetime.
+# publish --no-verify builds nothing.
+VERIFY_MARGIN_SECS=${VERIFY_MARGIN_SECS:-$((NO_VERIFY ? 0 : 600))}
 
 # ------------------------------------------------------------------ output --
 
@@ -184,7 +189,7 @@ confirm() {
 # aggregates that re-export them, then the library itself.
 crate_list() {
     cargo metadata --format-version 1 --no-deps 2>/dev/null </dev/null \
-        | python3 -c '
+        | python3 -I -c '
 import json, sys
 pkgs = {p["name"]: p["version"] for p in json.load(sys.stdin)["packages"] if p["publish"] != []}
 versions = dict(pkgs)
@@ -212,6 +217,7 @@ TOKEN_URL=https://crates.io/api/v1/trusted_publishing/tokens
 TOKEN_LIFETIME_SECS=1800        # crates.io's limit, not a setting
 TOKEN_REFRESH_SECS=${TOKEN_REFRESH_SECS:-900}
 TOKEN_RETRY_SECS=${TOKEN_RETRY_SECS:-10}
+TOKEN_UPLOAD_SECS=${TOKEN_UPLOAD_SECS:-120}     # one slow upload
 TOKEN_ISSUED=0
 TRUSTED=0
 if [[ -z "${CARGO_REGISTRY_TOKEN:-}" && -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ]]; then
@@ -270,10 +276,10 @@ log_in() {
     done
 }
 
-# True when the current token outlasts one verify build and upload.
+# True when the current token outlasts VERIFY_MARGIN_SECS and TOKEN_UPLOAD_SECS.
 token_covers_upload() {
     local age=$(( $(now) - TOKEN_ISSUED ))
-    [[ $((age + VERIFY_MARGIN_SECS + EST_PUBLISH_SECS)) -lt "$TOKEN_LIFETIME_SECS" ]]
+    [[ $((age + VERIFY_MARGIN_SECS + TOKEN_UPLOAD_SECS)) -lt "$TOKEN_LIFETIME_SECS" ]]
 }
 
 # Replaces a token older than TOKEN_REFRESH_SECS, or keeps it if the login fails and it still
@@ -393,8 +399,8 @@ next_slot() {
 }
 
 # out_of_time EPOCH - true when starting a publish at EPOCH would overrun
-# --max-runtime. The budget also holds back a cold verify build and the
-# index wait that follows the publish. Always false without a runtime budget.
+# --max-runtime. The budget also holds back VERIFY_MARGIN_SECS and the index
+# wait that follows the publish. Always false without a runtime budget.
 out_of_time() {
     local epoch=$1
     [[ "$DEADLINE" -gt 0 && $((epoch + EST_PUBLISH_SECS + VERIFY_MARGIN_SECS + INDEX_TIMEOUT)) -gt "$DEADLINE" ]]
@@ -424,7 +430,7 @@ throttle() {
 # Simulate the limiter over a pending list to produce an up-front ETA.
 estimate_eta() {
     local pending_file=$1 kind
-    python3 - "$pending_file" "$NEW_BURST" "$NEW_RATE" "$EXISTING_BURST" \
+    python3 -I - "$pending_file" "$NEW_BURST" "$NEW_RATE" "$EXISTING_BURST" \
               "$EXISTING_RATE" "$EST_PUBLISH_SECS" "$ASSUME_FULL" <<'PY'
 import sys
 path, nb, nr, eb, er, est, full = sys.argv[1:8]
@@ -460,7 +466,7 @@ retry_after_epoch() {
     # GNU date, then BSD date, then python.
     date -u -d "$stamp" +%s 2>/dev/null && return 0
     date -j -u -f '%a, %d %b %Y %H:%M:%S GMT' "$stamp" +%s 2>/dev/null && return 0
-    python3 -c '
+    python3 -I -c '
 import sys, email.utils
 t = email.utils.parsedate_to_datetime(sys.argv[1])
 print(int(t.timestamp()))' "$stamp" 2>/dev/null && return 0
@@ -495,9 +501,16 @@ preflight_failed=0
 pf_fail() { err "$*"; preflight_failed=$((preflight_failed + 1)); }
 
 check_git() {
-    git rev-parse --git-dir >/dev/null 2>&1 || { warn "not a git repository"; return 0; }
-    if [ -n "$(git status --porcelain)" ]; then
-        local n; n=$(git status --porcelain | wc -l | tr -d ' ')
+    if ! git rev-parse --git-dir >/dev/null 2>&1; then
+        if [[ -e .git ]]; then pf_fail "cannot read the git repository, so the tree state is unknown"
+        else warn "not a git repository"; fi
+        return 0
+    fi
+    local changes n
+    changes=$(git status --porcelain) \
+        || { pf_fail "git status failed, so the tree state is unknown"; return 0; }
+    if [[ -n "$changes" ]]; then
+        n=$(wc -l <<<"$changes" | tr -d ' ')
         if [ "$ALLOW_DIRTY" -eq 1 ]; then
             warn "working tree is dirty ($n paths); publishing anyway (--allow-dirty)"
         else
@@ -509,11 +522,13 @@ check_git() {
 }
 
 check_patch_section() {
-    if grep -q '^\[patch\.crates-io\]' Cargo.toml; then
-        pf_fail "[patch.crates-io] is present in Cargo.toml; remove it before publishing"
-    else
-        ok "no [patch.crates-io] override"
-    fi
+    local rc=0
+    grep -q '^\[patch\.crates-io\]' Cargo.toml || rc=$?
+    case "$rc" in
+        0) pf_fail "[patch.crates-io] is present in Cargo.toml; remove it before publishing" ;;
+        1) ok "no [patch.crates-io] override" ;;
+        *) pf_fail "cannot read Cargo.toml" ;;
+    esac
 }
 
 check_credentials() {
@@ -569,17 +584,23 @@ check_data_freshness() {
     [ "$SKIP_DATA_CHECK" -eq 1 ] && { info "data freshness check skipped"; return 0; }
     [ -d espeak-ng-data ] || { warn "espeak-ng-data/ not found; skipping freshness check"; return 0; }
 
-    local stale_crates=0 dir crate rel src n
+    local stale_crates=0 dir crate files rel src n
     for dir in data-crates/*/; do
         [ -d "$dir/data" ] || continue
         crate=$(sed -n 's/^name[[:space:]]*=[[:space:]]*"\(.*\)".*/\1/p' "$dir/Cargo.toml" | head -1)
+        if ! files=$(cd "$dir/data" && find . -type f | sed 's|^\./||'); then
+            stale_crates=$((stale_crates + 1))
+            pf_fail "$crate: cannot list its data files"
+            continue
+        fi
+        [[ -n "$files" ]] || continue
         n=0
         while IFS= read -r rel; do
             src="espeak-ng-data/$rel"
             if [ ! -f "$src" ] || ! cmp -s "$dir/data/$rel" "$src"; then
                 n=$((n + 1))
             fi
-        done < <(cd "$dir/data" && find . -type f | sed 's|^\./||')
+        done <<<"$files"
         if [ "$n" -gt 0 ]; then
             stale_crates=$((stale_crates + 1))
             pf_fail "$crate: $n file(s) differ from espeak-ng-data/ - regenerate before publishing"
@@ -601,8 +622,8 @@ check_data_freshness() {
 check_tests() {
     [ "$SKIP_TESTS" -eq 1 ] && { info "test suite skipped (pass --test to run it)"; return 0; }
     log "running cargo test ..."
-    if cargo test --quiet >/dev/null 2>&1 </dev/null; then ok "cargo test"
-    else pf_fail "cargo test failed"; fi
+    if cargo test --locked --quiet >/dev/null 2>&1 </dev/null; then ok "cargo test"
+    else pf_fail "'cargo test --locked' failed; run it to see why"; fi
 }
 
 # ----------------------------------------------------------------- publish --
@@ -615,7 +636,7 @@ record_state() {
 publish_one() {
     local name=$1 version=$2 kind=$3 attempt=1 out rc target
 
-    local cmd=(cargo publish -p "$name")
+    local cmd=(cargo publish -p "$name" --locked)
     [ "$ALLOW_DIRTY" -eq 1 ] && cmd+=(--allow-dirty)
     [ "$NO_VERIFY" -eq 1 ] && cmd+=(--no-verify)
     [ -n "${CARGO_PUBLISH_EXTRA:-}" ] && cmd+=($CARGO_PUBLISH_EXTRA)
@@ -700,32 +721,51 @@ publish_one() {
 }
 
 MAX_CRATE_BYTES=${MAX_CRATE_BYTES:-10485760}   # crates.io hard limit
+[[ "$MAX_CRATE_BYTES" =~ ^[1-9][0-9]*$ ]] \
+    || die "MAX_CRATE_BYTES must be a byte count, got '$MAX_CRATE_BYTES'"
 
 # One call for all pending crates: cargo then resolves a new version of a data crate from the
 # workspace, where a separate call for the library finds it only on crates.io.
 package_all() {
     local pending=$1 name args=()
     while IFS=$'\t' read -r name _; do args+=(-p "$name"); done <"$pending"
-    cargo package "${args[@]}" --allow-dirty </dev/null
+    [[ "${#args[@]}" -gt 0 ]] || { err "no crate to package"; return 1; }
+    cargo package "${args[@]}" --locked --allow-dirty </dev/null
 }
 
 cargo_target_dir() {
     cargo metadata --format-version 1 --no-deps </dev/null \
-        | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])'
+        | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])'
 }
 
 # crates.io refuses an oversized upload through the CDN as an opaque 503.
 check_crate_size() {
     local name=$1 version=$2 crate="$3/package/$1-$2.crate" bytes
-    [ -f "$crate" ] || { err "$crate is missing, so its size is unknown"; return 1; }
-    bytes=$(wc -c <"$crate")
-    if [ "$bytes" -gt "$MAX_CRATE_BYTES" ]; then
+    [[ -f "$crate" ]] || { err "$crate is missing, so its size is unknown"; return 1; }
+    bytes=$(wc -c <"$crate") || { err "cannot read $crate, so its size is unknown"; return 1; }
+    if [[ "$bytes" -gt "$MAX_CRATE_BYTES" ]]; then
         err "$name $version packages to $(mb "$bytes"), over the $(mb "$MAX_CRATE_BYTES") crates.io limit"
         err "  largest paths:"
-        tar tzvf "$crate" 2>/dev/null | sort -k3 -rn | head -5 | sed 's/^/      /' >&2 || true
+        largest_paths "$crate" >&2 || err "  cannot list the paths in $crate"
         return 1
     fi
     ok "$name $version: $(mb "$bytes")"
+}
+
+# GNU tar and bsdtar print the size in different columns, so this reads the archive itself.
+largest_paths() {
+    python3 -I -c 'import sys, tarfile
+with tarfile.open(sys.argv[1]) as crate:
+    paths = sorted(((m.size, m.name) for m in crate), reverse=True)
+for size, name in paths[:5]:
+    print(f"      {size:>10} {name}")' "$1" 2>/dev/null
+}
+
+# Stops the run when grep cannot use the pattern of the given option.
+check_pattern() {
+    local option=$1 pattern=$2 rc=0
+    grep -qE -e "$pattern" </dev/null 2>/dev/null || rc=$?
+    [[ "$rc" -le 1 ]] || die "$option $pattern: not a valid pattern"
 }
 
 # -------------------------------------------------------------------- main --
@@ -737,6 +777,8 @@ fi
 
 log "${B}espeak-ng-oxide publish${R}  (mode: $MODE)"
 log ""
+check_pattern --only "$ONLY"
+check_pattern --exclude "$EXCLUDE"
 log "${B}Preflight${R}"
 check_git
 check_patch_section
@@ -745,7 +787,7 @@ check_data_freshness
 check_tests
 log ""
 
-if [ "$preflight_failed" -gt 0 ] && [ "$MODE" != plan ]; then
+if [[ "$preflight_failed" -gt 0 && "$MODE" != plan ]]; then
     die "$preflight_failed preflight check(s) failed; refusing to $MODE"
 fi
 
@@ -764,8 +806,8 @@ fi
 while IFS=$'\t' read -r name version; do
     [ -z "$name" ] && continue
     [ "$NO_MAIN" -eq 1 ] && [ "$name" = espeak-ng-oxide ] && continue
-    [ -n "$ONLY" ] && ! printf '%s' "$name" | grep -qE "$ONLY" && continue
-    [ -n "$EXCLUDE" ] && printf '%s' "$name" | grep -qE "$EXCLUDE" && continue
+    [ -n "$ONLY" ] && ! printf '%s' "$name" | grep -qE -e "$ONLY" && continue
+    [ -n "$EXCLUDE" ] && printf '%s' "$name" | grep -qE -e "$EXCLUDE" && continue
     if [ -n "$FROM" ] && [ "$started" -eq 0 ]; then
         [ "$name" = "$FROM" ] && started=1 || continue
     fi

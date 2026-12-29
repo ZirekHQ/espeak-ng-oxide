@@ -69,9 +69,9 @@ A failed crate stops the run and prints the exact resume command:
 `--max-runtime SECS` stops cleanly before a publish would overrun the budget and
 exits 75. The `crates` job of `release.yaml` sets 5h30m, because GitHub caps a job
 at 6h; a full release needs about 1h40m. The budget also holds back a cold verify
-build (`VERIFY_MARGIN_SECS`, 600, also with `--no-verify`) and the index wait
-(`INDEX_TIMEOUT`, 300), so the job stops about 15 minutes early. It fails if crates
-remain.
+build (`VERIFY_MARGIN_SECS`, 600, or 0 with `--no-verify`) and the index wait
+(`INDEX_TIMEOUT`, 300), so the job, which passes `--no-verify`, stops about 5
+minutes early. It fails if crates remain.
 If that happens, or a release run is cancelled part-way, re-run the failed jobs:
 the new attempt skips the published crates.
 
@@ -81,12 +81,13 @@ Progress is appended to `target/publish-state.tsv` and the full cargo output to
 ### Preflight
 
 `package` and `publish` refuse to start unless these pass (`plan` reports them but
-does not abort). `package` needs no credentials and skips that check:
+does not abort):
 
 - the working tree is clean (or `--allow-dirty`)
 - `[patch.crates-io]` is absent from the root `Cargo.toml`
-- crates.io credentials are available: `CARGO_REGISTRY_TOKEN`, a `cargo login`,
-  or Trusted Publishing in a GitHub Actions job with `id-token: write`
+- for `publish` only, crates.io credentials are available: `CARGO_REGISTRY_TOKEN`,
+  a `cargo login`, or Trusted Publishing in a GitHub Actions job with
+  `id-token: write`
 - `python3` is 3.11 or later, because the data ownership check reads the crate
   manifests with `tomllib`
 - **every data crate matches `espeak-ng-data/`**, each file there belongs to
@@ -118,12 +119,15 @@ and prints the `--from` command to pick up where it left off.
 
 ## Before publishing the main crate
 
-1. Remove the `[patch.crates-io]` section from the root `Cargo.toml`.
-2. Confirm the `version` numbers in `[dependencies]` for the data crates
-   match the versions just published.
-3. Run `./scripts/publish.sh package` to verify the packages. It packages all
+1. Confirm the `version` numbers in `[dependencies]` for the data crates
+   match the versions of the data crates in the workspace.
+2. Commit, because `package` refuses a dirty tree without `--allow-dirty`. Include
+   `Cargo.lock`: `package` and `publish` pass `--locked`, so cargo fails when the
+   lock file is out of date.
+3. Run `./scripts/publish.sh package` with Cargo 1.90 or later. It packages all
    unpublished crates in one `cargo package` call: `cargo package -p espeak-ng-oxide`
-   alone fails until the new data crates are on crates.io.
+   alone fails until the new data crates are on crates.io. Older Cargo versions
+   cannot resolve the new data crates from the workspace.
 
 ## Versioning
 

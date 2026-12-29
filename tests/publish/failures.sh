@@ -17,6 +17,7 @@ cat >"$WORK/bin/cargo" <<'STUB'
 case "$1" in
     metadata) [ -z "$STUB_METADATA_FAILS" ] || exit 101
         echo '{"packages":[{"name":"espeak-ng-oxide","version":"1.0.0","publish":null}]}' ;;
+    test) echo "$*" >>"$TEST_CALLS" ;;
     publish) : ;;
 esac
 STUB
@@ -26,8 +27,13 @@ cat >"$WORK/bin/curl" <<'STUB'
 while [ $# -gt 0 ]; do [ "$1" != -o ] || : >"$2"; shift; done
 echo 404
 STUB
-chmod +x "$WORK/bin/cargo" "$WORK/bin/curl"
+mkdir "$WORK/broken-git" "$WORK/broken-repo" "$WORK/broken-find"
+printf '#!/bin/sh\n[ "$1" = rev-parse ]\n' >"$WORK/broken-git/git"
+printf '#!/bin/sh\nexit 128\n' >"$WORK/broken-repo/git"
+printf '#!/bin/sh\nexit 1\n' >"$WORK/broken-find/find"
+chmod +x "$WORK/bin/cargo" "$WORK/bin/curl" "$WORK"/broken-*/*
 
+export TEST_CALLS="$WORK/test-calls"
 export CARGO_REGISTRY_TOKEN=stub STATE_FILE="$WORK/state.tsv" INDEX_TIMEOUT=1
 export STUB_METADATA_FAILS="" STUB_CURL_FAILS=""
 
@@ -74,6 +80,23 @@ run plan
 grep -qF "all data crates match" "$WORK/out.log" || fail "a sound tree: data check did not pass"
 
 expect_failure "unknown --from" "no such crate" plan --from no-such-crate
+expect_failure "invalid --only" "--only (: not a valid pattern" plan --only '('
+expect_failure "invalid --exclude" "--exclude (: not a valid pattern" plan --exclude '('
+
+run plan --exclude '-oxide'
+grep -qF "0 crate(s) in scope" "$WORK/out.log" || fail "--exclude -oxide: the crate is still in scope"
+run plan --only '-oxide'
+grep -qF "1 crate(s) in scope" "$WORK/out.log" || fail "--only -oxide: the crate is not in scope"
+
+mkdir -p "$TREE/data-crates/espeak-ng-data-empty/data"
+printf '[package]\nname = "espeak-ng-oxide-data-empty"\ninclude = []\n' \
+    >"$TREE/data-crates/espeak-ng-data-empty/Cargo.toml"
+run plan
+grep -qF "all data crates match" "$WORK/out.log" || fail "a data crate without files: data check did not pass"
+reset_data
+
+run plan --test
+[ "$(cat "$TEST_CALLS")" = "test --locked --quiet" ] || fail "--test runs '$(cat "$TEST_CALLS")'"
 
 STUB_METADATA_FAILS=1
 expect_failure "failing crate list" "cargo metadata failed" plan
@@ -87,6 +110,9 @@ publish=(publish --yes --allow-dirty --no-verify)
 
 echo new >"$TREE/espeak-ng-data/xx_dict"
 expect_failure "file in no crate" "xx_dict: owned by no data crate" "${publish[@]}"
+run plan
+[ "$rc" -eq 0 ] || fail "plan with a failed check: exit $rc"
+grep -qF "xx_dict: owned by no data crate" "$WORK/out.log" || fail "plan does not report the failed check"
 
 reset_data
 own dict-en phontab
@@ -95,6 +121,27 @@ expect_failure "file in two crates" "phontab: owned by 2 data crates" "${publish
 reset_data
 rm "$TREE/data-crates/espeak-ng-data-dicts/data/en_dict"
 expect_failure "dictionary missing from the aggregate" "en_dict: missing from espeak-ng-data-dicts" "${publish[@]}"
+
+reset_data
+PATH="$WORK/broken-git:$PATH" expect_failure "failing git status" \
+    "git status failed, so the tree state is unknown" "${publish[@]}"
+PATH="$WORK/broken-find:$PATH" expect_failure "failing list of data files" \
+    "espeak-ng-oxide-data-phonemes: cannot list its data files" "${publish[@]}"
+if grep -qF "all data crates match" "$WORK/out.log"; then fail "failing list of data files: reported as a match"; fi
+
+mkdir "$TREE/.git"
+PATH="$WORK/broken-repo:$PATH" expect_failure "unreadable git repository" \
+    "cannot read the git repository, so the tree state is unknown" "${publish[@]}"
+rmdir "$TREE/.git"
+
+rm "$TREE/Cargo.toml"
+expect_failure "unreadable Cargo.toml" "cannot read Cargo.toml" "${publish[@]}"
+: >"$TREE/Cargo.toml"
+
+echo 'raise SystemExit("json.py of the tree")' >"$TREE/json.py"
+run plan
+[ "$rc" -eq 0 ] || fail "a json.py in the tree: exit $rc"
+rm "$TREE/json.py"
 
 [ "$failed" -eq 0 ] || exit 1
 echo "publish failures: ok"

@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The publish job of `release.yaml` no longer builds the crates, so no build
   script runs beside the crates.io login. The package check before it builds
   them, and both jobs use the same Rust version (#341).
+- `scripts/publish.sh` passes `--locked` to `cargo test`, `cargo package` and
+  `cargo publish`, so an out-of-date `Cargo.lock` fails the run (#341).
+- `scripts/publish.sh publish --no-verify --max-runtime` no longer holds back 10
+  minutes for a build that does not run (#341).
 
 ### Fixed
 
@@ -26,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the failure and still exited 0 (#341).
 - `capi/scripts/package.sh` on macOS: the library header has room for the
   install name of a long prefix.
+- `scripts/publish.sh` fails when it cannot read a crate file, `Cargo.toml`, the
+  git repository or the list of data files. It did not report these failures (#341).
+- `scripts/publish.sh` fails when `--only` or `--exclude` is not a valid pattern.
+  An invalid `--exclude` excluded nothing (#341).
 
 ## [0.3.0] - 2026-12-28
 

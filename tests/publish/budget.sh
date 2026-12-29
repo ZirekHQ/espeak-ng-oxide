@@ -38,9 +38,11 @@ import json, sys
 print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "espeak-ng-oxide"))')
 export STUB_VERSION CARGO_REGISTRY_TOKEN=stub STATE_FILE="$WORK/state.tsv" INDEX_TIMEOUT=1
 
+VERIFY_FLAG=--no-verify   # empty: cargo publish builds each crate
+
 run() {
     PATH="$WORK/bin:$PATH" bash "$ROOT/scripts/publish.sh" publish --yes --allow-dirty \
-        --skip-data-check --no-verify "$@" >"$WORK/out.log" 2>&1
+        --skip-data-check ${VERIFY_FLAG:+"$VERIFY_FLAG"} "$@" >"$WORK/out.log" 2>&1
 }
 
 fail() { echo "FAIL: $*" >&2; tail -20 "$WORK/out.log" >&2; exit 1; }
@@ -59,5 +61,14 @@ rm -rf "$PUBLISHED" && mkdir -p "$PUBLISHED"
 rc=0; VERIFY_MARGIN_SECS=600 INDEX_TIMEOUT=300 run --max-runtime 800 || rc=$?
 [ "$rc" -eq 75 ] || fail "reserve run exits $rc, want 75"
 [ "$(published)" -eq 0 ] || fail "published $(published) crates with less budget than the index and verify reserve"
+
+unset VERIFY_MARGIN_SECS
+rc=0; VERIFY_FLAG="" run --max-runtime 60 || rc=$?
+[ "$rc" -eq 75 ] || fail "default reserve run exits $rc, want 75"
+[ "$(published)" -eq 0 ] || fail "published $(published) crates without the default verify reserve"
+
+rc=0; run --max-runtime 60 || rc=$?
+[ "$rc" -eq 75 ] || fail "--no-verify run exits $rc, want 75"
+[ "$(published)" -eq 10 ] || fail "--no-verify run published $(published), want 10: it needs no verify reserve"
 
 echo "publish budget: ok"
