@@ -9147,17 +9147,13 @@ fn carry_embedded_in_silent_words(
 ) -> Vec<bool> {
     let mut embedded_carries = vec![false; entries.len()];
     let carries = |ix: usize| {
-        tokens
-            .get(..ix)
-            .unwrap_or(tokens)
-            .iter()
-            .rev()
-            .find(|t| {
+        (tokens.iter().enumerate().take(ix))
+            .rfind(|&(at, t)| {
                 !(matches!(t, Token::Space | Token::WordJoin)
                     || is_underscore(t)
-                    || leaves_embedded_flag(t, phdata))
+                    || (leaves_embedded_flag(t, phdata) && !takes_mark_pause(tokens, at)))
             })
-            .is_some_and(|t| matches!(t, Token::Embedded(_)))
+            .is_some_and(|(_, t)| matches!(t, Token::Embedded(_)))
     };
     let joined: Vec<bool> = (0..entries.len())
         .map(|ix| hyphen_before_spoken_symbol(tokens, entries, ix))
@@ -9210,6 +9206,19 @@ fn leaves_embedded_flag(token: &Token, phdata: &PhonemeData) -> bool {
             .is_some_and(|p| p.typ == crate::phoneme::PH_STRESS)
     };
     !codes.is_empty() && codes.iter().all(|&c| !is_list_entry(c) || stress(c))
+}
+
+/// Whether the word at `at` takes the pause of a bracket, quote or dash before it, and C's
+/// `embedded_flag` with it. Spaces, embedded commands and `_` may stand between the two, and
+/// other symbols glued to the mark.
+fn takes_mark_pause(tokens: &[Token], at: usize) -> bool {
+    let no_word = |t: &Token| {
+        matches!(t, Token::Space | Token::Embedded(_) | Token::WordJoin) || is_underscore(t)
+    };
+    (tokens.iter().enumerate().take(at).rev())
+        .skip_while(|(_, t)| no_word(t))
+        .take_while(|(_, t)| matches!(t, Token::Punctuation(_) | Token::Operator(_)))
+        .any(|(before, t)| leaves_pause(tokens, before, t))
 }
 
 /// C's `breaks[]` turns `_` into a blank, so it is no word of its own.
@@ -16787,6 +16796,9 @@ impl Translator {
                 let step = u16::from(!name);
                 let own = by_owner.get(ix).map_or(&[][..], Vec::as_slice);
                 mark_word_starts(codes, own, src, pre_pause, &groups, step);
+                if is_phoneme_word(token) {
+                    mark_typed_pause(codes, own, src);
+                }
                 if name {
                     let words = cut_between(cut, found.at, next_at(sources.as_deref(), ix));
                     mark_name_sources(codes, own, &words);
@@ -17710,7 +17722,8 @@ impl<'a> CodeBuilder<'a> {
 
     /// Where the `-g` gap that ends the codes starts. C adds it behind the switch back.
     fn trailing_gap(&self) -> Option<usize> {
-        let breaks = self.codes.iter().rev().take_while(|c| is_end_word(c));
+        let unspoken = |c: &PhonemeCode| matches!(c.marker, Some(CodeMarker::Punctuation(_)));
+        let breaks = (self.codes.iter().rev()).take_while(|c| is_end_word(c) || unspoken(c));
         let pause = (self.codes.len() - breaks.count()).checked_sub(1)?;
         letters::in_inserted_gap(&self.codes, pause)
             .then(|| pause.checked_sub(1))
@@ -18856,31 +18869,40 @@ impl<'a> CodeBuilder<'a> {
         // `insert_word_gaps`, which needs the finished code list.)
     }
 
-    /// Puts the `-g` gap behind the switch a word took over from the word before, where C starts
-    /// the word. `opening` is the length of the codes before the switch moved.
+    /// Moves the word end and the `-g` gap behind the switch a word took over from the word before,
+    /// where C starts the word. The switch is the code in front of `opening`.
     fn gap_behind_switch(&mut self, opening: usize) {
         let is_switch = |c: &PhonemeCode| matches!(c.marker, Some(CodeMarker::LangSwitch(_)));
-        let gap = self.word_gap_codes();
         let switch = opening
             .checked_sub(1)
-            .filter(|&at| !gap.is_empty() && self.codes.get(at).is_some_and(is_switch));
-        if let Some(at) = switch {
-            let behind = self.remove_gap_before(at, gap.len()) + 1;
-            self.codes.splice(behind..behind, gap);
+            .filter(|&at| self.codes.get(at).is_some_and(is_switch));
+        let Some(at) = switch else { return };
+        let gap = self.word_gap_codes();
+        let removed = self.remove_break_before(at);
+        if let Some(tail) = &mut self.stream_tail {
+            tail.shift(removed, gap.len());
         }
+        let behind = at - removed + 1;
+        self.codes.splice(behind..behind, gap);
     }
 
-    /// Removes a word gap of `len` codes that ends at `at`, and returns where the code at `at`
-    /// is afterwards.
-    fn remove_gap_before(&mut self, at: usize, len: usize) -> usize {
-        let start = at.saturating_sub(len);
-        let is_gap = |c: &PhonemeCode| matches!(c.marker, Some(CodeMarker::InsertedPause(_)));
-        if !self.codes.get(start).is_some_and(is_gap) {
-            return at;
+    /// Removes the word ends and `-g` gap codes directly in front of the code at `at`, and returns
+    /// how many codes it removed. Unspoken marks among them stay.
+    fn remove_break_before(&mut self, at: usize) -> usize {
+        let unspoken = |c: &PhonemeCode| matches!(c.marker, Some(CodeMarker::Punctuation(_)));
+        let breaks: Vec<usize> = (0..at)
+            .rev()
+            .map_while(|ix| self.codes.get(ix).map(|c| (ix, c)))
+            .take_while(|&(ix, c)| {
+                is_end_word(c) || unspoken(c) || letters::in_inserted_gap(&self.codes, ix)
+            })
+            .filter(|(_, c)| !unspoken(c))
+            .map(|(ix, _)| ix)
+            .collect();
+        for &ix in &breaks {
+            self.remove_code(ix);
         }
-        self.codes.drain(start..at);
-        (start..at).rev().for_each(|ix| self.forget_code(ix));
-        start
+        breaks.len()
     }
 
     fn lower_capital_pitch(&mut self, capital_pitch: i32) {
@@ -19266,7 +19288,8 @@ fn mark_word_starts(
     if let Some(switch) = switch_before_end_word(codes, own) {
         if let Some(code) = codes.get_mut(switch) {
             code.source = Some(src);
-            (part, word) = (step, 1);
+            let sourceless = src == SourceIx::default();
+            (part, word) = (if sourceless { 0 } else { step }, 1);
         }
     }
     let mut open = true;
@@ -19327,6 +19350,20 @@ fn spoken_word_count(word: &str, phdata: &PhonemeData) -> usize {
         .split(|&c| c == crate::phoneme::PHON_END_WORD)
         .filter(|part| !part.is_empty())
         .count()
+}
+
+/// Gives the first typed pause in `own` the word start `src`, unless a code in `own` has one: C
+/// lists a typed pause as a word, unlike the pause it inserts before a bracket.
+fn mark_typed_pause(codes: &mut [PhonemeCode], own: &[usize], src: SourceIx) {
+    let typed = |&at: &usize| {
+        let pause = |c: &PhonemeCode| c.marker.is_none() && is_pre_pause_code(c.code);
+        codes.get(at).is_some_and(pause) && !letters::in_inserted_gap(codes, at)
+    };
+    let marked = (own.iter()).any(|&at| codes.get(at).is_some_and(|c| c.source.is_some()));
+    let first = own.iter().copied().find(typed).filter(|_| !marked);
+    if let Some(code) = first.and_then(|at| codes.get_mut(at)) {
+        code.source = Some(src);
+    }
 }
 
 /// C `TranslateWord2` stamps each word of a switched name with its own `sourceix`: the name
@@ -19787,7 +19824,7 @@ fn insert_word_gaps(
     let starts = word_starts(codes, &real);
 
     let typ = |code: u8| phdata.get(code).map(|p| p.typ).unwrap_or(PH_PAUSE);
-    let mut inserts: Vec<(usize, u8, usize)> = Vec::new();
+    let mut inserts: Vec<GapInsert> = Vec::new();
     // Every word start is a boundary, and so is the end of a clause: C's phoneme
     // list ends with a pause phoneme that carries `sourceix`, which is why
     // Chinese gets a trailing `_|` after its last word as well.
@@ -19846,50 +19883,93 @@ fn insert_word_gaps(
     insert_switch_start_gaps(codes, phdata, vowel_pause, word_gap);
 }
 
-/// Where the gap phoneme `insert` after the sound at `last` goes, as `(position, code,
-/// boundaries moved)`: two placements when the switched word owns the gap.
+/// A gap phoneme to insert before the code at `at`. The `moved` codes that stand before the
+/// last `passed` ones go behind the gap.
+#[derive(Clone, Copy)]
+struct GapInsert {
+    at: usize,
+    code: u8,
+    moved: usize,
+    passed: usize,
+}
+
+impl GapInsert {
+    fn new(at: usize, code: u8) -> Self {
+        let (moved, passed) = (0, 0);
+        Self {
+            at,
+            code,
+            moved,
+            passed,
+        }
+    }
+
+    /// The same gap behind `boundaries` codes between the words and the `passed` codes after them.
+    fn behind(self, boundaries: usize, passed: usize, moved: usize) -> Self {
+        Self {
+            at: self.at + boundaries + passed,
+            moved,
+            passed,
+            ..self
+        }
+    }
+}
+
+/// How many codes at the start of `codes` stand between two words: blanks, word ends, unspoken
+/// punctuation and embedded commands.
+fn between_words(codes: &[PhonemeCode]) -> usize {
+    let between = |c: &PhonemeCode| match c.marker {
+        Some(CodeMarker::Punctuation(_) | CodeMarker::Embedded(_)) => true,
+        Some(_) => false,
+        None => c.is_boundary || c.code == crate::phoneme::PHON_END_WORD,
+    };
+    (codes.iter())
+        .take_while(|c| between(c) && c.clause_char.is_none())
+        .count()
+}
+
+/// How many codes at the start of `codes` run up to the last mark that C keeps on the phoneme
+/// before them. Embedded commands may stand between the marks.
+fn leading_flags(codes: &[PhonemeCode]) -> usize {
+    let embedded = |c: &PhonemeCode| matches!(c.marker, Some(CodeMarker::Embedded(_)));
+    (codes.iter())
+        .take_while(|c| is_phoneme_flag(c) || embedded(c))
+        .enumerate()
+        .filter(|(_, c)| is_phoneme_flag(c))
+        .last()
+        .map_or(0, |(ix, _)| ix + 1)
+}
+
+/// Where the gap phoneme `code` after the sound at `last` goes: two places when the switched
+/// word owns the gap, unless that word opens with a pause or has no source.
 ///
 /// The gap belongs to the *previous* word: upstream prints `bUondZ'O@-*no_| a`, with the pause
-/// before the word separator.
+/// before the word separator. It follows the marks C keeps on that word's last phoneme.
 fn gap_placements(
     codes: &[PhonemeCode],
     last: usize,
-    insert: u8,
+    code: u8,
     voice_lang: &str,
-) -> Vec<(usize, u8, usize)> {
-    use crate::phoneme::PHON_END_WORD;
-    let mut at = last + 1;
-    while codes.get(at).is_some_and(is_phoneme_flag) {
-        at += 1;
-    }
-    let boundaries = codes
-        .iter()
-        .skip(at)
-        .take_while(|c| {
-            (c.is_boundary
-                || matches!(c.marker, Some(CodeMarker::Punctuation(_)))
-                || (c.code == PHON_END_WORD && c.marker.is_none()))
-                && c.clause_char.is_none()
-        })
-        .count();
+) -> Vec<GapInsert> {
+    let from = |at: usize| codes.get(at..).unwrap_or_default();
+    let at = last + 1 + leading_flags(from(last + 1));
+    let boundaries = between_words(from(at));
     let switch = codes.get(at + boundaries);
     let hoist = closes_switch(switch, voice_lang);
     let own_word = hoist && switch.is_some_and(|c| c.own_word) && !in_sourceless_word(codes, last);
-    let mut moved = if hoist { boundaries } else { 0 };
-    let mut placed = Vec::new();
+    let front = GapInsert::new(at, code);
+    let after_switch = from(at + boundaries + usize::from(hoist));
+    if own_word && (opens_with_pre_pause(after_switch) || opens_sourceless_word(after_switch)) {
+        return vec![front];
+    }
+    let passed = usize::from(hoist) + leading_flags(after_switch);
     if own_word {
-        placed.push((at, insert, 0));
-        let after_switch = codes.get(at + boundaries + 1..).unwrap_or_default();
-        if opens_with_pre_pause(after_switch) || opens_sourceless_word(after_switch) {
-            return placed;
-        }
-        moved = 0;
+        vec![front, front.behind(boundaries, passed, 0)]
+    } else if passed > 0 {
+        vec![front.behind(boundaries, passed, boundaries)]
+    } else {
+        vec![front]
     }
-    if hoist {
-        at += boundaries + 1;
-    }
-    placed.push((at, insert, moved));
-    placed
 }
 
 /// Whether the last sounded code is a pre-pause.
@@ -19924,10 +20004,12 @@ fn starts_switch_word(c: &PhonemeCode) -> bool {
 }
 
 /// Applies `inserts` from the last to the first, so `inserts` must ascend by position.
-fn apply_gap_inserts(codes: &mut Vec<PhonemeCode>, inserts: Vec<(usize, u8, usize)>) {
-    for (at, code, moved) in inserts.into_iter().rev() {
-        let boundaries: Vec<PhonemeCode> = codes.drain(at - 1 - moved..at - 1).collect();
-        let at = at - moved;
+fn apply_gap_inserts(codes: &mut Vec<PhonemeCode>, inserts: Vec<GapInsert>) {
+    for gap in inserts.into_iter().rev() {
+        let GapInsert { code, moved, .. } = gap;
+        let end = gap.at - gap.passed;
+        let boundaries: Vec<PhonemeCode> = codes.drain(end - moved..end).collect();
+        let at = gap.at - moved;
         codes.insert(
             at,
             PhonemeCode {
@@ -22100,7 +22182,7 @@ impl PhonemeCode {
         self.source == Some(SourceIx::default())
     }
 
-    fn has_source(&self) -> bool {
+    pub(crate) fn has_source(&self) -> bool {
         self.source.is_some() && !self.is_sourceless()
     }
 

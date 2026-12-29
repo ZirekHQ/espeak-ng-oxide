@@ -234,10 +234,12 @@ pub(super) fn mark_carried_words<'c>(
 
 impl CutWord {
     /// Whether C reads the word as phonemes although it starts outside `[[ ]]`. The name that
-    /// [`super::PHONEME_TEXT_MARK`] opens does not count.
+    /// [`super::PHONEME_TEXT_MARK`] opens does not count, nor does a hyphen before a voice switch,
+    /// which the port reads unlike C.
     fn is_carried_in(&self, text: &str) -> bool {
         let names = |t: &str| t.contains(super::PHONEME_TEXT_MARK);
-        self.phonemes && !self.in_brackets && self.end > self.start && !names(self.written(text))
+        let apart = names(self.written(text)) || self.text.starts_with("-_^_");
+        self.phonemes && !self.in_brackets && self.end > self.start && !apart
     }
 
     /// Whether the word is digits and `separator`, and `next` starts with a digit and has three

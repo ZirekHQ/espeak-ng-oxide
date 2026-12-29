@@ -372,6 +372,9 @@ impl<'a> ListBuilder<'a> {
 
     fn add_code(&mut self, idx: usize, c: &PhonemeCode) {
         self.word_source = c.source.or(self.word_source);
+        if self.newword == 0 && self.follows_pause_word(idx, c) {
+            self.start_word();
+        }
         if let Some(marker) = &c.marker {
             self.apply_marker(idx, marker);
             return;
@@ -391,6 +394,19 @@ impl<'a> ListBuilder<'a> {
         if !self.apply_control_phoneme(c, t) {
             self.push_phoneme(idx, c, t);
         }
+    }
+
+    /// Whether `c` opens a word directly behind a typed pause. C's `MakePhonemeList` starts a word at
+    /// every `sourceix`; no word end is written behind a pause that opens the clause.
+    fn follows_pause_word(&self, idx: usize, c: &PhonemeCode) -> bool {
+        let pause = |p: &Ph| p.ph.typ == PH_PAUSE && p.switch_name.is_none();
+        let mut before = self.list.iter().rev();
+        let word = before.find(|p| p.source.is_some() || p.newword != 0 || !pause(p));
+        let opens = matches!(c.marker, None | Some(CodeMarker::LangSwitch(_)));
+        let mut rest = self.codes.iter().skip(idx);
+        let sound = rest.find(|k| k.marker.is_none());
+        let typed = word.is_some_and(|p| pause(p) && p.source.is_some());
+        opens && typed && sound.is_some_and(PhonemeCode::has_source)
     }
 
     fn apply_marker(&mut self, idx: usize, marker: &CodeMarker) {

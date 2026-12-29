@@ -218,9 +218,9 @@ fn gap_before(codes: &[PhonemeCode], at: usize) -> Option<usize> {
     let between = |i: usize| {
         let after_marker = i.checked_sub(1).is_some_and(is_gap);
         after_marker
-            || codes
-                .get(i)
-                .is_some_and(|c| c.is_boundary || c.marker.is_some())
+            || codes.get(i).is_some_and(|c| {
+                c.code == super::PHON_END_WORD || c.is_boundary || c.marker.is_some()
+            })
     };
     (0..at)
         .rev()
@@ -370,7 +370,9 @@ fn is_pre_pause(codes: &[PhonemeCode], at: usize) -> bool {
         ];
         !k.is_boundary && pauses.contains(&k.code)
     };
-    codes.get(at).is_some_and(is_pause)
+    codes
+        .get(at)
+        .is_some_and(|k| is_pause(k) && k.source.is_none())
         && (codes.iter().skip(at).find(|k| !is_pause(k))).is_some_and(
             |k| matches!(k.marker, Some(super::CodeMarker::Punctuation(p)) if !p.is_numeric()),
         )

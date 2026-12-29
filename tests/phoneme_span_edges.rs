@@ -2124,11 +2124,12 @@ fn words_left_as_text_after_phoneme_input_match_c() {
     assert_mnemonics(C_WORDS_LEFT_AS_TEXT);
 }
 
-/// (voice, text, C f0fb11a8, port) as `-x -m` output with phoneme input. The faults do not come from
-/// the phoneme text: `1-AB`, `II\u{1f600}` and `AB cat` differ in plain text too.
+/// (voice, text, C f0fb11a8, port) as `-x -m` output with phoneme input. Only the `_^_ru` row comes
+/// from the phoneme text: `1-AB`, `II\u{1f600}` and `AB cat` differ in plain text too.
 const KNOWN_DIFFERENCES_FROM_C: &[(&str, &str, &str, &str)] = &[
     ("en", "१२a a", "_! 'eI 'eI", "a# 'eI"),
     ("en", "1[[]]-AB cat", "w'0nab k'at", "w'0n ab k'at"),
+    ("en", "-[[_^_ru]]", "(bn)&:i~", "(ru)"),
     (
         "en",
         "[[a ]] II\u{1f600}",

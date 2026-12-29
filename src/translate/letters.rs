@@ -299,6 +299,11 @@ impl StreamTail {
         last.is_some_and(|at| ends_codes(codes, at) && pauses_after(codes, at) == 0)
     }
 
+    /// Moves the index for `removed` codes taken out and `added` codes put in before the switch.
+    pub(super) fn shift(&mut self, removed: usize, added: usize) {
+        self.at = (self.at + added).saturating_sub(removed);
+    }
+
     /// The index of the switch in the codes.
     pub(super) fn at(&self) -> usize {
         self.at

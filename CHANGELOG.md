@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A word that mixes scripts is cut at C's places when it holds combining marks, Braille or Korean syllables, and in `yue`. Dotted letters of two alphabets are separate words: `bg` `ж.B` reads `Z'@ (en)b'i:(bg)` (#249).
 - `ar` reads each ideograph as a word of its own, as C does: `日本` reads `(cmn)z.i.51p'@214n(ar)` (#249).
 - A word starts behind a voice switch when C reuses the switch of the word before it, so the blank and the `-g` pause come after the switch: `ru` `aαb` reads `(en)'eI(el) 'alfa(en) b'i:(ru)` (#249).
+- An alias of `<sub>` that ends the clause after a word of another voice does not start a word, as in C: `hi` `α <sub alias="x y">y</sub>` reads `(el)'alfa(en)'Eksw'aI(hi)`, without a blank before `'Eks` (#249).
 - `--punct` joins a name that ends in a digit phoneme to the minutes after a colon: `--punct=$` reads `$:12` as `d'0l3 tw'Elv`, without "colon" (#249).
 - A lone combining mark behind a letter of another script is named: `de` `α` with U+0301 reads `(el)'alfa _:(en)a#kj'u:t_(de)` (#249).
 - A Korean letter or syllable next to Braille is named "Hangul" and spelled by its parts, not named "Chinese" (#249).
