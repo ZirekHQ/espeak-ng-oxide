@@ -6,8 +6,8 @@ use std::iter::Peekable;
 use std::sync::Arc;
 
 use super::letters::{AltLangs, LangCtx};
-use super::{is_tone_phoneme, phoneme_mnemonic, CodeMarker, PhonemeCode};
-use crate::phoneme::{PhonemeData, PHON_END_WORD, PHON_LENGTHEN};
+use super::{is_sound_code, is_tone_phoneme, phoneme_mnemonic, CodeMarker, PhonemeCode};
+use crate::phoneme::{PhonemeData, PHON_END_WORD, PHON_LENGTHEN, PHON_SYLLABIC};
 
 const PHON_DEFAULT_TONE: u8 = 17;
 
@@ -54,6 +54,10 @@ fn tone_code(code: u8) -> PhonemeCode {
     }
 }
 
+fn is_sound(c: &PhonemeCode) -> bool {
+    c.marker.is_none() && !c.is_boundary && is_sound_code(c.code) && c.code != PHON_END_WORD
+}
+
 fn collect_slots<I: Iterator<Item = PhonemeCode>>(
     codes: &mut Peekable<I>,
     walk: &mut Walk,
@@ -69,9 +73,10 @@ fn collect_slots<I: Iterator<Item = PhonemeCode>>(
             walk.new_word = true;
             walk.pause |= c.clause_char.is_some();
         }
+        let syllabic = c.marker.is_none() && !c.is_boundary && c.code == PHON_SYLLABIC;
+        let consonant = out.iter().rposition(is_sound).filter(|_| syllabic);
         out.push(c);
-        if vowel {
-            let vowel_ix = out.len() - 1;
+        if let Some(vowel_ix) = consonant.or_else(|| vowel.then(|| out.len() - 1)) {
             while codes
                 .peek()
                 .is_some_and(|n| n.code == PHON_LENGTHEN && n.marker.is_none())
@@ -203,7 +208,8 @@ fn drop_stress(out: Vec<PhonemeCode>, vowels: &HashSet<usize>) -> Vec<PhonemeCod
         .collect()
 }
 
-/// Give every vowel of the clause a tone and apply Mandarin sandhi across them.
+/// Give every vowel and syllabic consonant of the clause a tone and apply
+/// Mandarin sandhi across them.
 pub(super) fn apply(
     codes: Vec<PhonemeCode>,
     voice: &PhonemeData,

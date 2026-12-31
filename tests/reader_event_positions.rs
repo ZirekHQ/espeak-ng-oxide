@@ -6,7 +6,7 @@ mod reader_rows;
 #[path = "common/reader_rows_default.rs"]
 mod reader_rows_default;
 
-use reader_rows::Row;
+use reader_rows::{assert_reader_rows_tuned, Row};
 use reader_rows_default::assert_reader_rows;
 
 fn event_rows(input: &'static str, hashes: &[(&'static str, u64)]) -> Vec<Row<'static>> {
@@ -19,6 +19,26 @@ fn event_rows(input: &'static str, hashes: &[(&'static str, u64)]) -> Vec<Row<'s
             ..Row::default()
         })
         .collect()
+}
+
+#[test]
+fn a_letter_behind_a_named_quote_keeps_c_events() {
+    let rows: Vec<Row<'_>> = [
+        event_rows("\"$", &[("ga", 0xb6ec941443216696)]),
+        event_rows("\u{bb}D", &[("ko", 0x89d64cdebcb5ce8e)]),
+        event_rows("\u{201e}\u{10d0}\u{10db}", &[("sq", 0xa7e5f858ac1b177d)]),
+        event_rows("\"\u{bbf}\u{bb4}", &[("am", 0x679df9dcda7a0f0e)]),
+        event_rows("\u{bb}\u{ad6d}", &[("am", 0x089c1796530c52f5)]),
+        event_rows("\u{2018}\u{b4}", &[("de", 0xa383334b6aa2ba77)]),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    assert_reader_rows_tuned(
+        &rows,
+        |_| {},
+        |engine| engine.set_punctuation_list(Some(Vec::new())),
+    );
 }
 
 #[test]
@@ -132,6 +152,63 @@ fn a_leading_zero_before_an_ordinal_dot_keeps_c_events() {
             ("nl", 0x7d37548438583a92),
             ("hu", 0x4b2b00471920461a),
             ("da", 0x18282254ea5908f5),
+        ],
+    ));
+    assert_reader_rows(&rows);
+}
+
+#[test]
+fn a_word_behind_a_silent_ordinal_ending_keeps_c_events() {
+    let mut rows = event_rows(
+        "21st cat",
+        &[
+            ("cmn", 0x0d09ebd6923a418f),
+            ("ru", 0x1c7177bb1d8fa940),
+            ("hi", 0x6a732a1485ad5751),
+            ("yue", 0xfad0d97900a352a7),
+            ("ko", 0xa8804bc9bbb74d99),
+            ("ta", 0xf722ddb69523460e),
+            ("ka", 0x2ead59c81f46f102),
+            ("ar", 0xfc95395dfc013104),
+        ],
+    );
+    rows.extend(event_rows(
+        "21st x",
+        &[
+            ("cmn", 0xd907a7ead80a18ec),
+            ("yue", 0x9be92cf65437b15f),
+            ("ka", 0xd58f1fe54cc6bd45),
+        ],
+    ));
+    assert_reader_rows(&rows);
+}
+
+#[test]
+fn a_silent_ordinal_ending_inside_a_clause_keeps_c_events() {
+    let mut rows = event_rows(
+        "cat 21st dog",
+        &[
+            ("cmn", 0xd890546b9da3c6c4),
+            ("ru", 0x07c5e531cec7afbc),
+            ("hi", 0x2c83b434df295cf3),
+            ("yue", 0x378a30fdc6e7e29c),
+            ("ko", 0x918aeedfbfbcc4cd),
+            ("ta", 0x79b5fa1bffc8bda4),
+            ("ka", 0x1a72c0c3c97538c6),
+            ("ar", 0x7d4869ce3aed5c31),
+        ],
+    );
+    rows.extend(event_rows(
+        "hello 21st, 22nd cat",
+        &[
+            ("cmn", 0xaaf99cc09371a296),
+            ("ru", 0xfa854c74ce8c46c7),
+            ("hi", 0xa51ff4c6d2371fb9),
+            ("yue", 0x54872ef4c5c5b9d5),
+            ("ko", 0x5dad51ec24c674b3),
+            ("ta", 0xb0c78666a8fc3498),
+            ("ka", 0xc32ba270c81722b7),
+            ("ar", 0x8c595b30518eb551),
         ],
     ));
     assert_reader_rows(&rows);

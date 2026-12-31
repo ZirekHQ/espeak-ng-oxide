@@ -10,8 +10,6 @@ mod mask_rows;
 use mask_rows::{assert_rows, Row, IPA, WAV, X};
 
 const CHECKED: u8 = X | IPA | WAV;
-// The phonemes match C; the audio does not yet.
-const PHONEMES_ONLY: u8 = X | IPA;
 
 const ROWS: &[Row] = &[
     (
@@ -238,8 +236,7 @@ const SYMBOL_ROWS: &[Row] = &[
     ("en", "[[ h ]]. world", "h w'3:ld", "h wˈɜːld", 34920, 0x2346_8e63_c57c_f1ed, 0, CHECKED),
     ("en", "[[ _^_de h ]]. world", "(de) h w'oUlt", "(de) h wˈoʊlt", 37218, 0x29e2_d501_ab9b_72fc, 0, CHECKED),
     ("en", "[[ a ]] %,@", "a '@", "a ˈə", 24160, 0x37be_2ccf_f252_ec1a, 0, CHECKED),
-    // The text `_@` renders a different length from C without any carry.
-    ("en", "[[ a ]] %_@", "a _'at_", "a ˈat", 30116, 0x349e_7850_0ab8_cb5f, 0, PHONEMES_ONLY),
+    ("en", "[[ a ]] %_@", "a _'at_", "a ˈat", 30116, 0x349e_7850_0ab8_cb5f, 0, CHECKED),
     ("en", "[[ a ]] % %", "a p3s'Ent", "a pəsˈɛnt", 38284, 0x597f_be62_2c93_43a1, 0, CHECKED),
     ("en", "[[ a ]] %a", "a p3s'Ent 'eI", "a pəsˈɛnt ˈeɪ", 45864, 0x763f_0ebc_8a48_5b58, 0, CHECKED),
     ("en", "[[ a ]] '5", "'a_:_:", "ˈa", 26762, 0xc66e_1c41_d7ec_0b2a, 0, CHECKED),
@@ -361,15 +358,13 @@ fn a_symbol_word_after_a_blank_before_close_brackets_keeps_phonemes_like_c() {
 
 // C `TranslateClause` makes a pause of `--` even behind symbols that it reads as phonemes. A
 // single dash there is part of the symbol word.
-// The row that ends in `[[- a]]` checks WAV only: a pause before `[[-` shows an extra blank in the
-// text.
 #[rustfmt::skip]
 const DASHES_AFTER_SYMBOL_ROWS: &[Row] = &[
     ("en", "the [[]] (-- a", "D@_:_: 'eI", "ðə ˈeɪ", 36084, 0xd5f2_ebb5_8791_929c, 0, CHECKED),
     ("en", "the [[]] (--- a", "D@_:_: 'eI", "ðə ˈeɪ", 36084, 0xd5f2_ebb5_8791_929c, 0, CHECKED),
     ("en", "the [[]] !-- a", "D@_:_: 'eI", "ðə ˈeɪ", 36084, 0xd5f2_ebb5_8791_929c, 0, CHECKED),
     ("en", "[[]] !-- a", "_:_:'eI", "ˈeɪ", 28530, 0x0791_f834_5682_bcfc, 0, CHECKED),
-    ("en", "[[t]] [[]] !-- [[- a]]", "t_:_:- 'a", "t- ˈa", 36476, 0x8a1f_c686_b0fc_b22a, 0, WAV),
+    ("en", "[[t]] [[]] !-- [[- a]]", "t_:_:- 'a", "t- ˈa", 36476, 0x8a1f_c686_b0fc_b22a, 0, CHECKED),
     ("en", "the [[]] -- (-- a", "D@_:_:_:_: 'eI", "ðə ˈeɪ", 40932, 0x5da1_4baf_6f1d_485c, 0, CHECKED),
     ("en", "the [[]] (- a", "DI2; 'eI", "ðɪ ˈeɪ", 29608, 0xd682_fcb8_0ff4_3de8, 0, CHECKED),
     ("hi", "the [[]] (-- a", "(en)D@(hi)_:_: (en)'eI(hi)", "(en)ðə(hi) (en)ˈeɪ(hi)", 33920, 0xfdde_ba1a_e02c_2f74, 0, CHECKED),

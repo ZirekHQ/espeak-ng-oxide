@@ -427,8 +427,14 @@ impl<'a> ListBuilder<'a> {
             CodeMarker::InsertedPause(units) => self.inserted = Some(*units),
             CodeMarker::Appended => self.inserted = Some(0),
             CodeMarker::LangSwitch(lang) => self.switch_language(idx, lang),
-            CodeMarker::SyllabicAfterVowel(before) => self.lower_vowel(*before),
+            CodeMarker::SyllabicAfterVowel { held, onset } => self.lower_vowel(*held, *onset),
             CodeMarker::Syllabic => self.syllabify_last(),
+            CodeMarker::StressedSyllabic(level) => {
+                self.syllabify_last();
+                if let Some(last) = self.list.last_mut() {
+                    last.stresslevel = *level;
+                }
+            }
             CodeMarker::ClauseStart => self.start_word(),
             _ => {}
         }
@@ -482,6 +488,7 @@ impl<'a> ListBuilder<'a> {
         self.newword |= PHLIST_START_OF_WORD | std::mem::take(&mut self.carried);
         self.prev_vowel = None;
         self.next_tone = None;
+        self.stress = None;
         self.held = 0;
     }
 
@@ -536,10 +543,10 @@ impl<'a> ListBuilder<'a> {
         }
     }
 
-    fn lower_vowel(&mut self, before: Option<u8>) {
+    fn lower_vowel(&mut self, before: Option<u8>, has_onset: bool) {
         if let Some(last) = self.list.last() {
             self.held = before.unwrap_or(last.stresslevel);
-            let onset = self.onset.filter(|_| before.is_some());
+            let onset = self.onset.filter(|_| has_onset && before.is_some());
             if let Some(consonant) = onset.and_then(|i| self.list.get_mut(i)) {
                 consonant.held_stress = self.held;
             }

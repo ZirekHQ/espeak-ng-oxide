@@ -254,19 +254,18 @@ fn a_phoneme_changed_to_a_consonant_loses_its_syllabic_mark_like_c() {
 
 // C `SetRegressiveVoicing` sees phonemes only: a `-` or `:` is a flag on the phoneme before it and
 // neither stops nor starts a change of voicing.
-// Rows with `WAV` alone: the port writes the stress mark in another place than C.
 #[rustfmt::skip]
 const VOICING_ACROSS_MARK_ROWS: &[Row] = &[
     ("nl", "dog [[- a]]", "d'Ox- a", "dˈɔx- a", 28414, 0x0890_36cc_a14a_a9c6, 0, X | IPA | WAV),
     ("nl", "dog-[[a]]", "d'Ox- a", "dˈɔx- a", 28414, 0x0890_36cc_a14a_a9c6, 0, X | IPA | WAV),
     ("nl", "dog-[[=||m#]] - x", "d'Ox- m_:_: _!'Iks", "dˈɔx- m ˈɪks", 47212, 0xd4f0_c042_2ca4_e425, 0, X | IPA | WAV),
     ("nl", "[[a ]][[l%||Ib]] [[- o]]", "a l Ip- 'o", "a l ɪp- ˈo", 31388, 0xfd17_5974_65b5_1274, 0, X | IPA | WAV),
-    ("de", "the [[,bt]] [[- o]]", "(en)D@(de) p't- o", "(en)ðə(de) pˈt- o", 31398, 0x9fb6_4242_4015_7091, 0, WAV),
-    ("nl", "[[ag- a]]", "a'k- a", "aˈk- a", 21670, 0xa852_9e9e_d1dc_9130, 0, WAV),
+    ("de", "the [[,bt]] [[- o]]", "(en)D@(de) p't- o", "(en)ðə(de) pˈt- o", 31398, 0x9fb6_4242_4015_7091, 0, X | IPA | WAV),
+    ("nl", "[[ag- a]]", "a'k- a", "aˈk- a", 21670, 0xa852_9e9e_d1dc_9130, 0, X | IPA | WAV),
     ("nl", "[[ab:]]", "'ap:", "ˈapː", 25874, 0x77f2_0d20_15ab_6402, 0, X | IPA | WAV),
-    ("ru", "[[ab-ta]]", "A'p-ta#", "ɑˈp-ta", 22572, 0x5820_fdfb_8651_f182, 0, WAV),
+    ("ru", "[[ab-ta]]", "A'p-ta#", "ɑˈp-ta", 22572, 0x5820_fdfb_8651_f182, 0, X | IPA | WAV),
     ("ru", "[[ab:ta]]", "'Ap:ta#", "ˈɑpːta", 28842, 0xc47c_325d_9485_5e07, 0, X | IPA | WAV),
-    ("de", "[[ab-]]", "a'p-", "aˈp-", 18962, 0x76e5_8591_acee_a026, 0, WAV),
+    ("de", "[[ab-]]", "a'p-", "aˈp-", 18962, 0x76e5_8591_acee_a026, 0, X | IPA | WAV),
 ];
 
 #[test]

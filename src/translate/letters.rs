@@ -330,6 +330,7 @@ fn code(b: u8) -> PhonemeCode {
         voice_table: false,
         own_word: false,
         source: None,
+        opens_joined: false,
     }
 }
 
@@ -342,7 +343,7 @@ fn marker(table: &str) -> PhonemeCode {
 
 /// Whether the items open with a switch, or with a pause and a switch. C keeps a word start as a
 /// flag, so a word break before or between them does not count.
-fn opens_with_switch(items: &[Item]) -> bool {
+pub(super) fn opens_with_switch(items: &[Item]) -> bool {
     let mut opening = items.iter().filter(|i| **i != Item::Ph(PHON_END_WORD));
     match opening.next() {
         Some(Item::Switch(_)) => true,
@@ -356,12 +357,12 @@ fn word_gap(c: &PhonemeCode) -> bool {
     c.is_boundary && c.marker.is_none() && c.clause_char.is_none()
 }
 
-/// A pause or word break that a punctuation mark leaves in the codes. A language switch is
-/// neither.
+/// A pause or word break that a punctuation mark leaves in the codes. A language switch and a
+/// deleted sound are neither: C still holds both in its list.
 fn mark_break(c: &PhonemeCode) -> bool {
     match c.marker {
         None => matches!(c.code, PHON_PAUSE | PHON_END_WORD),
-        Some(CodeMarker::LangSwitch(_)) => false,
+        Some(CodeMarker::LangSwitch(_) | CodeMarker::Deleted) => false,
         Some(_) => true,
     }
 }
@@ -439,6 +440,7 @@ pub(super) fn push_stream(
     bytes: &[u8],
     voice: &str,
     tail: &mut Option<StreamTail>,
+    typed_switch: Option<usize>,
 ) -> Option<usize> {
     let mut items = decode(bytes);
     let mut current = voice.to_string();
@@ -460,7 +462,14 @@ pub(super) fn push_stream(
         items.as_slice(),
         [Item::Switch(_), Item::Ph(PHON_END_WORD), ..]
     );
-    if own_word && !follows_switch {
+    let reused = typed_switch.filter(|_| own_word);
+    if let (Some(at), Some(Item::Switch(table))) = (reused, items.first().cloned()) {
+        if let Some(switch) = codes.get_mut(at) {
+            switch.marker = marker(&table).marker;
+        }
+        items.drain(..2);
+        current = table;
+    } else if own_word && !follows_switch {
         items.remove(1);
         codes.insert(before_capital_sound(codes), code(PHON_END_WORD));
     }

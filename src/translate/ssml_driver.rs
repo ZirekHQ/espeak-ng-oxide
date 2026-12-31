@@ -288,8 +288,8 @@ fn word_start(c: &PhonemeCode) -> Option<WordStart> {
     }
 }
 
-/// The word breaks C writes no space for: before a word that lost its start, and, when a clause
-/// opens with such words, before the first word that keeps one (`MakePhonemeList`).
+/// The word breaks C writes no space for: before a `-g` gap, before a word that lost its start, and,
+/// when a clause opens with such words, before the first word that keeps one (`MakePhonemeList`).
 #[derive(Default)]
 struct UnwrittenSpaces {
     open: Vec<usize>,
@@ -297,25 +297,67 @@ struct UnwrittenSpaces {
     awaiting: bool,
     started: bool,
     lost: bool,
+    /// How many of the last `unwritten` breaks come before a `-g` gap with no break behind it yet:
+    /// a word that starts there needs them. None when no such gap is open.
+    before_gap: Option<usize>,
     /// An unread digit follows a word with no boundary: C's space before its pause word is
     /// the port's next break.
     glued_digits: bool,
+    /// A stress mark holds the source of the word whose first phoneme comes next.
+    source_on_mark: bool,
 }
 
 impl UnwrittenSpaces {
-    fn read(mut self, at: usize, c: &PhonemeCode) -> Self {
+    fn read(mut self, codes: &[PhonemeCode], at: usize, c: &PhonemeCode) -> Self {
         if super::is_clause_end(c) {
             return Self::next_clause(self.unwritten);
         }
         if c.code == super::PHON_END_WORD {
-            self.open.push(at);
-            self.awaiting = true;
+            self.end_word(at);
+        } else if is_gap_marker(c) {
+            self.open_gap();
         } else if matches!(c.marker, Some(super::CodeMarker::Punctuation(d)) if d.is_numeric()) {
             self.open_digit_word();
-        } else if let Some(start) = word_start(c).filter(|_| self.awaiting) {
-            self.settle(start);
+        } else if let Some(start) = word_start(c) {
+            self.start_word(start, c, is_silent_word_pause(codes, at));
+            self.source_on_mark = false;
+        } else if c.source.is_some() && super::is_stress_mark(c) {
+            self.source_on_mark = true;
         }
         self
+    }
+
+    fn end_word(&mut self, at: usize) {
+        self.open.push(at);
+        self.awaiting = true;
+        self.before_gap = None;
+        self.source_on_mark = false;
+    }
+
+    fn open_gap(&mut self) {
+        self.before_gap = Some(self.open.len());
+        self.unwritten.append(&mut self.open);
+        self.awaiting = false;
+        self.source_on_mark = false;
+    }
+
+    fn start_word(&mut self, start: WordStart, c: &PhonemeCode, before_mark: bool) {
+        if self.awaiting {
+            self.settle(start);
+        } else if before_mark || (c.source.is_none() && c.code == crate::phoneme::PHON_PAUSE) {
+            // The text writer puts the word's space behind a bracket pause.
+            self.before_gap = None;
+        } else if (c.source.is_some() || self.source_on_mark) && matches!(start, WordStart::Kept) {
+            self.start_behind_gap();
+        }
+    }
+
+    fn start_behind_gap(&mut self) {
+        if let Some(breaks) = self.before_gap.take() {
+            let unwritten = self.unwritten.len().saturating_sub(breaks);
+            self.unwritten.truncate(unwritten);
+            self.started = true;
+        }
     }
 
     fn next_clause(unwritten: Vec<usize>) -> Self {
@@ -358,8 +400,22 @@ fn unwritten_spaces(codes: &[PhonemeCode]) -> Vec<usize> {
     let clause = UnwrittenSpaces::next_clause(Vec::new());
     (codes.iter().enumerate())
         .filter(|&(at, _)| !is_pre_pause(codes, at))
-        .fold(clause, |spaces, (at, c)| spaces.read(at, c))
+        .fold(clause, |spaces, (at, c)| spaces.read(codes, at, c))
         .unwritten
+}
+
+/// Whether the code at `at` opens the double pause of a bracket behind a phoneme word without a
+/// sound, whose source it holds. C gives that word no entry, so the pause starts no word.
+fn is_silent_word_pause(codes: &[PhonemeCode], at: usize) -> bool {
+    let is_pause = |k: &PhonemeCode| !k.is_boundary && k.code == crate::phoneme::PHON_PAUSE;
+    let Some([first, second, end, mark]) = codes.get(at..at + 4) else {
+        return false;
+    };
+    is_pause(first)
+        && is_pause(second)
+        && second.source.is_none()
+        && end.code == super::PHON_END_WORD
+        && matches!(mark.marker, Some(super::CodeMarker::Punctuation(p)) if !p.is_numeric())
 }
 
 /// Whether the code at `at` is a pause C inserts in front of a bracket or quote, which carries no
@@ -408,12 +464,75 @@ fn without_sourceless_gaps(codes: &[PhonemeCode]) -> Vec<PhonemeCode> {
             *flag |= is_gap(k);
         }
     }
-    codes
+    let kept = codes
         .iter()
         .zip(gap)
         .filter(|(_, g)| !g)
         .map(|(c, _)| c.clone())
-        .collect()
+        .collect();
+    gaps_behind_pauses(kept)
+}
+
+/// The codes with each `-g` gap behind the bracket pauses that follow it, where C writes it.
+fn gaps_behind_pauses(mut codes: Vec<PhonemeCode>) -> Vec<PhonemeCode> {
+    for at in 0..codes.len() {
+        let is_gap = codes.get(at).is_some_and(is_gap_marker);
+        let end = is_gap.then(|| bracket_pauses_end(&codes, at + 2));
+        if let Some(run) = end.and_then(|end| codes.get_mut(at..end)) {
+            run.rotate_left(2);
+        }
+    }
+    codes
+}
+
+/// The end of the bracket pauses that stand in the same word at `from`, or `from` when none do. A
+/// typed `-` between or behind them lands on a pause, so it belongs to them.
+fn bracket_pauses_end(codes: &[PhonemeCode], from: usize) -> usize {
+    let mut end = from;
+    for (at, c) in codes.iter().enumerate().skip(from) {
+        let passed = end > from;
+        let is_syllabic = c.marker.is_none() && c.code == crate::phoneme::PHON_SYLLABIC;
+        if is_mark(c) || (is_syllabic && !passed && c.source.is_none()) {
+            continue;
+        }
+        if !(is_syllabic && passed || is_bracket_pause(codes, at, passed)) {
+            break;
+        }
+        end = at + 1;
+    }
+    end
+}
+
+fn is_mark(c: &PhonemeCode) -> bool {
+    matches!(c.marker, Some(super::CodeMarker::Punctuation(_)))
+}
+
+/// Whether the code at `at` is a pause of a bracket or quote. Behind another one, which `follows`
+/// says, it may hold the source of a word without a sound.
+fn is_bracket_pause(codes: &[PhonemeCode], at: usize, follows: bool) -> bool {
+    let is_pause = |c: &PhonemeCode| c.marker.is_none() && c.code == crate::phoneme::PHON_PAUSE;
+    codes.get(at).is_some_and(|c| {
+        is_pause(c)
+            && (follows || c.source.is_none() || is_silent_word_pause(codes, at))
+            && !is_typed_after_syllabic(codes, at)
+    })
+}
+
+/// Whether the pause at `at` is typed behind a `-` that holds the source of their word. No mark
+/// follows such a pause.
+fn is_typed_after_syllabic(codes: &[PhonemeCode], at: usize) -> bool {
+    let repeats = |c: &PhonemeCode| matches!(c.marker, Some(super::CodeMarker::Syllabic));
+    let before = (0..at)
+        .rev()
+        .filter(|&i| !super::letters::in_inserted_gap(codes, i))
+        .filter_map(|i| codes.get(i))
+        .find(|c| !is_mark(c) && !repeats(c));
+    let in_run = |c: &&PhonemeCode| {
+        c.marker.is_none() && [crate::phoneme::PHON_PAUSE, super::PHON_END_WORD].contains(&c.code)
+    };
+    let after = codes.iter().skip(at).find(|c| !in_run(c));
+    before.is_some_and(|c| c.code == crate::phoneme::PHON_SYLLABIC && c.source.is_some())
+        && !after.is_some_and(is_mark)
 }
 
 /// Speech settings the SSML parameter stack starts from (C `param_stack[0]`).
@@ -1277,6 +1396,7 @@ impl<'a> SsmlDocument<'a> {
             Some(mut tr) => {
                 tr.set_phoneme_input(self.base.phoneme_input);
                 tr.options.emphasize_allcaps = caps;
+                tr.options.word_gap = self.base.options.word_gap;
                 tr
             }
             None if self.base_translator().options.emphasize_allcaps == caps => return 0,
