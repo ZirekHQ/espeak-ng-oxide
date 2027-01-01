@@ -10462,15 +10462,32 @@ fn lift_switch_markers(tail: &mut [PhonemeCode]) -> usize {
 /// Moves the syllabic and length marks at the end of `codes` ahead of the word breaks there, next
 /// to the phoneme that C flags with them.
 fn lift_trailing_flags(codes: &mut [PhonemeCode]) {
-    let in_tail = |c: &PhonemeCode| match c.marker {
-        None => c.is_boundary || c.code == crate::phoneme::PHON_END_WORD || is_phoneme_flag(c),
+    let start = trailing_breaks_and_flags(codes);
+    let moves = |at: &usize| codes.get(*at).is_some_and(is_phoneme_flag) || unstresses(codes, *at);
+    let (flags, rest): (Vec<usize>, Vec<usize>) = (start..codes.len()).partition(moves);
+    let lifted: Vec<PhonemeCode> = (flags.iter().chain(&rest))
+        .filter_map(|&at| codes.get(at).cloned())
+        .collect();
+    for (code, lifted) in codes.iter_mut().skip(start).zip(lifted) {
+        *code = lifted;
+    }
+}
+
+/// Index of the first of the word breaks, flags and codes without a list entry that end `codes`.
+fn trailing_breaks_and_flags(codes: &[PhonemeCode]) -> usize {
+    let in_tail = |at: usize, c: &PhonemeCode| match c.marker {
+        None => c.is_boundary || ends_word(c) || is_phoneme_flag(c) || unstresses(codes, at),
         Some(CodeMarker::Punctuation(_) | CodeMarker::Embedded(_)) => true,
         Some(_) => is_phoneme_flag(c),
     };
-    let tail = codes.iter().rposition(|c| !in_tail(c));
-    if let Some(tail) = codes.get_mut(tail.map_or(0, |at| at + 1)..) {
-        tail.sort_by_key(|c| !is_phoneme_flag(c));
-    }
+    (codes.iter().enumerate())
+        .rposition(|(at, c)| !in_tail(at, c))
+        .map_or(0, |at| at + 1)
+}
+
+/// Whether the code at `at` is the unstressed mark of the syllabic marker behind it.
+fn unstresses(codes: &[PhonemeCode], at: usize) -> bool {
+    codes.get(at).is_some_and(|c| c.code == PHON_STRESS_U) && in_syllabic_mark(codes, at)
 }
 
 /// Moves the embedded commands before a word ahead of the separators after them and returns
@@ -19488,12 +19505,31 @@ impl<'a> CodeBuilder<'a> {
                 })
             })
         {
+            closed = true;
+            if unstresses(&self.codes, i + 1) {
+                self.remove_code(i);
+                continue;
+            }
             // The pause that replaces the boundary takes over its entry in `owners`.
             self.codes.remove(i);
             self.forget_dict_mark(i);
-            closed = true;
         }
         closed
+    }
+
+    /// Puts an unstressed mark in front of each syllabic marker at the end of the codes that follows
+    /// a word break behind a stressed consonant: C starts each word with the pending stress at
+    /// unstressed. The marker can then move ahead of the break.
+    fn unstress_behind_breaks(&mut self) {
+        let start = trailing_breaks_and_flags(&self.codes);
+        let is_break = |c: &PhonemeCode| c.is_boundary || ends_word(c);
+        for at in (start + 1..self.codes.len()).rev() {
+            let opens_word = self.codes.get(at).is_some_and(is_syllabic_code)
+                && item_before(&self.codes, at).is_some_and(is_break);
+            if opens_word && ends_in_stressed_consonant(&self.codes, at - 1, self.phdata) {
+                self.insert_code(at, plain_code(PHON_STRESS_U));
+            }
+        }
     }
 
     /// Counts the pauses at the end of the phoneme list, at most `limit`. Markers do not end the run.
@@ -19524,6 +19560,7 @@ impl<'a> CodeBuilder<'a> {
         let tokens = &clause.tokens;
         // The pause joins the open run of phonemes, so a boundary removed here can only return
         // after the pause.
+        self.unstress_behind_breaks();
         let closed = self.take_trailing_breaks();
         self.reopen_pause_word();
         let (plain, announced) = self.tr.options.bracket_pause;
@@ -19864,6 +19901,7 @@ impl<'a> CodeBuilder<'a> {
         // The pause goes *before* the word separator, so it
         // reads as part of the previous word (`hab'aRi_! za`). That word can be a `_^_` switch.
         if pre_pause > 0 {
+            self.unstress_behind_breaks();
             lift_trailing_flags(&mut self.codes);
         }
         let at = self
@@ -21683,6 +21721,21 @@ fn last_list_entry(codes: &[PhonemeCode], phdata: &PhonemeData) -> Option<usize>
         .iter()
         .rposition(|c| c.is_boundary || is_entry(c))
         .filter(|&k| codes.get(k).is_some_and(|c| !c.is_boundary))
+}
+
+/// Whether the last sound before `end` is a consonant with a stress mark above unstressed, which
+/// stands before the consonant or before a syllabic marker behind it.
+fn ends_in_stressed_consonant(codes: &[PhonemeCode], end: usize, phdata: &PhonemeData) -> bool {
+    let plain = |c: &PhonemeCode| c.marker.is_none() && !c.is_boundary;
+    let level = |c: &PhonemeCode| mark_stress(c.code, phdata).filter(|_| plain(c));
+    let stressed = |c: &PhonemeCode| level(c).is_some_and(|level| level > 1);
+    let consonant =
+        |c: &PhonemeCode| plain(c) && level(c).is_none() && !is_vowel_code(phdata, c.code);
+    let mut listed = (codes.iter().enumerate().take(end).rev())
+        .filter(|&(at, c)| !is_phoneme_flag(c) && !letters::in_inserted_gap(codes, at))
+        .map(|(_, c)| c);
+    (listed.next().zip(listed.next()))
+        .is_some_and(|(a, b)| stressed(a) && consonant(b) || consonant(a) && stressed(b))
 }
 
 /// Drops the stress mark of the consonant that ends the phoneme list.

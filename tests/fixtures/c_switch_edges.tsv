@@ -2852,3 +2852,24 @@ hyphen_before_a_waiting_command	ru	0	cat-[[]] <say-as interpret-as="characters">
 hyphen_before_a_waiting_command	ru	0	cat-[[:]] <say-as interpret-as="characters">ab</say-as>	(en)k'at(base)(ru)_:_: _:(en),eI(ru)_|_:(en)b'i:(ru)_!	66120	3f6f1ac148f46c5f
 hyphen_before_a_waiting_command	ru	0	[[a]]-[[]] <say-as interpret-as="characters">ab</say-as>	a#_:_: _:(en),eI(ru)_|_:(en)b'i:(ru)_!	46438	d7d48863b80608d3
 hyphen_before_a_waiting_command	ru	0	cat-[[::]] <say-as interpret-as="characters">ab</say-as>	(en)k'at(base)(ru)_:_: _:(en),eI(ru)_|_:(en)b'i:(ru)_!	66120	3f6f1ac148f46c5f
+unstressed_syllabic_behind_a_break	en	0	[[t,-]]-[[]] (x)	t-_:_: 'Eks	34316	28544ef75dc3e1d7
+unstressed_syllabic_behind_a_break	en	0	[[n,-]] [[-]] (x)	n-_:_: 'Eks	33250	4d9a2f926c3a86d0
+unstressed_syllabic_behind_a_break	en	0	[[t'-]]-[[-]](x)	t-_:_: 'Eks	34316	28544ef75dc3e1d7
+unstressed_syllabic_behind_a_break	en	0	[[a t,-]] [[-]] "x"	a t-_:_: 'Eks	38018	c9bde29f434abbfe
+unstressed_syllabic_behind_a_break	en	0	[[t,-]]-[[]] <say-as interpret-as="characters">ab</say-as>	t-_:_: ,eI_|b'i:_!	39808	d11225f1fd5797ce
+unstressed_syllabic_behind_a_break	en	0	[[t:,-]] [[-]] (x)	t:-_:_: 'Eks	34316	28544ef75dc3e1d7
+unstressed_syllabic_behind_a_break	de	0	[[t,-]]-[[]] (x)	t-_:_: _!'Iks	34416	076ae021167ef89c
+unstressed_syllabic_behind_a_break	de	0	[[n,-]] [[-]] (x)	n-_:_: _!'Iks	33346	77323cbbd8ae27cf
+unstressed_syllabic_behind_a_break	de	0	[[t'-]]-[[-]](x)	t-_:_: _!'Iks	34416	076ae021167ef89c
+unstressed_syllabic_behind_a_break	de	0	[[a t,-]] [[-]] "x"	a t-_:_: _!'Iks	36732	a56c9bc164739cb8
+unstressed_syllabic_behind_a_break	de	0	[[t,-]]-[[]] <say-as interpret-as="characters">ab</say-as>	t-_:_: _!,A:_|b'e:_!	41504	9b89eee0773d6edb
+unstressed_syllabic_behind_a_break	de	0	[[t:,-]] [[-]] (x)	t:-_:_: _!'Iks	34416	076ae021167ef89c
+unstressed_syllabic_behind_a_break	ru	0	[[t,-]]-[[]] (x)	t-_:_: (en)'Eks(ru)	34626	a537e66ac5701f8f
+unstressed_syllabic_behind_a_break	ru	0	[[n,-]] [[-]] (x)	n-_:_: (en)'Eks(ru)	33852	8f207ebefe444007
+unstressed_syllabic_behind_a_break	ru	0	[[t'-]]-[[-]](x)	t-_:_: (en)'Eks(ru)	34626	a537e66ac5701f8f
+unstressed_syllabic_behind_a_break	ru	0	[[a t,-]] [[-]] "x"	a# t-_:_: (en)'Eks(ru)	36944	675875bfafd824ab
+unstressed_syllabic_behind_a_break	ru	0	[[t,-]]-[[]] <say-as interpret-as="characters">ab</say-as>	t-_:_: _:(en),eI(ru)_|_:(en)b'i:(ru)_!	45824	09be20c0ae04f84a
+unstressed_syllabic_behind_a_break	ru	0	[[t:,-]] [[-]] (x)	t:-_:_: (en)'Eks(ru)	34626	a537e66ac5701f8f
+unstressed_syllabic_behind_a_break	en	0	[[t,-]] (x)	,t-_:_: 'Eks	34316	28544ef75dc3e1d7
+unstressed_syllabic_behind_a_break	en	3	[[t,-]]-[[]] (x)	t-_:_:_ 'Eks_	37048	2909a0566165ee87
+unstressed_syllabic_behind_a_break	it	0	[[t,-]]-[[]]<prosody rate="fast">(x)</prosody>	t-_:_: p@-*oz'odI_| @-*'ate_| Ugw'ale_:_: f'ast_:_: 'iks	105018	5ae7842e0d29503b

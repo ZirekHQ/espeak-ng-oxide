@@ -85,6 +85,11 @@ fn a_hyphen_passes_a_command_that_waits_for_a_word_like_c() {
 }
 
 #[test]
+fn a_syllabic_mark_that_opens_a_word_unstresses_the_consonant_like_c() {
+    assert_group("unstressed_syllabic_behind_a_break");
+}
+
+#[test]
 fn hyphens_between_empty_switches_pause_like_c() {
     assert_group("pauses_of_empty_switches");
 }
