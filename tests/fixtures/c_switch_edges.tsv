@@ -2882,3 +2882,9 @@ unstressed_syllabic_behind_a_break	it	0	[[,t--]] [[-]] (x)	t-_:_: 'iks	33952	bc3
 unstressed_syllabic_behind_a_break	de	0	[[t,--]]-[[]] (x)	t-_:_: _!'Iks	34416	076ae021167ef89c
 unstressed_syllabic_behind_a_break	de	0	[[t,-]] [[,-]] [[-]] (x)	t-_:_: _!'Iks	34416	076ae021167ef89c
 unstressed_syllabic_behind_a_break	de	0	[[,t--]] [[-]] (x)	t-_:_: _!'Iks	34416	076ae021167ef89c
+hyphens_between_blanks_and_tags	fr	0	est-ce qui <prosody pitch="high">-</prosody>	Es k'i	29744	9487f5a0bb2dde71
+hyphens_between_blanks_and_tags	fr	0	est-ce qui <emphasis>-</emphasis>	Es k'i	29744	9487f5a0bb2dde71
+hyphens_between_blanks_and_tags	fr	0	qui <mark name="q"/>-	k'i	22662	b633aa645f141806
+hyphens_between_blanks_and_tags	fr	0	le chat <prosody pitch="high">-</prosody> noir	l@- S'a_:_: nw'ar	49370	6ac396bbe2389590
+stress_marks_behind_dropped_switches	de	0	a[[-]][[_^_de]] <emphasis>(	_!'A: _!	27152	abc629736affc5b3
+stress_marks_behind_dropped_switches	de	0	x) [[- _^_de]] <emphasis>x y</emphasis>	_!,Iks_:_:- _! _!'Iks_! _!'ypsIl,On	77062	056812a040138632

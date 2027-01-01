@@ -90,6 +90,16 @@ fn a_syllabic_mark_that_opens_a_word_unstresses_the_consonant_like_c() {
 }
 
 #[test]
+fn a_hyphen_between_blanks_and_tags_is_no_word_like_c() {
+    assert_group("hyphens_between_blanks_and_tags");
+}
+
+#[test]
+fn a_mark_behind_a_dropped_switch_keeps_its_place_like_c() {
+    assert_group("stress_marks_behind_dropped_switches");
+}
+
+#[test]
 fn hyphens_between_empty_switches_pause_like_c() {
     assert_group("pauses_of_empty_switches");
 }

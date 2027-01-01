@@ -103,6 +103,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `;` that C drops at a word start takes the word start with it: `en` `[[_: ;s]]` reads `_:s`, not `_: s` (#249).
 - A hyphen after an apostrophe is read as minus before a number: `b '- 12` reads `b'i:_:_: m'aIn@s tw'Elv` (#249).
 - A typed `-` between a word and a pause keeps the word events of both words, as in C: `en` `a [[-]] (x)` reports words at 1 and 10, not only at 10, and `de` `cat-[[]] (x)` at 1 and 11, not only at 1 (#249).
+- A typed voice switch behind another sound in the same `[[ ]]` reports its own word event, and a dropped switch gives its position to the next word, as in C: `en` `[[a _^_fr]] the cat` reports words at 3, 5, 13 and 17, not at 3, 13 and 17, and `de` `[[_^_de]] x` at 3, not 11 (#249).
 
 ## [0.3.0] - 2026-12-28
 

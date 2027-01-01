@@ -8630,7 +8630,8 @@ fn types_pause(token: &Token, phdata: &PhonemeData) -> bool {
 fn is_hyphen_word(tokens: &[Token], ix: usize) -> bool {
     let is_dash = |t: &Token| matches!(t, Token::Punctuation('-') | Token::Operator('-'));
     let at = |k: usize| tokens.get(k);
-    let blank = |t: Option<&Token>| t.is_none_or(|t| matches!(t, Token::Space));
+    let blank =
+        |t: Option<&Token>| t.is_none_or(|t| matches!(t, Token::Space | Token::Embedded(_)));
     let bracket = |t: &Token| matches!(t, Token::Punctuation(c) | Token::Operator(c) if is_bracket(*c) && !is_apostrophe(*c));
     let letter = |t: &Token| matches!(t, Token::Word(w) if w.starts_with(char::is_alphabetic));
     let run = (tokens.iter().take(ix + 1).rev())
@@ -19505,8 +19506,8 @@ impl<'a> CodeBuilder<'a> {
                 })
             })
         {
-            closed = true;
-            if unstresses(&self.codes, i + 1) {
+            let replaced = std::mem::replace(&mut closed, true);
+            if replaced || unstresses(&self.codes, i + 1) {
                 self.remove_code(i);
                 continue;
             }
@@ -19900,7 +19901,7 @@ impl<'a> CodeBuilder<'a> {
     fn insert_pre_pause(&mut self, token_ix: usize, pre_pause: i32) -> bool {
         // The pause goes *before* the word separator, so it
         // reads as part of the previous word (`hab'aRi_! za`). That word can be a `_^_` switch.
-        if pre_pause > 0 {
+        if pre_pause > 0 && !self.follows_dropped_switch() {
             self.unstress_behind_breaks();
             lift_trailing_flags(&mut self.codes);
         }
@@ -20489,20 +20490,22 @@ fn mark_word_starts(
 ) {
     let owned = || own.iter().filter_map(|&at| codes.get(at));
     let typed_switch = owned().any(|c| c.own_word);
-    let sounds = owned().any(|c| {
+    let is_sound = |c: &PhonemeCode| {
         c.marker.is_none()
             && !c.is_boundary
             && c.code != crate::phoneme::PHON_END_WORD
-            && (typed_switch || !is_length_mark(c))
+            && !is_phoneme_flag(c)
             && !is_pre_pause_code(c.code)
-    });
+    };
+    let sounds = typed_switch || owned().any(is_sound);
     let first_code = owned().find(|c| c.marker.is_none());
     let first = own.first().copied().unwrap_or(0);
     let owned_ahead = pauses_behind_last_sound(codes.get(..first).unwrap_or_default());
     let counted_ahead = owned_ahead.saturating_sub(pre_pause.previous_tail);
     let pre_pause = pre_pause.count.saturating_sub(counted_ahead);
     let leading_pause_word = first_code
-        .is_some_and(|c| !c.is_boundary && is_pre_pause_code(c.code) && pre_pause == 0 && sounds);
+        .is_some_and(|c| !c.is_boundary && is_pre_pause_code(c.code) && pre_pause == 0 && sounds)
+        && !typed_switch;
     let restarts: Vec<(usize, SourceIx)> = groups
         .iter()
         .scan(0, |words, &(count, source)| {
@@ -20524,7 +20527,8 @@ fn mark_word_starts(
     let (mut base, mut part, mut word) = (src, 0u16, 0usize);
     if let Some(switch) = switch_before_end_word(codes, own) {
         if let Some(code) = codes.get_mut(switch) {
-            code.source = Some(src);
+            base = (restarts.iter().find(|r| r.0 == 0)).map_or(src, |r| r.1);
+            code.source = Some(base);
             let sourceless = src == SourceIx::default();
             (part, word) = (if sourceless { 0 } else { step }, 1);
         }
@@ -20546,9 +20550,8 @@ fn mark_word_starts(
                 base = source;
             }
             (open, part, word) = (false, step, word + 1);
-        } else if code.marker.is_some()
-            || is_length_mark(code)
-            || typed_switch && is_phoneme_flag(code)
+        } else if code.marker.is_some() && !(open && code.own_word && code.source.is_none())
+            || is_phoneme_flag(code)
         {
             continue;
         } else if is_pre_pause_code(code.code) && (pre > 0 || !sounds) {
@@ -20557,10 +20560,8 @@ fn mark_word_starts(
             if let Some(&(_, source)) = restarts.iter().find(|&&(at, _)| at == word) {
                 (base, part) = (source, 0);
             }
-            code.source = Some(SourceIx {
-                ix: base.ix + u32::from(part),
-                ..base
-            });
+            let ix = base.ix + u32::from(part);
+            code.source = code.source.or(Some(SourceIx { ix, ..base }));
             open = false;
             part = step;
             word += 1;
@@ -20589,12 +20590,14 @@ fn phoneme_word_groups(
     groups.map(|(count, s)| (count, Some(s))).collect()
 }
 
-/// How many parts of a phoneme word, split at its word ends (`||`), have phonemes.
+/// How many parts of a phoneme word, split at its word ends (`||`), have phonemes. A syllabic or
+/// length mark is none.
 fn spoken_word_count(word: &str, phdata: &PhonemeData) -> usize {
+    use crate::phoneme::{PHON_LENGTHEN, PHON_SYLLABIC};
     let (codes, _) = settle_inline_phonemes(word, phdata);
     codes
         .split(|&c| c == crate::phoneme::PHON_END_WORD)
-        .filter(|part| !part.is_empty())
+        .filter(|part| (part.iter()).any(|c| !matches!(*c, PHON_LENGTHEN | PHON_SYLLABIC)))
         .count()
 }
 
@@ -20609,10 +20612,16 @@ fn mark_typed_pauses(
 ) {
     let mut sources = (groups.iter()).flat_map(|&(count, s)| std::iter::repeat_n(s, count));
     for word in sounds_by_word(codes, own) {
+        let listed = |&&at: &&usize| codes.get(at).is_some_and(|c| !is_phoneme_flag(c));
+        let Some(&first) = word.iter().find(listed) else {
+            continue;
+        };
         let source = sources.next().flatten().unwrap_or(src);
         let marked = (word.iter()).any(|&at| codes.get(at).is_some_and(|c| c.source.is_some()));
-        let first = word.first().and_then(|&at| codes.get_mut(at));
-        if let Some(code) = first.filter(|c| !marked && is_pre_pause_code(c.code)) {
+        if let Some(code) = codes
+            .get_mut(first)
+            .filter(|c| !marked && is_pre_pause_code(c.code))
+        {
             code.source = Some(source);
         }
     }
@@ -21909,7 +21918,8 @@ fn replace_stress_mark(
 ) {
     let before = codes.get(..entry).unwrap_or_default();
     let at = entry - usize::from(ends_in_stress_mark(before, phdata));
-    codes.splice(at..entry, [mark]);
+    let source = (codes.get(at..entry).unwrap_or_default().first()).and_then(|c| c.source);
+    codes.splice(at..entry, [PhonemeCode { source, ..mark }]);
 }
 
 /// Whether the last of `codes` is a stress mark.

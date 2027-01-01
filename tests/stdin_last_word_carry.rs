@@ -135,5 +135,12 @@ fn a_line_of_punctuation_keeps_the_last_word_and_empty_input_clears_it() {
             "\n\nk'at\n",
             (54192, 0x9e25_1405_3fe5_de8b),
         ),
+        (
+            "en",
+            "0",
+            "cat\n[[||]]\n[[_^_zz]]\n",
+            "k'at\n\n\n",
+            (54192, 0x813a_3a08_d530_57eb),
+        ),
     ]);
 }
