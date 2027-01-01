@@ -2807,3 +2807,34 @@ marks_on_a_switch_that_undoes_the_one_before	el	2	مرحبا [[_^_ar]]	(ar)mRHb'
 marks_on_a_switch_that_undoes_the_one_before	el	5	مرحبا [[_^_ar :]] [[]]1 क	(ar)mRHb'a:_ 1_ _:(en)h'Indi(el)k'@_	68612	1edf8f91b89c0ae0
 marks_on_a_switch_that_undoes_the_one_before	ru	2	the [[_^_en :]] 1	(en)DI2_ Vz'it_	37538	cdd3f69177c1ea02
 marks_on_a_switch_that_undoes_the_one_before	de	2	the [[_^_en :]] 1	(en)D@_ _'A:ns_	38712	c8f4dbab76e04cd7
+length_mark_on_a_bracket_pause	en	0	(x) [[:]] [[,-]]	_:_:'Eks_:_:,_:-	45376	6f49df8893d990e0
+length_mark_on_a_bracket_pause	en	0	(x) [[:]] [[_^_zz]] [[,-]]	_:_:'Eks_:_:,_:-	45376	6f49df8893d990e0
+length_mark_on_a_bracket_pause	en	0	(x) [[: ,-]]	_:_:'Eks_:_:,_:-	45376	6f49df8893d990e0
+length_mark_on_a_bracket_pause	en	0	(x) [[,-]] [[:]]	_:_:'Eks_:_:,_:-	45376	6f49df8893d990e0
+length_mark_on_a_bracket_pause	en	0	x) [[:,-]]	'Eks_:_:,_:-	40528	d7c61c7dc938c0a0
+length_mark_on_a_bracket_pause	en	0	x) [[:]] [['-]]	'Eks_:_:'_:-	39482	a4fbe51545d26be3
+length_mark_on_a_bracket_pause	en	0	x) [[::]] [[,-]]	'Eks_:_:,_:-	40528	d7c61c7dc938c0a0
+length_mark_on_a_bracket_pause	en	0	x) [[:]] [[,-]] x	'Eks_:_:,_:- 'Eks	52882	bc4a2992194266a5
+length_mark_on_a_bracket_pause	en	0	x) [[:_:]] [[,-]]	'Eks_:_:_: ,_:-	42520	f4d843f296061362
+length_mark_on_a_bracket_pause	cmn	0	(x) [[:]] [[,-]]	_:_:_|(en)'E55ks(cmn)_:_:,_:-55_|	44352	cb118257c5350043
+length_mark_on_a_bracket_pause	cmn	0	(x) [[:]] [[_^_zz]] [[,-]]	_:_:_|(en)'E55ks(cmn)_:_:,_:-55_|	44352	cb118257c5350043
+length_mark_on_a_bracket_pause	cmn	0	(x) [[: ,-]]	_:_:_|(en)'E55ks(cmn)_:_:,_:-55_|	44352	cb118257c5350043
+length_mark_on_a_bracket_pause	cmn	0	(x) [[,-]] [[:]]	_:_:_|(en)'E55ks(cmn)_:_:,_:-55_|	44352	cb118257c5350043
+length_mark_on_a_bracket_pause	cmn	0	x) [[:,-]]	(en)'E55ks(cmn)_:_:,_:-55_|	39504	83d2054e572c3583
+length_mark_on_a_bracket_pause	cmn	0	x) [[:]] [['-]]	(en)'E55ks(cmn)_:_:'_:-55_|	39504	83d2054e572c3583
+length_mark_on_a_bracket_pause	cmn	0	x) [[::]] [[,-]]	(en)'E55ks(cmn)_:_:,_:-55_|	39504	83d2054e572c3583
+length_mark_on_a_bracket_pause	cmn	0	x) [[:]] [[,-]] x	(en)'E55ks(cmn)_:_:,_:-55_| (en)'E55ks(cmn)_|	51954	96e8ae3cb2ab9d9f
+length_mark_on_a_bracket_pause	cmn	0	x) [[:_:]] [[,-]]	(en)'E55ks(cmn)_:_:_:_| ,_:-55_|	41474	732deb0488f69d3a
+length_mark_on_a_bracket_pause	yue	0	(x) [[:]] [[,-]]	?	45790	da48357944ae5ea7
+length_mark_on_a_bracket_pause	yue	0	(x) [[:]] [[_^_zz]] [[,-]]	?	45790	da48357944ae5ea7
+length_mark_on_a_bracket_pause	yue	0	(x) [[: ,-]]	?	45790	da48357944ae5ea7
+length_mark_on_a_bracket_pause	yue	0	(x) [[,-]] [[:]]	?	45790	da48357944ae5ea7
+length_mark_on_a_bracket_pause	yue	0	x) [[:,-]]	?	40942	97a9d100d5dc1f67
+length_mark_on_a_bracket_pause	yue	0	x) [[:]] [['-]]	?	40942	97a9d100d5dc1f67
+length_mark_on_a_bracket_pause	yue	0	x) [[::]] [[,-]]	?	40942	97a9d100d5dc1f67
+length_mark_on_a_bracket_pause	yue	0	x) [[:]] [[,-]] x	?	53422	5a5d4ac7360ab0bd
+length_mark_on_a_bracket_pause	yue	0	x) [[:_:]] [[,-]]	?	42436	75e8bdacce8fde0c
+length_mark_on_a_bracket_pause	en	3	(x) [[:]] [[,-]]	?	48108	7cf41e4fecac9ca8
+length_mark_on_a_bracket_pause	de	0	(x) [[:]] [[,-]]	_:_:_!'Iks_:_:,_:-	45552	ec1e23a91183da31
+length_mark_on_a_bracket_pause	ru	0	"x" [[:]] [[,-]]	_:_:(en)'Eks(ru)_:_:,_:-	45980	02b4827db048a257
+length_mark_on_a_bracket_pause	fr	0	cat) [[:,-]]	k'a_:_:,_:-	37284	c7c3250abe93cd48

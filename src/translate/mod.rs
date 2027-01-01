@@ -20450,10 +20450,12 @@ fn mark_word_starts(
     step: u16,
 ) {
     let owned = || own.iter().filter_map(|&at| codes.get(at));
+    let typed_switch = owned().any(|c| c.own_word);
     let sounds = owned().any(|c| {
         c.marker.is_none()
             && !c.is_boundary
             && c.code != crate::phoneme::PHON_END_WORD
+            && (typed_switch || !is_length_mark(c))
             && !is_pre_pause_code(c.code)
     });
     let first_code = owned().find(|c| c.marker.is_none());
@@ -20663,12 +20665,13 @@ fn set_source(
 /// The `phonSWITCH` that opens a token, when its phonemes then start with `||`. C puts the
 /// word's `sourceix` on that switch, so the word after the `||` starts at `source_ix + 1`.
 fn switch_before_end_word(codes: &[PhonemeCode], own: &[usize]) -> Option<usize> {
+    let typed = |at: Option<usize>| at.and_then(|at| codes.get(at)).is_some_and(|c| c.own_word);
     let mut switch = None;
     for (at, code) in own.iter().filter_map(|&at| Some((at, codes.get(at)?))) {
         match code.marker {
             Some(CodeMarker::LangSwitch(_)) => switch = Some(at),
             Some(_) => {}
-            None if is_length_mark(code) => {}
+            None if is_length_mark(code) && typed(switch) => {}
             None => return switch.filter(|_| code.code == crate::phoneme::PHON_END_WORD),
         }
     }

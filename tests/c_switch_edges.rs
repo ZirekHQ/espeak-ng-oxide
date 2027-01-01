@@ -75,6 +75,11 @@ fn a_later_typed_switch_replaces_the_one_before_like_c() {
 }
 
 #[test]
+fn a_length_mark_on_a_bracket_pause_starts_no_word_like_c() {
+    assert_group("length_mark_on_a_bracket_pause");
+}
+
+#[test]
 fn hyphens_between_empty_switches_pause_like_c() {
     assert_group("pauses_of_empty_switches");
 }
