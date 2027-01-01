@@ -20,7 +20,7 @@ mod repo_data;
 #[path = "common/mask_rows.rs"]
 mod mask_rows;
 
-use mask_rows::{assert_rows, Row, ALL, IPA, WAV, X};
+use mask_rows::{assert_rows, Row, ALL};
 
 const ROWS: &[Row] = &[
     (
@@ -131,7 +131,7 @@ const ROWS: &[Row] = &[
         58892,
         0xb2c17028327c98cf,
         0x60aa71c3046d10b4,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "en",
@@ -881,7 +881,7 @@ const ROWS: &[Row] = &[
         44702,
         0xcad9ec966c22d461,
         0xcc37279c6ac5f44b,
-        X | IPA | WAV,
+        ALL,
     ),
     (
         "ja",
