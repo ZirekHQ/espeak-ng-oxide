@@ -10464,7 +10464,7 @@ fn lift_switch_markers(tail: &mut [PhonemeCode]) -> usize {
 fn lift_trailing_flags(codes: &mut [PhonemeCode]) {
     let in_tail = |c: &PhonemeCode| match c.marker {
         None => c.is_boundary || c.code == crate::phoneme::PHON_END_WORD || is_phoneme_flag(c),
-        Some(CodeMarker::Punctuation(_)) => true,
+        Some(CodeMarker::Punctuation(_) | CodeMarker::Embedded(_)) => true,
         Some(_) => is_phoneme_flag(c),
     };
     let tail = codes.iter().rposition(|c| !in_tail(c));

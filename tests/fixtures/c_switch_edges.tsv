@@ -2838,3 +2838,17 @@ length_mark_on_a_bracket_pause	en	3	(x) [[:]] [[,-]]	?	48108	7cf41e4fecac9ca8
 length_mark_on_a_bracket_pause	de	0	(x) [[:]] [[,-]]	_:_:_!'Iks_:_:,_:-	45552	ec1e23a91183da31
 length_mark_on_a_bracket_pause	ru	0	"x" [[:]] [[,-]]	_:_:(en)'Eks(ru)_:_:,_:-	45980	02b4827db048a257
 length_mark_on_a_bracket_pause	fr	0	cat) [[:,-]]	k'a_:_:,_:-	37284	c7c3250abe93cd48
+hyphen_before_a_waiting_command	en	0	cat-[[]] <say-as interpret-as="characters">ab</say-as>	k'at-_:_: ,eI_|b'i:_!	48594	3c20098478647503
+hyphen_before_a_waiting_command	en	0	cat-[[:]] <say-as interpret-as="characters">ab</say-as>	k'at:-_:_: ,eI_|b'i:_!	48594	3c20098478647503
+hyphen_before_a_waiting_command	en	0	[[||a]]-[[:]] <say-as interpret-as="characters">ab</say-as>	a:_:_: ,eI_|b'i:_!	44298	9167524c43be5bf8
+hyphen_before_a_waiting_command	en	0	[[a]]-[[]] <say-as interpret-as="characters">ab</say-as>	a_:_: ,eI_|b'i:_!	42458	9c13f588fc80422f
+hyphen_before_a_waiting_command	en	0	cat-[[::]] <say-as interpret-as="characters">ab</say-as>	k'at:-_:_: ,eI_|b'i:_!	48594	3c20098478647503
+hyphen_before_a_waiting_command	de	0	cat-[[]] <say-as interpret-as="characters">ab</say-as>	k'A:t-_:_: _!,A:_|b'e:_!	52548	0e4a65234124fddb
+hyphen_before_a_waiting_command	de	0	cat-[[:]] <say-as interpret-as="characters">ab</say-as>	k'A:t:-_:_: _!,A:_|b'e:_!	52548	0e4a65234124fddb
+hyphen_before_a_waiting_command	de	0	[[||a]]-[[:]] <say-as interpret-as="characters">ab</say-as>	a:_:_: _!,A:_|b'e:_!	43678	f365673e0cf8d0da
+hyphen_before_a_waiting_command	de	0	[[a]]-[[]] <say-as interpret-as="characters">ab</say-as>	a_:_: _!,A:_|b'e:_!	42290	d4c7ee280c79b73d
+hyphen_before_a_waiting_command	de	0	cat-[[::]] <say-as interpret-as="characters">ab</say-as>	k'A:t:-_:_: _!,A:_|b'e:_!	52548	0e4a65234124fddb
+hyphen_before_a_waiting_command	ru	0	cat-[[]] <say-as interpret-as="characters">ab</say-as>	(en)k'at(ru)_:_: _:(en),eI(ru)_|_:(en)b'i:(ru)_!	65812	5057fe4eed60543f
+hyphen_before_a_waiting_command	ru	0	cat-[[:]] <say-as interpret-as="characters">ab</say-as>	(en)k'at(base)(ru)_:_: _:(en),eI(ru)_|_:(en)b'i:(ru)_!	66120	3f6f1ac148f46c5f
+hyphen_before_a_waiting_command	ru	0	[[a]]-[[]] <say-as interpret-as="characters">ab</say-as>	a#_:_: _:(en),eI(ru)_|_:(en)b'i:(ru)_!	46438	d7d48863b80608d3
+hyphen_before_a_waiting_command	ru	0	cat-[[::]] <say-as interpret-as="characters">ab</say-as>	(en)k'at(base)(ru)_:_: _:(en),eI(ru)_|_:(en)b'i:(ru)_!	66120	3f6f1ac148f46c5f
