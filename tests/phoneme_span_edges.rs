@@ -1761,6 +1761,7 @@ const C_CARRIED_WORDS: &[(&str, &str, &str)] = &[
     ("en", "[[a ]] B\u{301}\u{42f}", "a b j'a:"),
     ("en", "[[a ]] B\u{301}\u{3a9}", "a b 'oUmIg@_"),
     ("en", "1[[]] AB. cat", "w'0n ab k'at"),
+    ("en", "1[[]]-AB cat", "w'0nab k'at"),
     ("en", "1[[]] AB's cat", "w'0n ab k'at"),
     ("en", "1[[]] ABs cat", "w'0n ab k'at"),
     ("en", "1[[]] ABCde cat", "w'0n ab s,i:d,i:;'i: k'at"),
@@ -2055,6 +2056,23 @@ const C_PHONEME_WORD_EVENTS: &[(&str, &str, WordEvents)] = &[
         "dog [[a 12345 b]] cat",
         &[(1, 3), (7, 1), (15, 1), (19, 3)],
     ),
+    ("si", "\u{1}B- -as", &[(5, 3), (5, 3), (5, 3)]),
+    ("si", "x \u{1}B- -as", &[(1, 1), (7, 3), (7, 3)]),
+    (
+        "si",
+        "\u{1}B- -as -as",
+        &[(5, 3), (5, 3), (5, 3), (9, 3), (9, 3)],
+    ),
+    (
+        "si",
+        "\u{1}B11-as1",
+        &[(4, 1), (5, 4), (5, 4), (5, 4), (8, 1)],
+    ),
+    ("en", "\u{1}B- -as", &[(5, 3)]),
+    ("en", "\u{1}B- -as -as", &[(5, 3), (9, 3)]),
+    ("en", "[[_^_de]] [[:]]", &[(3, 5)]),
+    ("en", "[[_^_de]] [[:]] the", &[(3, 5), (17, 3)]),
+    ("ru", "[[_^_de]] [[:]] the", &[(3, 5), (17, 3)]),
 ];
 
 #[test]
@@ -2124,10 +2142,9 @@ fn words_left_as_text_after_phoneme_input_match_c() {
 }
 
 /// (voice, text, C f0fb11a8, port) as `-x -m` output with phoneme input. Only the `_^_ru` row comes
-/// from the phoneme text: `1-AB`, `II\u{1f600}` and `AB cat` differ in plain text too.
+/// from the phoneme text: `II\u{1f600}` and `AB cat` differ in plain text too.
 const KNOWN_DIFFERENCES_FROM_C: &[(&str, &str, &str, &str)] = &[
     ("en", "१२a a", "_! 'eI 'eI", "a# 'eI"),
-    ("en", "1[[]]-AB cat", "w'0nab k'at", "w'0n ab k'at"),
     ("en", "-[[_^_ru]]", "(bn)&:i~", "(ru)"),
     (
         "en",

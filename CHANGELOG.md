@@ -21,7 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   script runs beside the crates.io login. The package check before it builds
   them, and both jobs use the same Rust version (#341).
 - **Breaking:** the second field of `translate::Token::InlinePhonemes` is a `translate::PhonemeText` instead of a `bool`: `Input` for typed `[[ ]]` input, `Word` for a word of the text that C reads as phoneme input, `SpelledInput` for a word spelled by `<say-as>` that C reads as that input, and `Name` for the text-mark form of an announced name. `translate::Token` gains the variant `EmptyWordsFollow`, which an exhaustive `match` must handle (#249).
-- **Breaking:** `synthesize::cgen::phlist::ClauseCodes` gains the public field `last_word`: use `None` for a clause built from bare phoneme codes. `translate::CodeMarker` gains the variants `SilentWord`, `ClauseStart` and `StressedSyllabic`, which an exhaustive `match` must handle. Its variant `SyllabicAfterVowel` now has the named fields `held` and `onset`. `translate::PhonemeCode` gains the public field `opens_joined`: `false` unless a hyphen joins the word to the one before it (#249).
+- **Breaking:** `synthesize::cgen::phlist::ClauseCodes` gains the public field `last_word`: use `None` for a clause built from bare phoneme codes. `translate::CodeMarker` gains the variants `ClauseStart` and `StressedSyllabic`, which an exhaustive `match` must handle. Its variant `SyllabicAfterVowel` now has the named fields `held` and `onset`. `translate::PhonemeCode` gains the public field `opens_joined`: `false` unless a hyphen joins the word to the one before it (#249).
 - **Breaking:** `translate::NumberGrammar` loses the public field `caps_plural` and gains `after_thousands`, and its field `ideographs` is a `translate::IdeographSplit` instead of a `bool`: replace `true` with `IdeographSplit::Always` and `false` with `IdeographSplit::Never` (#249).
 
 ### Fixed
@@ -37,6 +37,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Empty brackets `[[]]` glued to a letter, digit, underscore, apostrophe or other phoneme text leave the next word as phoneme input: `b[[]] 12` reads `b'i: 1`. While the next word is phoneme input, a dash pauses only between two spaces or as a `--` pair, so `[[]] --- %5` reads `p3s'Ent f'aIv` (#249).
 - A rule after an unread digit run sees its digit, also when `[[ ]]` input or a tag stands between them: `[[]] १२ A cat` reads `A` by its letter name (#249).
 - A run of Devanagari digits in a voice without them gives a short pause after every second digit when blanks or the text's ends stand on both sides: `de` `१२` reads `_!`. A run glued to other text can still lack the pause, as in `१२-x` (#249).
+- A word that a hyphen joins to the text before it takes no pause from its dictionary entry, as in C: `the big-and small` reads `D@ b'Igand sm'O:l` (#249).
+- A spelled word that a hyphen joins to a letter or to phoneme input loses its opening pause, as in C: `ja` `a-x` reads `_:(en)'eI'Eks(ja)`, not `_:(en)'eI_:'Eks(ja)` (#249).
+- `[[||]]` behind a letter name whose language switches back keeps the two names in one switch, as in C: `ti` `cat -[[||]] b` reads `_:(en)s'i: _:'eI _:t'i: _:b'i:(ti)`, not `_:(en)s'i: _:'eI _:t'i:(ti) _:(en)b'i:(ti)` (#249).
+- A typed `-` or `:` between two letter names from one other language no longer splits them into two switches, as in C: `ru` `B -[[]] -x` reads `(en)b'i:; 'Eks(ru)`, not `(en)b'i:(ru) (en)'Eks(ru)` (#249).
+- A length mark that repeats behind a typed `-` counts once, as in C: `[[a-:-:]]` reads `'a:`, not `'a::` (#249).
+- A typed `-` or `:` behind a typed switch to the language of the word before it goes with that switch, as in C: `ru` `the [[_^_en :]]` with `-g 3` reads `(en)D'@_`, not `(en)D'@:_` (#249).
+- The pause of a dictionary entry stands directly behind the last sound when a typed syllabic or length mark ends the text before it, as in C: `sk` `x y [[-]] a b` reads `'iks 'ipsilon-_:_: a b'e:` (#249).
 - A phoneme that a phoneme program deletes takes its word start along: `[[;t]] a` reads `t'eI`, without an extra blank (#249).
 - A word that mixes scripts is cut at C's places when it holds combining marks, Braille or Korean syllables, and in `yue`. Dotted letters of two alphabets are separate words: `bg` `ж.B` reads `Z'@ (en)b'i:(bg)` (#249).
 - `ar` reads each ideograph as a word of its own, as C does: `日本` reads `(cmn)z.i.51p'@214n(ar)` (#249).
@@ -87,6 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The pause of a bracket or quote stands before the `-g` gap in the phoneme text, as in C: `en` `-g 2` `x ( "a` reads `'Eks_:_:_:_:_ 'eI_`, not `'Eks__:_:_:_: 'eI_` (#249).
 - A French word keeps its liaison consonant before a `-g` gap and before a phoneme word without a sound, as in C: `-g 2` `les ami` reads `le-z2_ am'i_`, not `le-_ am'i_`, and `est [[-]] a` reads `Et2- 'a`, not `E- 'a` (#249).
 - `||` inside a phoneme word gives one word break and one `-g` gap: `[[a||a _^_fr a]]` with `-g 5` reads `a_ a_ (fr)_ 'a_` (#249).
+- A dropped typed switch leaves its word break and its `-g` gap, as in C: `ru` `x[[_^_ru]]-я` reads `(en)'Eks (ru)'ja`, not `(en)'Eks(ru) 'ja`, and `[[_^_ru]] a` with `-g 3` reads `(en)_ 'eI(ru)_`, not `(en)'eI(ru)_` (#249).
 - Mandarin, Cantonese and Vietnamese put their short pause behind a language switch without a word, as in C: `yue` `[[_^_fr]]` reads `(fr)_|`, not `(fr)` (#249).
 - A phoneme word of stress marks only leaves the pause of an embedded command to the next silent word (#249).
 - A typed tone holds to the vowel or syllabic sound before it, or else to the next vowel, as in C: `yue` `[[2-a]]` reads `a2_|`, not `a1_|` (#249).

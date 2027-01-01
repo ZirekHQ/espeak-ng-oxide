@@ -100,6 +100,56 @@ fn a_hyphen_behind_a_spaced_hyphen_takes_the_word_gap_like_c() {
 }
 
 #[test]
+fn a_switched_word_joined_to_a_silent_ordinal_ending_takes_no_gap_like_c() {
+    assert_group("switched_word_joined_to_a_silent_ordinal_ending");
+}
+
+#[test]
+fn a_word_joined_by_a_hyphen_takes_no_dictionary_pause_like_c() {
+    assert_group("word_joined_by_a_hyphen_takes_no_dictionary_pause");
+}
+
+#[test]
+fn a_pause_behind_an_empty_joined_input_follows_the_last_sound_like_c() {
+    assert_group("pause_behind_an_empty_joined_input");
+}
+
+#[test]
+fn a_typed_input_before_a_paused_letter_name_keeps_its_pause_like_c() {
+    assert_group("switch_closes_before_a_paused_name");
+}
+
+#[test]
+fn a_spelled_word_behind_a_hyphen_loses_its_opening_pause_like_c() {
+    assert_group("spelled_word_behind_a_hyphen");
+}
+
+#[test]
+fn marks_behind_a_switch_before_another_do_not_keep_it_like_c() {
+    assert_group("marks_behind_a_switch_before_another");
+}
+
+#[test]
+fn a_length_mark_stays_on_a_switch_to_a_third_language_like_c() {
+    assert_group("length_mark_on_a_switch_to_a_third_language");
+}
+
+#[test]
+fn marks_on_a_switch_that_undoes_the_one_before_go_with_it_like_c() {
+    assert_group("marks_on_a_switch_that_undoes_the_one_before");
+}
+
+#[test]
+fn a_length_mark_repeated_behind_a_syllabic_mark_counts_once_like_c() {
+    assert_group("length_mark_repeated_behind_a_syllabic_mark");
+}
+
+#[test]
+fn marks_behind_a_typed_switch_back_do_not_keep_it_like_c() {
+    assert_group("marks_behind_a_typed_switch_back");
+}
+
+#[test]
 fn a_switched_word_in_capitals_pauses_before_its_switch_like_c() {
     assert_group("caps_emphasis_at_a_switch");
 }
@@ -307,6 +357,26 @@ fn a_typed_short_pause_behind_a_bracket_reads_like_c() {
 #[test]
 fn a_silent_mark_behind_a_hyphen_joined_word_reads_like_c() {
     assert_group("silent_marks_behind_a_joined_word");
+}
+
+#[test]
+fn a_syllabic_mark_behind_a_number_keeps_its_last_vowel_like_c() {
+    assert_group("syllabic_mark_behind_a_number");
+}
+
+#[test]
+fn a_vowel_that_becomes_a_glide_loses_its_stress_mark_like_c() {
+    assert_group("stress_mark_on_a_vowel_that_becomes_a_glide");
+}
+
+#[test]
+fn a_word_joined_to_a_number_by_a_silent_mark_reads_like_c() {
+    assert_group("joined_word_behind_a_number");
+}
+
+#[test]
+fn a_typed_switch_beside_a_break_or_a_pause_reads_like_c() {
+    assert_group("switch_beside_a_break_or_a_pause");
 }
 
 #[test]

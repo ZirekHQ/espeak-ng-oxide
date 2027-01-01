@@ -2482,3 +2482,328 @@ silent_marks_behind_a_joined_word	fr	0	les-c[[-]]	l'e-se	27164	80ee9f309ec5ec90
 silent_marks_behind_a_joined_word	en	0	the-c[[-]]	D@s'i:	30764	eeac7759bd9ee117
 silent_marks_behind_a_joined_word	en	0	come-in[[-]]	k'VmIn-	31962	c14eecb76a67c1c8
 silent_marks_behind_a_joined_word	nl	2	met-c[[-]]	_!_m'Etse:_	34810	0f183498357a846d
+syllabic_mark_behind_a_number	tr	0	2-[[-]]	ic'i	30138	05573a127c782319
+syllabic_mark_behind_a_number	tr	0	2 [[-]]	ic'i	30138	05573a127c782319
+syllabic_mark_behind_a_number	tr	0	2-[[']]	ic'i	30138	05573a127c782319
+syllabic_mark_behind_a_number	tr	0	2-[[||]]	ic'i	30138	05573a127c782319
+syllabic_mark_behind_a_number	tr	0	2-[[:]]	ic'i:	36446	73265c9444005446
+syllabic_mark_behind_a_number	tr	0	2, [[-]]	ic'i	36400	5a07427e6fe0fa9d
+syllabic_mark_behind_a_number	tr	0	2-[[a]]	ici 'a	34214	7f603789f049986e
+syllabic_mark_behind_a_number	tr	0	2-[[_]]	'ici _	29154	e959a8b23d7e8d73
+syllabic_mark_behind_a_number	tr	0	2 [[_]]	ic'i _	30350	d0b1a62e38c9a420
+syllabic_mark_behind_a_number	tr	0	2 [[t]]	ic'i t	30938	60e9d615c3f0d6fb
+syllabic_mark_behind_a_number	tr	0	2-[[-a]]	ici 'a	34214	7f603789f049986e
+syllabic_mark_behind_a_number	tr	0	2-[[-ta]]	ici t'a	37352	e5bec449093fe770
+syllabic_mark_behind_a_number	tr	0	12-[[-]]	'onici	34088	17b7f351f9669cdb
+syllabic_mark_behind_a_number	tr	0	a 2-[[-]]	'a ici	33482	d066b2ba0ba17795
+syllabic_mark_behind_a_number	tr	0	2-[[-]] b	ici b'e	39034	2a9feb99bba8ecde
+syllabic_mark_behind_a_number	tr	0	iki-[[-]]	ik'I	29222	3cc817568760cf54
+syllabic_mark_behind_a_number	bg	0	1-[[-]]	edn'o	28372	0b500daa42717686
+syllabic_mark_behind_a_number	bg	0	1-[[']]	edn'o	28372	0b500daa42717686
+syllabic_mark_behind_a_number	bg	0	1-[[--]]	edn'o	28372	0b500daa42717686
+syllabic_mark_behind_a_number	bg	0	1 [[-]]	edn'o	28372	0b500daa42717686
+syllabic_mark_behind_a_number	lt	0	5-[[-]]	p;enk'I	28924	85b1437090d96b3e
+syllabic_mark_behind_a_number	fr	0	200-[[-]]	dYs'A~	28448	f4a97f6bdcc21c98
+syllabic_mark_behind_a_number	hy	0	2-[[-]]	jerk'u	32810	38cb2e1eeb2ddb49
+syllabic_mark_behind_a_number	de	0	2-[[-]]	tsv'aI	34270	5ffb37affd9c5fe9
+syllabic_mark_behind_a_number	es	0	2-[[-]]	d'os-	26212	a8b50e05519632b9
+syllabic_mark_behind_a_number	it	0	2-[[-]]	d'ue	24826	28abb8fd7106b2ed
+stress_mark_on_a_vowel_that_becomes_a_glide	fr	0	[[=||i@]]	j'@	24140	3788b16d4768bca9
+stress_mark_on_a_vowel_that_becomes_a_glide	fr	0	[[=||ia]]	j'a	23186	678caad5cbc110a3
+stress_mark_on_a_vowel_that_becomes_a_glide	fr	0	[[=||ni@]]	nj'@	25932	2bb7ef31149c4078
+stress_mark_on_a_vowel_that_becomes_a_glide	fr	0	[[ta==||ia]]	t'a ja	27746	97bfd3f2b400c35e
+stress_mark_on_a_vowel_that_becomes_a_glide	fr	0	[[=||n^i@]]	n^j'@	23614	6a1694f14624e27e
+stress_mark_on_a_vowel_that_becomes_a_glide	fr	0	[[,||ia]]	j'a	23186	678caad5cbc110a3
+stress_mark_on_a_vowel_that_becomes_a_glide	fr	0	[[=||a]]	'a	20092	fad54c5ecb3265a4
+stress_mark_on_a_vowel_that_becomes_a_glide	fr	0	[[ta=||a]]	ta 'a	25930	126a2ac625e1c86f
+stress_mark_on_a_vowel_that_becomes_a_glide	fr-be	1	[[=||||ii]] chat	ji_ S'a_	31934	b1f2e4897553bec7
+joined_word_behind_a_number	en	0	12-[[%]]-a	tw'Elv-'eI	40952	b31a6c059fd8e91f
+joined_word_behind_a_number	en	0	12-[[%]]-b	tw'Elv-b'i:	42888	670b86dc061ecf6d
+joined_word_behind_a_number	en	0	12-[[%]]-the	tw'Elv-D@	39364	a9b1645f16497ef5
+joined_word_behind_a_number	en	0	12-[[]]-a	tw'Elv-'eI	40952	b31a6c059fd8e91f
+joined_word_behind_a_number	en	0	12-[[:]]-a	tw'Elvv-'eI	43660	e39fb5ae2ac0bcee
+joined_word_behind_a_number	en	0	12-[[']]-a	tw'Elv-'eI	40952	b31a6c059fd8e91f
+joined_word_behind_a_number	en	0	12-[[||]]-a	tw'Elv-'eI	40952	b31a6c059fd8e91f
+joined_word_behind_a_number	en	0	12[[%]]-a	tw'Elv'eI	41430	f459a788222730cf
+joined_word_behind_a_number	en	0	100-[[%]]-a	w'0nh'VndrI2d-'eI	50676	8097332e51634e3b
+joined_word_behind_a_number	en	0	1000-[[%]]-a	w'0n T'aUz@nd-'eI	52936	a630a8e913f3840b
+joined_word_behind_a_number	en	0	[[a||-]]-a	a'eI	26984	3f788fad69f70085
+joined_word_behind_a_number	en	0	[[a||]]-[[%]]-a	a'eI	26984	3f788fad69f70085
+joined_word_behind_a_number	de	0	12-[[%]]-a	tsv'Wlf-'A:	44656	f7e34bf6c88369aa
+joined_word_behind_a_number	es	0	1000-[[,]]-ta	m'ilt'a	31916	99976640b590978c
+joined_word_behind_a_number	es-mx	0	1000-[[,]]-a	m'il-'a	30340	f0d3b27996923085
+joined_word_behind_a_number	as	0	12-[[%]]-a	b'a*O(en)'eI(as)	34952	a99ba00a14146148
+joined_word_behind_a_number	ml	0	100-[[||]]-a	n'u:rry'e:j	38418	b11155a3b73aea08
+joined_word_behind_a_number	mi	0	45[[:]]-a	fa:R'ima_!_!'a_|	43242	a70af80edda780b3
+joined_word_behind_a_number	am	0	7-[[']]-ta	s'@Bat-(en)t'A:(am)	41412	862c0575ca3dbf4d
+joined_word_behind_a_number	ar	0	45-[[']]-rhythm	x'amsaw,a?aRb,aA-'u:n-(en)r'ID@m(ar)	88148	edb7256d7ff94f3e
+joined_word_behind_a_number	be	0	2-[[]]-the	dva(en)D'@(be)	31324	e14e41f8784094a9
+joined_word_behind_a_number	el	0	2-[[%]]-the	D'i;o(en)D@(el)	31798	27db320df223d365
+joined_word_behind_a_number	fa	0	1 b2-[[%]]-the	j'ek (en)b'i:(fa) do(en)D@(fa)	48638	86789ff6eacb1c7d
+joined_word_behind_a_number	he	0	[[a||]]-[[%]]-[[:]]-a.	a:(en)'eI(he)	29732	a42e8d7c72285a6f
+joined_word_behind_a_number	or	0	7-[[||]]-the	s'atO(en)D@(or)	38328	b0ef2a106d3bead0
+joined_word_behind_a_number	ru-cl	0	a -3-[[||]]-x y	(en)'eI(ru) tR;i(en)'Eks w'aI(ru)	59210	97cfdb55a1ad2b37
+switch_beside_a_break_or_a_pause	ru	0	cat [[_^_en ||]] [[:]]я	(en)k'at 'a	34392	8bcefb5aa0337d8e
+switch_beside_a_break_or_a_pause	he	0	x [[_^_en ||]] [[:]]של	(en)'Eks Sl	32518	5b40d2cb1295562d
+switch_beside_a_break_or_a_pause	ru	3	x [[_^_en ||]] x	(en)'Eks_ 'Eks(ru)_	43294	96aadc6b456d3d15
+switch_beside_a_break_or_a_pause	he	3	x [[_^_en ||]] [[:]] של	(en)'Eks_ Sl_	36548	6645a8d2c16fa7d4
+switch_beside_a_break_or_a_pause	ru	0	x[[_^_ru]]-я	(en)'Eks (ru)'ja	36806	179fbfbc70538020
+switch_beside_a_break_or_a_pause	uk	3	x[[_^_uk]] x	(en)'Eks_ 'Eks(uk)_	56654	2ef15dac00c95580
+switch_beside_a_break_or_a_pause	ja	3	x[[_^_ja]] X	_:(en)'Eks_ _:'Eks(ja)_	47946	5e9cff5641dede2b
+switch_beside_a_break_or_a_pause	de	3	[[a|| _^_de]]-tag	a_ t'A:k_	35314	5cb1ef4234dd136e
+switch_beside_a_break_or_a_pause	hi	0	क[[_^_hi ||]]-cat	k'@ (en)k'at(hi)	35804	5f6fd6c439078335
+switch_beside_a_break_or_a_pause	hi	3	a [[_^_hi]]- X	(en)'eI_ 'Eks(hi)_	35940	bcf208a615fd4831
+switch_beside_a_break_or_a_pause	hi	3	क[[_^_fr]]-X	k'@_ (en)'Eks(hi)_	37854	cb1ca2c8587224ef
+switch_beside_a_break_or_a_pause	ru	3	[[_^_ru]] a	(en)_ 'eI(ru)_	27002	133f1061358dd836
+switch_beside_a_break_or_a_pause	uk	3	[[_^_uk]] x	(en)_ 'Eks(uk)_	41020	1e99348e5373e9dd
+switch_beside_a_break_or_a_pause	uk	0	x [[a _^_en]] [[:]] x	(en)'Eks(uk) a(base) (en) 'Eks(uk)	59528	79b0b77b24b6b2b8
+switch_beside_a_break_or_a_pause	el	0	και[[_^_en :]]-a	ke(base) (en)'eI(el)	31134	daf085c42e51b4c9
+switch_beside_a_break_or_a_pause	ja	0	[[_^_ru]] [[:]] cat	_:(en)s'i: _:'eI _:t'i:(ja)	51644	88483bf3716f6e21
+switch_beside_a_break_or_a_pause	ko	3	2x [[_^_ko]] [[%]]x	'i_!_ (en)'Eks_ 'Eks(ko)_	52076	0dbb5cc74b6d38fe
+switch_beside_a_break_or_a_pause	ru	3	a [[_^_ru]]-[[%]] X	(en)'eI_ 'Eks(ru)_	38874	0e64c6cc3e116b2b
+switched_word_joined_to_a_silent_ordinal_ending	ru	1	1st-ß	V#d;'in__ (en)S,A@p'Es(ru)_	47784	7b49d56b68611100
+switched_word_joined_to_a_silent_ordinal_ending	ru	3	1st-ß	V#d;'in__ (en)S,A@p'Es(ru)_	49636	0e32276468fbea10
+switched_word_joined_to_a_silent_ordinal_ending	ru	1	1st-a	V#d;'in__ (en)'eI(ru)_	35486	c7fd672742bfff87
+switched_word_joined_to_a_silent_ordinal_ending	ru	0	1st-a	V#d;'in_ (en)'eI(ru)	34606	048aa230754c5f27
+switched_word_joined_to_a_silent_ordinal_ending	ru	1	x 1st-a	(en)'Eks(ru)_ V#d;'in__ (en)'eI(ru)_	48494	69afbe9503d749e0
+switched_word_joined_to_a_silent_ordinal_ending	ru	1	1st -a	V#d;'in__ (en)_ 'eI(ru)_	35926	8186d85126c74dc7
+switched_word_joined_to_a_silent_ordinal_ending	ru	1	1st–a	V#d;'in__ (en)_ 'eI(ru)_	35926	8186d85126c74dc7
+switched_word_joined_to_a_silent_ordinal_ending	ru	1	1ab-ß	V#d;'in__ (en)'abS,A@p'Es(ru)_	55970	ef1c6c81f0562bc1
+switched_word_joined_to_a_silent_ordinal_ending	ru	1	1st --a	V#d;'in__:_:_ (en)'eI(ru)_	40334	a5ec270f647d8a07
+switched_word_joined_to_a_silent_ordinal_ending	bg	1	1st-a	edn'o_ (en)'eI(bg)_	35692	517c718832669fc9
+switched_word_joined_to_a_silent_ordinal_ending	bg	3	1st-a	edn'o_ (en)'eI(bg)_	37544	1d472706371cc139
+switched_word_joined_to_a_silent_ordinal_ending	hi	1	1st-a	'e:k_ (en)'eI(hi)_	32800	0f3bd23c3633a309
+switched_word_joined_to_a_silent_ordinal_ending	hi	0	1st-a	'e:k (en)'eI(hi)	31920	c682c5a2d8a6b549
+word_joined_by_a_hyphen_takes_no_dictionary_pause	sk	0	45-[[]]-a-b	St'i*itsat;p'&t;-ab'e:	60680	b0acc115ecae5e22
+word_joined_by_a_hyphen_takes_no_dictionary_pause	sk	0	45-[[]]-a b	St'i*itsat;p'&t;-a b'e:	61226	fb957e58261b87d9
+word_joined_by_a_hyphen_takes_no_dictionary_pause	sk	0	b-[[]]-a-b	be:ab'e:	36092	3db30138997f725c
+word_joined_by_a_hyphen_takes_no_dictionary_pause	sk	0	45[[t]]-a-b	St'i*itsat;p'&t; tab'e:	65632	9ae8a3a9e46951c6
+word_joined_by_a_hyphen_takes_no_dictionary_pause	sk	0	x y-a b	'iks 'ipsilona b'e:	55268	4a61bb3b090346f9
+word_joined_by_a_hyphen_takes_no_dictionary_pause	sk	0	x y a-b	'iks 'ipsilon_:_: ab'e:	62374	a02b47db9d039249
+word_joined_by_a_hyphen_takes_no_dictionary_pause	sk	0	x y -a-b	'iks 'ipsilon_:_: ab'e:	62374	a02b47db9d039249
+word_joined_by_a_hyphen_takes_no_dictionary_pause	sk	0	x y--a b	'iks 'ipsilon_:_: a b'e:	62926	b54b36468c8dc2b0
+word_joined_by_a_hyphen_takes_no_dictionary_pause	sk	0	x[[t]] y-a b	'iks t 'ipsilona b'e:	57552	e87a6813cabd40b4
+word_joined_by_a_hyphen_takes_no_dictionary_pause	sk	0	x y-a z a b	'iks 'ipsilona_! z__:_: a b'e:	70976	d1feeed2e1a0d0af
+word_joined_by_a_hyphen_takes_no_dictionary_pause	sk	0	45[[t]]a-b	St'i*itsat;p'&t; t_:_: ab'e:	71464	b22455860eb21500
+word_joined_by_a_hyphen_takes_no_dictionary_pause	hr	0	x y-i b	'iks 'ipsilonI b'@	52948	1b8b01da41720062
+word_joined_by_a_hyphen_takes_no_dictionary_pause	en	0	the big-and small	D@ b'Igand sm'O:l	56128	8e8097d1cec841df
+word_joined_by_a_hyphen_takes_no_dictionary_pause	en	0	we go-because he	wi: g,oUbIk'0z hi:	54396	d68227665808fbea
+word_joined_by_a_hyphen_takes_no_dictionary_pause	de	0	er geht-und kommt	_!_|Er g'e:tUnt k'Omt	54540	1ff039bed77eef3c
+word_joined_by_a_hyphen_takes_no_dictionary_pause	it	0	noi due-e tre	n,oi d'uee t@-*'e	46582	527b8693789e99f8
+marks_behind_a_typed_switch_back	he	0	X [[_^_he]]-[[]]-a	(en)'Eks 'eI(he)	35484	d47a0c15a89a4132
+marks_behind_a_typed_switch_back	he	0	X [[_^_he]]-[[]]-a b	(en)'Eks a# b'i:(he)	42354	fea87c3151c1b380
+marks_behind_a_typed_switch_back	he	0	X [[_^_he]]-a	(en)'Eks 'eI(he)	35484	d47a0c15a89a4132
+marks_behind_a_typed_switch_back	he	3	X [[_^_he]]-[[]]-a	(en)'Eks_ 'eI(he)_	39514	29cc73d4f7bae46c
+marks_behind_a_typed_switch_back	bg	0	cat [[_^_bg]]-[[]]-dog	(en)k'at d'0g(bg)	37450	32fa535ed323be3e
+marks_behind_a_typed_switch_back	uk	0	cat [[_^_uk]]-[[]]-dog	(en)k'at d'0g(uk)	51560	2382d33a87272b56
+marks_behind_a_typed_switch_back	ru	0	cat [[_^_ru]]-[[]]-dog	(en)k'at d'0g(ru)	39688	13aa6834f0dc1321
+marks_behind_a_typed_switch_back	ru	2	cat [[_^_ru]]-[[]]-dog	(en)k'at_ d'0g(ru)_	40914	22ddafee1ab71de2
+marks_behind_a_typed_switch_back	ru	0	cat [[_^_ru]] [[:]] dog	(en)k'at d'0g(ru)	39688	13aa6834f0dc1321
+marks_behind_a_typed_switch_back	ru	0	cat [[_^_ru]] [[-]] dog	(en)k'at d'0g(ru)	39688	13aa6834f0dc1321
+marks_behind_a_typed_switch_back	ru	0	cat [[_^_ru:]] dog	(en)k'at(ru) k'At (en)d'0g(ru)	51066	dc870536805accdd
+marks_behind_a_typed_switch_back	ar	0	cat[[_^_ar]] [[:]] x	(en)k'at 'Eks(ar)	39882	e9d351a5b67d9370
+marks_behind_a_typed_switch_back	el	0	x [[_^_el]] [[:]]-xκαι	(en)'Eks 'Eks(el)ke	45108	9123c740f55cdb53
+marks_behind_a_typed_switch_back	he	3	the[[_^_he ||]] [[:]] the	(en)D'@_ D@(he)_	33962	11c2764a100b14ff
+marks_behind_a_typed_switch_back	hi	3	cat[[_^_hi :]] [[]] catcat	(en)k'at_ k'atkat(hi)_	52786	e86f893b33f46ac9
+marks_behind_a_typed_switch_back	hi	3	x[[_^_hi ||]] [[:]]-x, क	(en)'Eks_ 'Eks(hi)_\nk'@_	59408	67a47da9bf088849
+marks_behind_a_typed_switch_back	ru	0	cat [[_^_ru]] [[:]]-dog	(en)k'at d'0g(ru)	39688	13aa6834f0dc1321
+marks_behind_a_typed_switch_back	ru	2	cat [[_^_ru]] [[:]]-dog	(en)k'at_ d'0g(ru)_	40914	22ddafee1ab71de2
+marks_behind_a_typed_switch_back	he	0	X [[_^_he]] [[:]]-a	(en)'Eks 'eI(he)	35484	d47a0c15a89a4132
+marks_behind_a_typed_switch_back	he	2	X [[_^_he]] [[:]]-a	(en)'Eks_ 'eI(he)_	38634	cd64e1262bf3cb0c
+marks_behind_a_typed_switch_back	he	2	X [[_^_he]]-[[:]]-a	(en)'Eks_ 'eI(he)_	38634	cd64e1262bf3cb0c
+pause_behind_an_empty_joined_input	sk	0	x y -[[]] a b	'iks 'ipsilon-_:_: a b'e:	63842	d120537868ee2747
+pause_behind_an_empty_joined_input	sk	0	x y [[]] a b	'iks 'ipsilon_:_: a b'e:	62926	b54b36468c8dc2b0
+pause_behind_an_empty_joined_input	sk	0	x y-[[]] a b	'iks 'ipsilon-_:_: a b'e:	63842	d120537868ee2747
+pause_behind_an_empty_joined_input	sk	0	x y -[[]] -a b	'iks 'ipsilon-_:_: a b'e:	63842	d120537868ee2747
+pause_behind_an_empty_joined_input	sk	0	x y -[[]]a b	'iks 'ipsilon-_:_: a b'e:	63842	d120537868ee2747
+pause_behind_an_empty_joined_input	sk	0	x 1 -[[]] a b	'iks j'eden-_:_: a b'e:	59324	3e00b201869128ac
+pause_behind_an_empty_joined_input	sk	0	x y-o -[[]] a b	'iks 'ipsilono_-_:_: a b'e:	72460	ec56639361956a5a
+pause_behind_an_empty_joined_input	sk	0	x--y -[[]] a b	'iks_:_: 'ipsilon-_:_: a b'e:	69988	f06f2a5f18732057
+pause_behind_an_empty_joined_input	sk	0	x y -[[t]] a b	'iks 'ipsilon- t_:_: a b'e:	67566	0722e347390d76d6
+pause_behind_an_empty_joined_input	sk	2	x y -[[]] a b	'iks_ 'ipsilon-_:_:_ a_ b'e:_	67924	d93cf713e18debc5
+pause_behind_an_empty_joined_input	en	0	the big -[[]] and small	D@ b'Ig-_:_: and sm'O:l	65326	387e41fe65d77dc0
+pause_behind_an_empty_joined_input	en	0	we go -[[]] because he	wi: goU_:_: bIk'0z hi:	56980	8c9c2fb60f9f4d65
+pause_behind_an_empty_joined_input	hr	0	a--o -[[]] nego b	&_:_: o_:_: n'Ego b'@	52408	e4e948bc67ff657a
+pause_behind_an_empty_joined_input	fr	0	x--y -[[]] avec b	_!'iks_:_: i_! av,Ek b'e	57548	fe388ad099df0ea2
+pause_behind_an_empty_joined_input	sk	0	x 1 -[[]] -a b	'iks j'eden-_:_: a b'e:	59324	3e00b201869128ac
+pause_behind_an_empty_joined_input	sk	2	x 1 -[[]] a b	'iks_ j'eden-_:_:_ a_ b'e:_	64312	96df64d15654fbbf
+pause_behind_an_empty_joined_input	sk	2	x y -[[]] -a b	'iks_ 'ipsilon-_:_:_ a_ b'e:_	67924	d93cf713e18debc5
+pause_behind_an_empty_joined_input	sk	0	x y -[[]] - a b	'iks 'ipsilon-_:_: a b'e:	63842	d120537868ee2747
+pause_behind_an_empty_joined_input	sk	0	x 1st -[[]] a b	'iks j'eden 'este:_:_: a b'e:	70906	a3345aa3171faa5b
+pause_behind_an_empty_joined_input	en	0	it was 5 -[[]] and small	It w0z f'aIv-_:_: and sm'O:l	76770	3dd9fe820eba80a9
+pause_behind_an_empty_joined_input	fr	0	avec--1st -[[]] -avec-her	_!av,Ek_:_: 'W~ s'E~_! av,Ek(en)h3:(fr)	70614	343d60676009a6d8
+pause_behind_an_empty_joined_input	hr	0	čega--o -[[]] nego -nego frt	tS'Eg&_:_: o_:_: n'Ego n'Ego f'@R,@t,@	84418	f3278ec302aa120a
+pause_behind_an_empty_joined_input	sk	0	45 [[-]]a-b	St'i*itsat;p'&t;-_:_: ab'e:	65530	e85c5987bd455c06
+pause_behind_an_empty_joined_input	sk	0	x y [[-]] a b	'iks 'ipsilon-_:_: a b'e:	63842	d120537868ee2747
+pause_behind_an_empty_joined_input	sk	0	x y [[:]] a b	'iks 'ipsilonn_:_: a b'e:	62944	2498f4a1af67d08f
+pause_behind_an_empty_joined_input	sk	0	x y -[[:]] a b	'iks 'ipsilonn-_:_: a b'e:	62924	e7f1fa5094407954
+pause_behind_an_empty_joined_input	sk	0	x y [[_^_en]] -[[]] a b	'iks 'ipsilon (en)_:_: a b'E	68310	bba622235e2157ef
+pause_behind_an_empty_joined_input	sk	0	x y. -[[]] a b	'iks 'ipsilon\na b'e:	72646	9d82f2222391a88e
+switch_closes_before_a_paused_name	ti	0	cat -[[||]] b	_:(en)s'i: _:'eI _:t'i: _:b'i:(ti)	62928	d1d6e7f1188c6df1
+switch_closes_before_a_paused_name	ti	0	cat -[[]] b	_:(en)s'i: _:'eI _:t'i: _:b'i:(ti)	62928	d1d6e7f1188c6df1
+switch_closes_before_a_paused_name	ti	0	cat [[||]] b	_:(en)s'i: _:'eI _:t'i: _:b'i:(ti)	62928	d1d6e7f1188c6df1
+switch_closes_before_a_paused_name	ti	0	cat-[[||]]b	_:(en)s'i: _:'eI _:t'i: _:b'i:(ti)	62928	d1d6e7f1188c6df1
+switch_closes_before_a_paused_name	ti	0	cat -[[||]] dog	_:(en)s'i: _:'eI _:t'i: _:d'i: _:'oU _:dZ'i:(ti)	83070	0f9b304c53f5d0c5
+switch_closes_before_a_paused_name	ti	0	cat -[[||]]b	_:(en)s'i: _:'eI _:t'i: _:b'i:(ti)	62928	d1d6e7f1188c6df1
+switch_closes_before_a_paused_name	ti	0	cat -[[_]] b	_:(en)s'i: _:'eI _:t'i:(ti) _ _:(en)b'i:(ti)	73596	fc452533759910d1
+switch_closes_before_a_paused_name	ti	0	cat -[[||]] ሰላም	_:(en)s'i: _:'eI _:t'i:(ti) s'@lam	78776	c89deb2731eb4aec
+switch_closes_before_a_paused_name	ti	0	ሰላም -[[||]] cat	s'@lam- _:(en)s'i: _:'eI _:t'i:(ti)	72518	e7d2b7f38571a67b
+switch_closes_before_a_paused_name	ti	5	cat -[[||]] b	_:(en)s'i:_ _:'eI_ _:t'i:_ _:b'i:(ti)_	72096	45ed0ecb0ac82861
+switch_closes_before_a_paused_name	ti	1	cat -[[||]] b	_:(en)s'i:_ _:'eI_ _:t'i:_ _:b'i:(ti)_	64688	221d85408eda6a11
+spelled_word_behind_a_hyphen	ja	0	a-x	_:(en)'eI'Eks(ja)	36066	48f9ab10c1ef9fc8
+spelled_word_behind_a_hyphen	ja	0	[[a]]-x	a(en)'Eks(ja)	31490	069c988d9a48cceb
+spelled_word_behind_a_hyphen	ja	0	[[_^_en a]]-x	(en) a'Eks(ja)	31020	ec797c6435ca1af6
+spelled_word_behind_a_hyphen	ja	1	a-x	_:(en)'eI'Eks(ja)_	36506	e011e340a0e46ec8
+spelled_word_behind_a_hyphen	ja	1	[[a]]-x	a(en)'Eks(ja)_	31930	5e8a0ee623177a8b
+spelled_word_behind_a_hyphen	ja	1	[[_^_en a]]-x	(en)_ a'Eks(ja)_	31900	09234deb11f38856
+spelled_word_behind_a_hyphen	ja	5	a-x	_:(en)'eI'Eks(ja)_	38358	30614d1c1a002e48
+spelled_word_behind_a_hyphen	ja	5	[[a]]-x	a(en)'Eks(ja)_	33782	46b87e3f2e2e525b
+spelled_word_behind_a_hyphen	ja	5	[[_^_en a]]-x	(en)_ a'Eks(ja)_	35604	89e222b0cfc17586
+spelled_word_behind_a_hyphen	ti	0	a-x	_:(en)'eI'Eks(ti)	36352	72e12af1b602f2db
+spelled_word_behind_a_hyphen	ti	0	[[a]]-x	a(en)'Eks(ti)	32626	b17b9ceeb1e998fb
+spelled_word_behind_a_hyphen	ti	0	[[_^_en a]]-x	(en) a'Eks(ti)	31350	6ba026dcb044d353
+spelled_word_behind_a_hyphen	ti	1	a-x	_:(en)'eI'Eks(ti)_	36792	10ce785f72d0d27b
+spelled_word_behind_a_hyphen	ti	1	[[a]]-x	a(en)'Eks(ti)_	33066	c5884986a88cd49b
+spelled_word_behind_a_hyphen	ti	1	[[_^_en a]]-x	(en)_ a'Eks(ti)_	32230	2b289054901af213
+spelled_word_behind_a_hyphen	ti	5	a-x	_:(en)'eI'Eks(ti)_	38644	8bce68411135134b
+spelled_word_behind_a_hyphen	ti	5	[[a]]-x	a(en)'Eks(ti)_	34918	d3d58b44f296236b
+spelled_word_behind_a_hyphen	ti	5	[[_^_en a]]-x	(en)_ a'Eks(ti)_	35934	8120857e598f95d3
+spelled_word_behind_a_hyphen	ja	0	a-x b	_:(en)'eI'Eks _:b'i:(ja)	48916	a22e5a741dfbc74d
+spelled_word_behind_a_hyphen	ja	0	x-a	_:(en)'Eks'eI(ja)	37336	950ba8ae1741caa6
+spelled_word_behind_a_hyphen	ja	0	a x	_:(en)'eI _:'Eks(ja)	40434	3df2cb779837e1fe
+spelled_word_behind_a_hyphen	ja	0	a -x	_:(en)'eI _:'Eks(ja)	40434	3df2cb779837e1fe
+spelled_word_behind_a_hyphen	ko	0	[[a]]-x	a(en)'Eks(ko)	32612	30c1bd08ea4b6ab4
+spelled_word_behind_a_hyphen	ja	0	[[a]]-b c	a(en)b'i: _:s'i:(ja)	42044	31d6d37d08ed8ff1
+marks_behind_a_switch_before_another	ru	0	B -[[]] -x	(en)b'i:; 'Eks(ru)	35022	1e775971565002b0
+marks_behind_a_switch_before_another	ru	0	B -[[||]] -x	(en)b'i:; 'Eks(ru)	35022	1e775971565002b0
+marks_behind_a_switch_before_another	ru	0	x -[[||]] -B	(en)'Eks b'i:(ru)	38214	aa199ddeba2cd84d
+marks_behind_a_switch_before_another	ru	0	B -[[:]] -x	(en)b'i:; 'Eks(ru)	35022	1e775971565002b0
+marks_behind_a_switch_before_another	ru	2	B -[[]] -x	(en)b'i:_ 'Eks(ru)_	39452	be833a9289ce8dee
+marks_behind_a_switch_before_another	ru	2	B -[[||]] -x	(en)b'i:_ 'Eks(ru)_	39452	be833a9289ce8dee
+marks_behind_a_switch_before_another	ru	2	x -[[||]] -B	(en)'Eks_ b'i:(ru)_	40350	1f3acb334393f248
+marks_behind_a_switch_before_another	ru	2	B -[[:]] -x	(en)b'i:_ 'Eks(ru)_	39452	be833a9289ce8dee
+marks_behind_a_switch_before_another	ru	5	B -[[]] -x	(en)b'i:_ 'Eks(ru)_	42184	def948a160289d4e
+marks_behind_a_switch_before_another	ru	5	B -[[||]] -x	(en)b'i:_ 'Eks(ru)_	42184	def948a160289d4e
+marks_behind_a_switch_before_another	ru	5	x -[[||]] -B	(en)'Eks_ b'i:(ru)_	42686	6fd1958dd505c058
+marks_behind_a_switch_before_another	ru	5	B -[[:]] -x	(en)b'i:_ 'Eks(ru)_	42184	def948a160289d4e
+marks_behind_a_switch_before_another	he	0	B -[[]] -x	(en)b'i:; 'Eks(he)	35022	c87fa1d47b6c234b
+marks_behind_a_switch_before_another	he	0	B -[[||]] -x	(en)b'i:; 'Eks(he)	35022	c87fa1d47b6c234b
+marks_behind_a_switch_before_another	he	0	x -[[||]] -B	(en)'Eks b'i:(he)	38214	c45cd9f780d15c8b
+marks_behind_a_switch_before_another	he	0	B -[[:]] -x	(en)b'i:; 'Eks(he)	35022	c87fa1d47b6c234b
+marks_behind_a_switch_before_another	he	2	B -[[]] -x	(en)b'i:_ 'Eks(he)_	39452	8a82082bb851e4bc
+marks_behind_a_switch_before_another	he	2	B -[[||]] -x	(en)b'i:_ 'Eks(he)_	39452	8a82082bb851e4bc
+marks_behind_a_switch_before_another	he	2	x -[[||]] -B	(en)'Eks_ b'i:(he)_	40350	fd58a8f6d424fcaa
+marks_behind_a_switch_before_another	he	2	B -[[:]] -x	(en)b'i:_ 'Eks(he)_	39452	8a82082bb851e4bc
+marks_behind_a_switch_before_another	he	5	B -[[]] -x	(en)b'i:_ 'Eks(he)_	42184	c0aa3b5793bd4ef4
+marks_behind_a_switch_before_another	he	5	B -[[||]] -x	(en)b'i:_ 'Eks(he)_	42184	c0aa3b5793bd4ef4
+marks_behind_a_switch_before_another	he	5	x -[[||]] -B	(en)'Eks_ b'i:(he)_	42686	336125c1f93b0162
+marks_behind_a_switch_before_another	he	5	B -[[:]] -x	(en)b'i:_ 'Eks(he)_	42184	c0aa3b5793bd4ef4
+marks_behind_a_switch_before_another	am	0	B -[[]] -x	(en)b'i:; 'Eks(am)	32836	274f1377a888f9e0
+marks_behind_a_switch_before_another	am	0	B -[[||]] -x	(en)b'i:; 'Eks(am)	32836	274f1377a888f9e0
+marks_behind_a_switch_before_another	am	0	x -[[||]] -B	(en)'Eks b'i:(am)	34522	b237a3b318bd7134
+marks_behind_a_switch_before_another	am	0	B -[[:]] -x	(en)b'i:; 'Eks(am)	32836	274f1377a888f9e0
+marks_behind_a_switch_before_another	am	2	B -[[]] -x	(en)b'i:_ 'Eks(am)_	35790	7bb1eec0a009f0d5
+marks_behind_a_switch_before_another	am	2	B -[[||]] -x	(en)b'i:_ 'Eks(am)_	35790	7bb1eec0a009f0d5
+marks_behind_a_switch_before_another	am	2	x -[[||]] -B	(en)'Eks_ b'i:(am)_	36658	cd6df481ac804c15
+marks_behind_a_switch_before_another	am	2	B -[[:]] -x	(en)b'i:_ 'Eks(am)_	35790	7bb1eec0a009f0d5
+marks_behind_a_switch_before_another	am	5	B -[[]] -x	(en)b'i:_ 'Eks(am)_	38522	a8d5de1f75088e1d
+marks_behind_a_switch_before_another	am	5	B -[[||]] -x	(en)b'i:_ 'Eks(am)_	38522	a8d5de1f75088e1d
+marks_behind_a_switch_before_another	am	5	x -[[||]] -B	(en)'Eks_ b'i:(am)_	38994	3988a5aea1130605
+marks_behind_a_switch_before_another	am	5	B -[[:]] -x	(en)b'i:_ 'Eks(am)_	38522	a8d5de1f75088e1d
+marks_behind_a_switch_before_another	ru	0	B -[[]] x	(en)b'i:; 'Eks(ru)	35022	1e775971565002b0
+marks_behind_a_switch_before_another	ru	0	B -[[-]] -x	(en)b'i:; 'Eks(ru)	35022	1e775971565002b0
+marks_behind_a_switch_before_another	he	0	B [[-]] -x	(en)b'i:; 'Eks(he)	35022	c87fa1d47b6c234b
+length_mark_repeated_behind_a_syllabic_mark	en	0	[[a-:]] [[:]]	'a:	25564	73e27f522ee35c0f
+length_mark_repeated_behind_a_syllabic_mark	en	0	[[a-:]]-[[:]]	'a:	25564	73e27f522ee35c0f
+length_mark_repeated_behind_a_syllabic_mark	en	0	[[a-:]] [[:]] b	a: b'i:	32530	700df1fd56f48f59
+length_mark_repeated_behind_a_syllabic_mark	en	0	[[a-:]] [[-:]]	'a:	25564	73e27f522ee35c0f
+length_mark_repeated_behind_a_syllabic_mark	en	2	[[a-:]] [[:]]	'a:_	26490	24e7aa86591cf94c
+length_mark_repeated_behind_a_syllabic_mark	en	2	[[a-:]]-[[:]]	'a:_	26490	24e7aa86591cf94c
+length_mark_repeated_behind_a_syllabic_mark	en	2	[[a-:]] [[:]] b	a:_ b'i:_	33066	bcdadd02390d1e7a
+length_mark_repeated_behind_a_syllabic_mark	en	2	[[a-:]] [[-:]]	'a:_	26490	24e7aa86591cf94c
+length_mark_repeated_behind_a_syllabic_mark	en	5	[[a-:]] [[:]]	'a:_	27856	6d790da1f9e140ec
+length_mark_repeated_behind_a_syllabic_mark	en	5	[[a-:]]-[[:]]	'a:_	27856	6d790da1f9e140ec
+length_mark_repeated_behind_a_syllabic_mark	en	5	[[a-:]] [[:]] b	a:_ b'i:_	35402	515b6911048396ba
+length_mark_repeated_behind_a_syllabic_mark	en	5	[[a-:]] [[-:]]	'a:_	27856	6d790da1f9e140ec
+length_mark_repeated_behind_a_syllabic_mark	en	0	[[a--:]] [[:]]	'a:	25564	73e27f522ee35c0f
+length_mark_repeated_behind_a_syllabic_mark	en	0	[[a-:-:]]	'a:	25564	73e27f522ee35c0f
+length_mark_repeated_behind_a_syllabic_mark	en	0	[[t-:]] [[:]]	't:-	15270	2a107d4bcfdb8def
+length_mark_repeated_behind_a_syllabic_mark	en	0	[[a-:]] [[:b]]	'a: b	26486	4b45864789b9755d
+length_mark_repeated_behind_a_syllabic_mark	en	0	[[n-:-:a]]	n-:'a	28758	e7b6ec2d62fd4ac9
+length_mark_repeated_behind_a_syllabic_mark	en	0	[[a:]] [[:]]	'a:	25564	73e27f522ee35c0f
+length_mark_repeated_behind_a_syllabic_mark	en	0	[[a-:]] [[-]]	'a:	25564	73e27f522ee35c0f
+length_mark_on_a_switch_to_a_third_language	de	0	مرحبا [[:]] the	(ar)mRHb'a:(base)(en) D@(de)	45158	de6c51e9413dddc6
+length_mark_on_a_switch_to_a_third_language	de	2	مرحبا [[:]] the	(ar)mRHb'a:(base)(en)_ D@(de)_	47010	6cc6d893a69c153e
+length_mark_on_a_switch_to_a_third_language	de	5	مرحبا [[:]] the	(ar)mRHb'a:(base)(en)_ D@(de)_	49742	e6c9fea16e9b24d6
+length_mark_on_a_switch_to_a_third_language	he	0	مرحبا [[:]] the	(ar)mRHb'a:(base)(en) D@(he)	46010	793e5fd0013ea6c5
+length_mark_on_a_switch_to_a_third_language	he	2	مرحبا [[:]] the	(ar)mRHb'a:(base)(en)_ D@(he)_	47862	50dc2e02bfcde085
+length_mark_on_a_switch_to_a_third_language	he	5	مرحبا [[:]] the	(ar)mRHb'a:(base)(en)_ D@(he)_	50594	f555bd16f675d4a5
+length_mark_on_a_switch_to_a_third_language	el	0	مرحبا [[:]] the	(ar)mRHb'a:(base)(en) D@(el)	43884	49decc66e2a314a7
+length_mark_on_a_switch_to_a_third_language	el	2	مرحبا [[:]] the	(ar)mRHb'a:(base)(en)_ D@(el)_	45736	e84d8f77765024e7
+length_mark_on_a_switch_to_a_third_language	el	5	مرحبا [[:]] the	(ar)mRHb'a:(base)(en)_ D@(el)_	48468	af9a101e4053f927
+length_mark_on_a_switch_to_a_third_language	de	0	مرحبا[[:]]the	(ar)mRHb'a:(base)(en) D@(de)	45158	de6c51e9413dddc6
+length_mark_on_a_switch_to_a_third_language	he	0	cat [[:]] مرحبا	(en)k'at(base)(ar) mRHb'a:(he)	51778	8014c85a18f1c6cc
+length_mark_on_a_switch_to_a_third_language	ja	0	a- [[:]] ω	_:(en)'eI(base)(el) om'eQa(ja)	40982	a4a293f023e0d434
+length_mark_on_a_switch_to_a_third_language	ja	2	a- [[:]] ω	_:(en)'eI(base)(el)_ om'eQa(ja)_	42834	a3f0dc3cbd1482c4
+length_mark_on_a_switch_to_a_third_language	de	0	B -[[]] -x	be: _!'Iks	34114	e21d53e61473531a
+length_mark_on_a_switch_to_a_third_language	de	0	B -[[:]] -x	be:: _!'Iks	35502	5368e5c2798639c9
+marks_on_a_switch_that_undoes_the_one_before	el	0	مرحبا [[_^_ar :]]	(ar)mRHb'a:	40904	512e59955497695f
+marks_on_a_switch_that_undoes_the_one_before	el	0	مرحبا [[_^_ar : a]]	(ar)mRHb'a: a	42062	d7711850d2a4816f
+marks_on_a_switch_that_undoes_the_one_before	el	2	مرحبا [[_^_ar :]]	(ar)mRHb'a:_	37796	99ef1a23570c2a5f
+marks_on_a_switch_that_undoes_the_one_before	el	2	مرحبا [[_^_ar : a]]	(ar)mRHb'a:_ a_	39786	0d843e178ffee6d7
+marks_on_a_switch_that_undoes_the_one_before	el	5	مرحبا [[_^_ar :]]	(ar)mRHb'a:_	39162	bbc303640c600de7
+marks_on_a_switch_that_undoes_the_one_before	el	5	مرحبا [[_^_ar : a]]	(ar)mRHb'a:_ a_	42518	189edf1411c21937
+marks_on_a_switch_that_undoes_the_one_before	de	0	مرحبا [[_^_ar :]]	(ar)mRHb'a:	41320	9d1dae0e8814c99d
+marks_on_a_switch_that_undoes_the_one_before	de	0	مرحبا [[_^_ar : a]]	(ar)mRHb'a: a	41808	200ac465ce7aa8b6
+marks_on_a_switch_that_undoes_the_one_before	de	2	مرحبا [[_^_ar :]]	(ar)mRHb'a:_	38248	9b8340b22d4b2220
+marks_on_a_switch_that_undoes_the_one_before	de	2	مرحبا [[_^_ar : a]]	(ar)mRHb'a:_ a_	41006	829cca0d8bb0727e
+marks_on_a_switch_that_undoes_the_one_before	de	5	مرحبا [[_^_ar :]]	(ar)mRHb'a:_	39614	03343b0c44c04120
+marks_on_a_switch_that_undoes_the_one_before	de	5	مرحبا [[_^_ar : a]]	(ar)mRHb'a:_ a_	43738	e334e1bf6ceb4366
+marks_on_a_switch_that_undoes_the_one_before	ru	0	مرحبا [[_^_ar :]]	(ar)mRHb'a:	41850	80481f37c469ecd2
+marks_on_a_switch_that_undoes_the_one_before	ru	0	مرحبا [[_^_ar : a]]	(ar)mRHb'a: a	41560	d61ad0be80d75044
+marks_on_a_switch_that_undoes_the_one_before	ru	2	مرحبا [[_^_ar :]]	(ar)mRHb'a:_	38800	acd5da5c65539341
+marks_on_a_switch_that_undoes_the_one_before	ru	2	مرحبا [[_^_ar : a]]	(ar)mRHb'a:_ a_	40828	98dc0e4cbe4c0364
+marks_on_a_switch_that_undoes_the_one_before	ru	5	مرحبا [[_^_ar :]]	(ar)mRHb'a:_	40166	ded2adf759ad32b9
+marks_on_a_switch_that_undoes_the_one_before	ru	5	مرحبا [[_^_ar : a]]	(ar)mRHb'a:_ a_	43560	2d9adf2267493474
+marks_on_a_switch_that_undoes_the_one_before	he	0	مرحبا [[_^_ar :]]	(ar)mRHb'a:	41850	89d91bcb86784468
+marks_on_a_switch_that_undoes_the_one_before	he	0	مرحبا [[_^_ar : a]]	(ar)mRHb'a: a	42678	5dfeec1afb7991f1
+marks_on_a_switch_that_undoes_the_one_before	he	2	مرحبا [[_^_ar :]]	(ar)mRHb'a:_	38800	cde28e0f1c91f819
+marks_on_a_switch_that_undoes_the_one_before	he	2	مرحبا [[_^_ar : a]]	(ar)mRHb'a:_ a_	40818	2c48d6c9e6d3a3aa
+marks_on_a_switch_that_undoes_the_one_before	he	5	مرحبا [[_^_ar :]]	(ar)mRHb'a:_	40166	ada52be44d01f4d1
+marks_on_a_switch_that_undoes_the_one_before	he	5	مرحبا [[_^_ar : a]]	(ar)mRHb'a:_ a_	43550	7e7526e262315f32
+marks_on_a_switch_that_undoes_the_one_before	ko	0	مرحبا [[_^_ar :]]	(ar)mRHb'a:	41944	33e5bd55ccb63608
+marks_on_a_switch_that_undoes_the_one_before	ko	0	مرحبا [[_^_ar : a]]	(ar)mRHb'a: a	42618	de373970b2404e40
+marks_on_a_switch_that_undoes_the_one_before	ko	2	مرحبا [[_^_ar :]]	(ar)mRHb'a:_	38898	e8693e6057a1ef1a
+marks_on_a_switch_that_undoes_the_one_before	ko	2	مرحبا [[_^_ar : a]]	(ar)mRHb'a:_ a_	40806	d31d5aa45075f622
+marks_on_a_switch_that_undoes_the_one_before	ko	5	مرحبا [[_^_ar :]]	(ar)mRHb'a:_	40264	041a1fdc68a80d4a
+marks_on_a_switch_that_undoes_the_one_before	ko	5	مرحبا [[_^_ar : a]]	(ar)mRHb'a:_ a_	43538	6828941c7cd03eda
+marks_on_a_switch_that_undoes_the_one_before	el	2	the [[_^_en :]]	(en)D'@_	25222	e64e7bf51919a5b8
+marks_on_a_switch_that_undoes_the_one_before	el	2	the [[_^_en -]]	(en)D'@_	25222	e64e7bf51919a5b8
+marks_on_a_switch_that_undoes_the_one_before	el	2	the [[_^_en -:]]	(en)D'@_	25222	e64e7bf51919a5b8
+marks_on_a_switch_that_undoes_the_one_before	el	2	the [[_^_en : a]]	(en)DI2_ 'a_	28764	1099327fbacf9e52
+marks_on_a_switch_that_undoes_the_one_before	el	2	the [[_^_en - :]]	(en)D'@_	25222	e64e7bf51919a5b8
+marks_on_a_switch_that_undoes_the_one_before	de	2	the [[_^_en :]]	(en)D'@_	25690	c221567e18c3ab9d
+marks_on_a_switch_that_undoes_the_one_before	de	2	the [[_^_en -]]	(en)D'@_	25690	c221567e18c3ab9d
+marks_on_a_switch_that_undoes_the_one_before	de	2	the [[_^_en -:]]	(en)D'@_	25690	c221567e18c3ab9d
+marks_on_a_switch_that_undoes_the_one_before	de	2	the [[_^_en : a]]	(en)D'I2_ a_	28942	6176c5d90cc3af0a
+marks_on_a_switch_that_undoes_the_one_before	de	2	the [[_^_en - :]]	(en)D'@_	25690	c221567e18c3ab9d
+marks_on_a_switch_that_undoes_the_one_before	ru	2	the [[_^_en :]]	(en)D'@_	26156	4c79744cf62a7f62
+marks_on_a_switch_that_undoes_the_one_before	ru	2	the [[_^_en -]]	(en)D'@_	26156	4c79744cf62a7f62
+marks_on_a_switch_that_undoes_the_one_before	ru	2	the [[_^_en -:]]	(en)D'@_	26156	4c79744cf62a7f62
+marks_on_a_switch_that_undoes_the_one_before	ru	2	the [[_^_en : a]]	(en)D'I2_ a_	29408	c82fec1057804ddd
+marks_on_a_switch_that_undoes_the_one_before	ru	2	the [[_^_en - :]]	(en)D'@_	26156	4c79744cf62a7f62
+marks_on_a_switch_that_undoes_the_one_before	el	1	مرحبا [[_^_ar -]]	(ar)mRHb'a:_	37310	564a29a4222de8d7
+marks_on_a_switch_that_undoes_the_one_before	el	1	مرحبا [[_^_ar -:]]	(ar)mRHb'a:_	37310	564a29a4222de8d7
+marks_on_a_switch_that_undoes_the_one_before	el	1	مرحبا [[_^_ar - :]]	(ar)mRHb'a:_	37310	564a29a4222de8d7
+marks_on_a_switch_that_undoes_the_one_before	el	1	مرحبا [[_^_ar ::]]	(ar)mRHb'a:_	37310	564a29a4222de8d7
+marks_on_a_switch_that_undoes_the_one_before	el	1	مرحبا [[_^_ar , :]]	(ar)mRHb'a:_	37310	564a29a4222de8d7
+marks_on_a_switch_that_undoes_the_one_before	el	1	مرحبا [[_^_ar]]	(ar)mRHb'a:_	37310	564a29a4222de8d7
+marks_on_a_switch_that_undoes_the_one_before	el	2	مرحبا [[_^_ar -]]	(ar)mRHb'a:_	37796	99ef1a23570c2a5f
+marks_on_a_switch_that_undoes_the_one_before	el	2	مرحبا [[_^_ar -:]]	(ar)mRHb'a:_	37796	99ef1a23570c2a5f
+marks_on_a_switch_that_undoes_the_one_before	el	2	مرحبا [[_^_ar - :]]	(ar)mRHb'a:_	37796	99ef1a23570c2a5f
+marks_on_a_switch_that_undoes_the_one_before	el	2	مرحبا [[_^_ar ::]]	(ar)mRHb'a:_	37796	99ef1a23570c2a5f
+marks_on_a_switch_that_undoes_the_one_before	el	2	مرحبا [[_^_ar , :]]	(ar)mRHb'a:_	37796	99ef1a23570c2a5f
+marks_on_a_switch_that_undoes_the_one_before	el	2	مرحبا [[_^_ar]]	(ar)mRHb'a:_	37796	99ef1a23570c2a5f
+marks_on_a_switch_that_undoes_the_one_before	el	5	مرحبا [[_^_ar :]] [[]]1 क	(ar)mRHb'a:_ 1_ _:(en)h'Indi(el)k'@_	68612	1edf8f91b89c0ae0
+marks_on_a_switch_that_undoes_the_one_before	ru	2	the [[_^_en :]] 1	(en)DI2_ Vz'it_	37538	cdd3f69177c1ea02
+marks_on_a_switch_that_undoes_the_one_before	de	2	the [[_^_en :]] 1	(en)D@_ _'A:ns_	38712	c8f4dbab76e04cd7

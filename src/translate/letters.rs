@@ -341,15 +341,22 @@ fn marker(table: &str) -> PhonemeCode {
     }
 }
 
-/// Whether the items open with a switch, or with a pause and a switch. C keeps a word start as a
-/// flag, so a word break before or between them does not count.
-pub(super) fn opens_with_switch(items: &[Item]) -> bool {
+/// The table of the switch that opens the items, alone or behind a pause. C keeps a word start as
+/// a flag, so a word break before or between them does not count.
+pub(super) fn opening_switch(items: &[Item]) -> Option<&str> {
     let mut opening = items.iter().filter(|i| **i != Item::Ph(PHON_END_WORD));
-    match opening.next() {
-        Some(Item::Switch(_)) => true,
-        Some(Item::Ph(PHON_PAUSE)) => matches!(opening.next(), Some(Item::Switch(_))),
-        _ => false,
+    let first = match opening.next() {
+        Some(Item::Ph(PHON_PAUSE)) => opening.next(),
+        first => first,
+    };
+    match first {
+        Some(Item::Switch(table)) => Some(table),
+        _ => None,
     }
+}
+
+fn opens_with_switch(items: &[Item]) -> bool {
+    opening_switch(items).is_some()
 }
 
 /// A word break: a clause end is not one, since each clause closes its own switch.
@@ -412,14 +419,18 @@ pub(super) fn closing_marker(codes: &[PhonemeCode], voice: &str) -> Option<Strea
     if !codes.get(at).is_some_and(is_voice) {
         return None;
     }
-    let before = codes.iter().take(at).rev().find_map(|c| match &c.marker {
-        Some(CodeMarker::LangSwitch(t)) => Some(t.clone()),
-        _ => None,
-    })?;
     Some(StreamTail {
         at,
-        before,
+        before: last_table(codes.get(..at)?)?,
         written: true,
+    })
+}
+
+/// The table that the last switch in the codes selects.
+fn last_table(codes: &[PhonemeCode]) -> Option<String> {
+    codes.iter().rev().find_map(|c| match &c.marker {
+        Some(CodeMarker::LangSwitch(t)) => Some(t.clone()),
+        _ => None,
     })
 }
 
@@ -443,12 +454,18 @@ pub(super) fn push_stream(
     typed_switch: Option<usize>,
 ) -> Option<usize> {
     let mut items = decode(bytes);
-    let mut current = voice.to_string();
+    let mut current = last_table(codes).unwrap_or_else(|| voice.to_string());
     let mut dropped = None;
     let earlier = tail.take();
     let mut follows_switch = earlier.as_ref().is_some_and(|t| t.silently_ends(codes));
     let written = earlier.filter(|t| t.written);
-    if let Some(t) = written.or_else(|| closing_marker(codes, voice)) {
+    let own_word = matches!(
+        items.as_slice(),
+        [Item::Switch(_), Item::Ph(PHON_END_WORD), ..]
+    );
+    let reused = typed_switch.filter(|_| own_word);
+    let closing = written.or_else(|| closing_marker(codes, voice));
+    if let Some(t) = closing.filter(|t| reused != Some(t.at)) {
         let pauses =
             pauses_after(codes, t.at) + usize::from(items.first() == Some(&Item::Ph(PHON_PAUSE)));
         if ends_codes(codes, t.at) && opens_with_switch(&items) && pauses <= 1 {
@@ -458,11 +475,6 @@ pub(super) fn push_stream(
             current = t.before;
         }
     }
-    let own_word = matches!(
-        items.as_slice(),
-        [Item::Switch(_), Item::Ph(PHON_END_WORD), ..]
-    );
-    let reused = typed_switch.filter(|_| own_word);
     if let (Some(at), Some(Item::Switch(table))) = (reused, items.first().cloned()) {
         if let Some(switch) = codes.get_mut(at) {
             switch.marker = marker(&table).marker;
