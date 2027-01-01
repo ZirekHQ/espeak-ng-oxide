@@ -2873,3 +2873,12 @@ unstressed_syllabic_behind_a_break	ru	0	[[t:,-]] [[-]] (x)	t:-_:_: (en)'Eks(ru)	
 unstressed_syllabic_behind_a_break	en	0	[[t,-]] (x)	,t-_:_: 'Eks	34316	28544ef75dc3e1d7
 unstressed_syllabic_behind_a_break	en	3	[[t,-]]-[[]] (x)	t-_:_:_ 'Eks_	37048	2909a0566165ee87
 unstressed_syllabic_behind_a_break	it	0	[[t,-]]-[[]]<prosody rate="fast">(x)</prosody>	t-_:_: p@-*oz'odI_| @-*'ate_| Ugw'ale_:_: f'ast_:_: 'iks	105018	5ae7842e0d29503b
+unstressed_syllabic_behind_a_break	en	0	[[t,--]]-[[]] (x)	t-_:_: 'Eks	34316	28544ef75dc3e1d7
+unstressed_syllabic_behind_a_break	en	0	[[t,-]] [[,-]] [[-]] (x)	t-_:_: 'Eks	34316	28544ef75dc3e1d7
+unstressed_syllabic_behind_a_break	en	0	[[,t--]] [[-]] (x)	t-_:_: 'Eks	34316	28544ef75dc3e1d7
+unstressed_syllabic_behind_a_break	it	0	[[t,--]]-[[]] (x)	t-_:_: 'iks	33952	bc38ab9e4c94b0b1
+unstressed_syllabic_behind_a_break	it	0	[[t,-]] [[,-]] [[-]] (x)	t-_:_: 'iks	33952	bc38ab9e4c94b0b1
+unstressed_syllabic_behind_a_break	it	0	[[,t--]] [[-]] (x)	t-_:_: 'iks	33952	bc38ab9e4c94b0b1
+unstressed_syllabic_behind_a_break	de	0	[[t,--]]-[[]] (x)	t-_:_: _!'Iks	34416	076ae021167ef89c
+unstressed_syllabic_behind_a_break	de	0	[[t,-]] [[,-]] [[-]] (x)	t-_:_: _!'Iks	34416	076ae021167ef89c
+unstressed_syllabic_behind_a_break	de	0	[[,t--]] [[-]] (x)	t-_:_: _!'Iks	34416	076ae021167ef89c

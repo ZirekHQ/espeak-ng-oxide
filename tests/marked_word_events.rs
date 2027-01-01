@@ -1,0 +1,119 @@
+// tests/marked_word_events.rs
+//
+// Word events around a typed `-` or `:` that C keeps on the word before it, with SSML on. The
+// values come from `espeak_Synth` of the reference C library f0fb11a8 with `espeakENDPAUSE`.
+
+mod repo_data;
+
+use espeak_ng::{EspeakNg, EventKind};
+
+/// Text position, length and sample of a word event.
+type Word = (u32, u32, usize);
+
+/// Voice, input, C's word events and C's sample count.
+const ROWS: &[(&str, &str, &[Word], usize)] = &[
+    (
+        "de",
+        "cat-[[]] <emphasis>x</emphasis>",
+        &[(1, 3, 0), (20, 1, 6119)],
+        20309,
+    ),
+    (
+        "fr",
+        "la-[[]] <emphasis>x</emphasis>",
+        &[(1, 2, 0), (19, 1, 3089)],
+        17193,
+    ),
+    (
+        "ja",
+        "100-[[]] <emphasis>x</emphasis>",
+        &[(1, 3, 0), (20, 1, 15219)],
+        30516,
+    ),
+    (
+        "ru",
+        r#"cat [[-]] <say-as interpret-as="characters">ab</say-as>"#,
+        &[(1, 3, 0), (45, 2, 13239)],
+        32906,
+    ),
+    (
+        "en",
+        r#"[[_^_fr]] [[-]] <say-as interpret-as="characters">ab</say-as>"#,
+        &[(3, 5, 0), (51, 2, 6833)],
+        20901,
+    ),
+    (
+        "en",
+        r#"[[_^_de]] <say-as interpret-as="characters">ab</say-as>"#,
+        &[(3, 5, 0), (45, 2, 2732)],
+        19219,
+    ),
+    (
+        "uk",
+        "100-[[-]] <emphasis>x</emphasis>",
+        &[(1, 3, 0), (21, 1, 6668)],
+        25421,
+    ),
+    (
+        "ru",
+        "cat [[-]]-[[||-]] <emphasis>x</emphasis>",
+        &[(1, 3, 0), (29, 1, 11366)],
+        25559,
+    ),
+    ("de", "cat-[[]] (x)", &[(1, 3, 0), (11, 1, 8965)], 22753),
+    ("ru", "ю [[-]] (x)", &[(1, 1, 0), (10, 1, 5381)], 19424),
+    ("en", "a [[-]] (x)", &[(1, 1, 0), (10, 1, 5381)], 19123),
+    ("en", "[['a]]-[[]] (x)", &[(4, 1, 0), (14, 1, 4696)], 18434),
+    (
+        "en",
+        "[[t,--]]-[[]] (x)",
+        &[(3, 4, 0), (16, 1, 3422)],
+        17158,
+    ),
+    (
+        "en",
+        "[[t,-]] [[,-]] [[-]] (x)",
+        &[(3, 3, 0), (23, 1, 3422)],
+        17158,
+    ),
+    (
+        "en",
+        "x [[_:]] [[,-]] (x)",
+        &[(1, 1, 0), (5, 2, 6014), (18, 1, 12693)],
+        26441,
+    ),
+    ("de", "[[t,-]]-[[]] (x)", &[(3, 3, 0), (15, 1, 3422)], 17208),
+    (
+        "el",
+        r#"[[t,-]]-[[]] <prosody rate="fast">(x)</prosody>"#,
+        &[(3, 3, 0), (36, 0, 450), (36, 1, 2036)],
+        14563,
+    ),
+];
+
+fn words_and_samples(voice: &str, input: &str) -> Option<(Vec<Word>, usize)> {
+    let mut engine = repo_data::load(|dir| EspeakNg::builder().voice(voice).data_dir(dir).build())?;
+    engine.set_markup(true);
+    engine.set_phoneme_input(true);
+    let (pcm, _rate, events) = engine.synth_with_events(input).expect("synth");
+    let words = events
+        .iter()
+        .filter(|e| matches!(e.kind, EventKind::Word(_)))
+        .map(|e| (e.text_position, e.length, e.sample as usize))
+        .collect();
+    Some((words, pcm.len()))
+}
+
+#[test]
+fn words_around_a_moved_mark_report_events_like_c() {
+    let mut differing = Vec::new();
+    for &(voice, input, words, samples) in ROWS {
+        let Some(got) = words_and_samples(voice, input) else {
+            return;
+        };
+        if got != (words.to_vec(), samples) {
+            differing.push(format!("{voice} {input:?}: {got:?}"));
+        }
+    }
+    assert!(differing.is_empty(), "differs from C: {differing:#?}");
+}

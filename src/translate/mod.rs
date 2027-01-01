@@ -10498,7 +10498,7 @@ fn lift_embedded_before_pause(codes: &mut [PhonemeCode], at: usize) -> usize {
         return 0;
     };
     let is_embedded = |c: &PhonemeCode| matches!(c.marker, Some(CodeMarker::Embedded(_)));
-    if !tail.iter().all(|c| c.is_boundary || c.marker.is_some()) {
+    if !(tail.iter()).all(|c| c.is_boundary || ends_word(c) || c.marker.is_some()) {
         return 0;
     }
     tail.sort_by_key(|c| !is_embedded(c));
@@ -20498,7 +20498,7 @@ fn mark_word_starts(
     });
     let first_code = owned().find(|c| c.marker.is_none());
     let first = own.first().copied().unwrap_or(0);
-    let owned_ahead = trailing_pause_count(codes.get(..first).unwrap_or_default());
+    let owned_ahead = pauses_behind_last_sound(codes.get(..first).unwrap_or_default());
     let counted_ahead = owned_ahead.saturating_sub(pre_pause.previous_tail);
     let pre_pause = pre_pause.count.saturating_sub(counted_ahead);
     let leading_pause_word = first_code
@@ -20546,7 +20546,10 @@ fn mark_word_starts(
                 base = source;
             }
             (open, part, word) = (false, step, word + 1);
-        } else if code.marker.is_some() || code.code == crate::phoneme::PHON_LENGTHEN {
+        } else if code.marker.is_some()
+            || is_length_mark(code)
+            || typed_switch && is_phoneme_flag(code)
+        {
             continue;
         } else if is_pre_pause_code(code.code) && (pre > 0 || !sounds) {
             pre = pre.saturating_sub(1);
@@ -20709,11 +20712,11 @@ fn switch_before_end_word(codes: &[PhonemeCode], own: &[usize]) -> Option<usize>
         match code.marker {
             Some(CodeMarker::LangSwitch(_)) => switch = Some(at),
             Some(_) => {}
-            None if is_length_mark(code) && typed(switch) => {}
+            None if is_phoneme_flag(code) && typed(switch) => {}
             None => return switch.filter(|_| code.code == crate::phoneme::PHON_END_WORD),
         }
     }
-    None
+    switch.filter(|&at| typed(Some(at)))
 }
 
 /// The pauses that end `codes` with only markers between them: every one of them sits in front
@@ -20725,6 +20728,20 @@ fn trailing_pause_count(codes: &[PhonemeCode]) -> usize {
         .take_while(|c| c.marker.is_some() || is_pre_pause_code(c.code))
         .filter(|c| c.marker.is_none())
         .count()
+}
+
+/// `trailing_pause_count` of `codes`, or the pauses ahead of the word breaks at their end: the pause
+/// before a word can stand there. A typed pause there is a word and has a source.
+fn pauses_behind_last_sound(codes: &[PhonemeCode]) -> usize {
+    let is_break = |c: &PhonemeCode| {
+        c.marker.is_some() && !c.own_word
+            || c.is_boundary && c.clause_char.is_none()
+            || ends_word(c)
+    };
+    let adds_pause = |c: &&PhonemeCode| is_pre_pause_code(c.code) && c.source.is_none();
+    let ahead = codes.iter().rev().skip_while(|c| is_break(c));
+    let ahead = ahead.filter(|c| c.marker.is_none()).take_while(adds_pause);
+    trailing_pause_count(codes).max(ahead.count())
 }
 
 /// The pauses a pronunciation itself ends with (`_:'Ekskl@m,eIS@n_:`): they belong to its own
@@ -21634,6 +21651,7 @@ pub(crate) fn drop_syllabic_after_vowel(codes: &mut Vec<PhonemeCode>, phdata: &P
             .map(|k| out.remove(k));
         if let (Some(mark), Some(next)) = (&mark, out.get_mut(vowel.saturating_sub(1))) {
             next.opens_joined |= mark.opens_joined;
+            next.source = next.source.or(mark.source);
         }
         let held = mark
             .and_then(|mark| phdata.get(mark.code))
@@ -21734,8 +21752,12 @@ fn ends_in_stressed_consonant(codes: &[PhonemeCode], end: usize, phdata: &Phonem
     let mut listed = (codes.iter().enumerate().take(end).rev())
         .filter(|&(at, c)| !is_phoneme_flag(c) && !letters::in_inserted_gap(codes, at))
         .map(|(_, c)| c);
-    (listed.next().zip(listed.next()))
-        .is_some_and(|(a, b)| stressed(a) && consonant(b) || consonant(a) && stressed(b))
+    match listed.next() {
+        Some(mark) if stressed(mark) => {
+            (listed.find(|c| level(c).is_none() && !is_end_word(c))).is_some_and(consonant)
+        }
+        last => last.is_some_and(consonant) && listed.next().is_some_and(stressed),
+    }
 }
 
 /// Drops the stress mark of the consonant that ends the phoneme list.

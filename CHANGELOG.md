@@ -102,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `[[-]]` behind a hyphen-joined word moves the main stress to its first part, as in C: `de` `mit-c[[-]]` reads `m'Ittse:`, not `mItts'e:` (#249).
 - A `;` that C drops at a word start takes the word start with it: `en` `[[_: ;s]]` reads `_:s`, not `_: s` (#249).
 - A hyphen after an apostrophe is read as minus before a number: `b '- 12` reads `b'i:_:_: m'aIn@s tw'Elv` (#249).
+- A typed `-` between a word and a pause keeps the word events of both words, as in C: `en` `a [[-]] (x)` reports words at 1 and 10, not only at 10, and `de` `cat-[[]] (x)` at 1 and 11, not only at 1 (#249).
 
 ## [0.3.0] - 2026-12-28
 
