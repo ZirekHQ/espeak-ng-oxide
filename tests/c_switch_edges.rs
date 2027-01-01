@@ -100,6 +100,11 @@ fn a_mark_behind_a_dropped_switch_keeps_its_place_like_c() {
 }
 
 #[test]
+fn a_foreign_word_hyphened_to_a_typed_switch_ends_like_c() {
+    assert_group("foreign_words_hyphened_to_typed_switches");
+}
+
+#[test]
 fn hyphens_between_empty_switches_pause_like_c() {
     assert_group("pauses_of_empty_switches");
 }

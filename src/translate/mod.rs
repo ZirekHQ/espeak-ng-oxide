@@ -17975,7 +17975,10 @@ impl<'a> CodeBuilder<'a> {
             && next
                 .and_then(|k| clause.entries.get(k))
                 .is_some_and(|e| match e.kind {
-                    TranslateEntryKind::LangSwitch => switch_target(&e.phonemes) == *open,
+                    TranslateEntryKind::LangSwitch => {
+                        e.phonemes.first() == Some(&crate::phoneme::PHON_SWITCH)
+                            && switch_target(&e.phonemes) == *open
+                    }
                     TranslateEntryKind::Stream => opening_switch(e).as_deref() == Some(open),
                     _ => false,
                 })

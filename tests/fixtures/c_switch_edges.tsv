@@ -2888,3 +2888,7 @@ hyphens_between_blanks_and_tags	fr	0	qui <mark name="q"/>-	k'i	22662	b633aa645f1
 hyphens_between_blanks_and_tags	fr	0	le chat <prosody pitch="high">-</prosody> noir	l@- S'a_:_: nw'ar	49370	6ac396bbe2389590
 stress_marks_behind_dropped_switches	de	0	a[[-]][[_^_de]] <emphasis>(	_!'A: _!	27152	abc629736affc5b3
 stress_marks_behind_dropped_switches	de	0	x) [[- _^_de]] <emphasis>x y</emphasis>	_!,Iks_:_:- _! _!'Iks_! _!'ypsIl,On	77062	056812a040138632
+foreign_words_hyphened_to_typed_switches	ko	0	x-[[- 'a _^_de]] (x)	(en)'Eks(ko) 'a (de)_:_: (en)'Eks(ko)	61500	cf2d172741c2d21d
+foreign_words_hyphened_to_typed_switches	ru	0	the-[[- 'a _^_de]] (x)	(en)D@(ru) 'A (de)_:_: (en)'Eks(ru)	51646	fae4de15e2e86d54
+foreign_words_hyphened_to_typed_switches	hi	0	x-[[- t _^_de]] (x)	(en)'Eks(hi) t (de)_:_: (en)'Eks(hi)	56606	6fd2ce41a0a4d703
+foreign_words_hyphened_to_typed_switches	ru	0	x-[[- 'a _^_fr a]] y	(en)'Eks(ru) 'A (fr) a (en)w'aI(ru)	58154	ead2f0c5382857b6
