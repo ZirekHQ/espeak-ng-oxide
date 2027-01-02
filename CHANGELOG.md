@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The docs menu puts the pages on parity and releases in their own group and links
+  the contribution guide. The install and library pages no longer say that the
+  crates are not on crates.io.
 - Releases log in to crates.io with Trusted Publishing instead of a stored
   token (#73).
 - `release.yaml` publishes to crates.io in one job instead of up to five chained
