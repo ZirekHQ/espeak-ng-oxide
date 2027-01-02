@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Voice files are read again only when one of them was added, removed or changed.
+  Before, one word read every voice file in `lang/` 12 times for text and 18 times
+  for audio.
 - Releases log in to crates.io with Trusted Publishing instead of a stored
   token (#73).
 - `release.yaml` publishes to crates.io in one job instead of up to five chained
