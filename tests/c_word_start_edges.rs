@@ -73,7 +73,7 @@ fn word_gaps_replace_the_copy_of_a_lengthened_sound_like_c() {
             "cmn",
             "0",
             "[[a]] [[_:]] [[-]] [[: a]]",
-            None,
+            Some("a55_| _:-55_| a55_|"),
             (35830, 0x7135_852e_674e_a206),
         ),
     ]);
@@ -155,7 +155,7 @@ fn hyphens_beside_a_lengthened_sound_read_like_c() {
             "en",
             "0",
             "a [[n]] [[- : a]]",
-            None,
+            Some("a#n 'n- a"),
             (25330, 0x5c75_46ca_5cf1_c46b),
         ),
         (
@@ -361,14 +361,14 @@ fn a_typed_pause_starts_a_word_like_c() {
             "en",
             "0",
             "[[_:]] ( slash",
-            None,
+            Some("_:_:_: sl'aS"),
             (37290, 0x8bb4_d171_832b_ce87),
         ),
         (
             "hi",
             "0",
             "[[_:]] slash",
-            None,
+            Some("_: (en)sl'aS(hi)"),
             (32106, 0xac69_d7a6_d8eb_3a44),
         ),
         (
@@ -541,7 +541,7 @@ fn pauses_behind_a_dropped_switch_are_a_word_like_c() {
             "en",
             "5",
             "dog [[_^_en]]((cat",
-            None,
+            Some("d'0g_ _:_:_ k'at_"),
             (49158, 0x00c1_2eb5_8b2a_b3c5),
         ),
         (
@@ -1023,7 +1023,7 @@ fn a_length_mark_behind_a_spaced_hyphen_lengthens_its_last_pause_like_c() {
             "cmn",
             "0",
             "dog - [[:]][[-]]",
-            None,
+            Some("(en)d'055g(cmn)_:_:_:-55_|"),
             (37864, 0x0809_14ef_5603_521e),
         ),
         (
@@ -2012,14 +2012,14 @@ fn a_length_mark_behind_a_syllabic_mark_lengthens_the_sound_before_like_c() {
             "ka",
             "5",
             "[[t||-||:m]]",
-            None,
+            Some("'t:-_ m_"),
             (21078, 0x948c_6226_5583_8a03),
         ),
         (
             "ar",
             "2",
             "[[n - :m]]",
-            None,
+            Some("'n:-_ m_"),
             (17270, 0xdbd6_5dc3_4f4e_0b68),
         ),
         (
@@ -2033,7 +2033,7 @@ fn a_length_mark_behind_a_syllabic_mark_lengthens_the_sound_before_like_c() {
             "en",
             "0",
             ") [[:; _]]",
-            None,
+            Some("_:_:_:_"),
             (21338, 0x454a_fe6d_a4e6_73cd),
         ),
     ]);

@@ -410,6 +410,31 @@ fn a_typed_switch_beside_a_break_or_a_pause_reads_like_c() {
 }
 
 #[test]
+fn initials_of_two_alphabets_read_like_c() {
+    assert_group("mixed_alphabet_initials");
+}
+
+#[test]
+fn a_word_hyphened_to_phoneme_input_keeps_its_end_stress_like_c() {
+    assert_group("end_stress_before_joined_phoneme_input");
+}
+
+#[test]
+fn a_syllabic_mark_behind_a_word_keeps_its_vowel_reduction_like_c() {
+    assert_group("vowel_reduction_before_a_syllabic_mark");
+}
+
+#[test]
+fn silent_symbols_before_a_joining_hyphen_start_no_word_like_c() {
+    assert_group("silent_symbols_before_a_joining_hyphen");
+}
+
+#[test]
+fn silent_markup_between_clauses_clears_the_last_word_like_c() {
+    assert_group("last_word_behind_silent_markup");
+}
+
+#[test]
 fn a_spoken_mark_before_a_switched_letter_keeps_one_switch_like_c() {
     let rows = [
         (

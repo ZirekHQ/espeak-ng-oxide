@@ -3,10 +3,12 @@
 // The word that an unknown `_^_name` switch repeats, kept from one call of the Rust API to the
 // next. A stream that the callback stops in clause one leaves the word of that clause, not a
 // later one. The expected samples come from the reference C library (f0fb11a8): probe scenario
-// `multi en 0x100 !8000 "One. Two. Three." "[[_^_zz]]"` in capi/tests/c/probe.c.
+// `multi en 0x100 !8000 "One. Two. Three." "[[_^_zz]]"` in capi/tests/c/probe.c, and for calls
+// with a start position one process per row with the flags 0x110.
 
 mod repo_data;
 
+use espeak_ng::translate::start::StartAt;
 use espeak_ng::translate::{LastWord, Translator};
 use espeak_ng::EspeakNg;
 
@@ -101,4 +103,139 @@ fn a_translator_keeps_hands_over_and_clears_the_word() {
     assert_eq!(ipa(&first, REPEAT), "kˈat");
     first.set_last_word(LastWord::default());
     assert_eq!(ipa(&first, REPEAT), "");
+}
+
+/// Calls of one engine, each with its start position, and the length and hash of the last one.
+type Calls<'a> = (&'a [(StartAt, &'a str)], (usize, u64));
+
+fn assert_last_call(rows: &[Calls<'_>]) {
+    for (calls, want) in rows {
+        let Some(mut e) = engine() else { return };
+        e.set_markup(true);
+        let mut pcm = Vec::new();
+        for (start, text) in *calls {
+            let call = e.synth_clauses_from(text, start, None).expect("synth");
+            pcm = call.chunks.concat();
+        }
+        assert_eq!((pcm.len(), probe_hash(&pcm)), *want, "{calls:?}");
+    }
+}
+
+#[test]
+fn a_word_before_the_start_position_is_not_repeated_like_c() {
+    assert_last_call(&[
+        (
+            &[(
+                StartAt::Mark("x".into()),
+                r#"cat <mark name="x"/>[[_^_zz]] dog"#,
+            )],
+            (6359, 0x2a1c_6a8f_c149_c874),
+        ),
+        (
+            &[(StartAt::Word(2), "cat [[_^_zz]] dog")],
+            (6359, 0x2a1c_6a8f_c149_c874),
+        ),
+        (
+            &[(StartAt::Word(3), "cat dog. [[_^_zz]] fox")],
+            (9185, 0x46f5_edba_4e02_1273),
+        ),
+        (
+            &[(StartAt::Word(2), "cat. [[_^_zz]] fox")],
+            (9185, 0x46f5_edba_4e02_1273),
+        ),
+        (
+            &[(StartAt::Word(3), "cat [[a]] [[_^_zz]] dog")],
+            (6359, 0x2a1c_6a8f_c149_c874),
+        ),
+        (
+            &[(StartAt::Word(2), "12345 [[_^_zz]] dog")],
+            (6359, 0x2a1c_6a8f_c149_c874),
+        ),
+        (
+            &[
+                (StartAt::Mark("nope".into()), "cat dog"),
+                (StartAt::Word(0), "[[_^_zz]] dog"),
+            ],
+            (6359, 0x2a1c_6a8f_c149_c874),
+        ),
+        (
+            &[
+                (StartAt::Word(0), "fox"),
+                (StartAt::Word(9), "cat dog"),
+                (StartAt::Word(0), "[[_^_zz]] dog"),
+            ],
+            (14321, 0x9521_bdc0_d4a5_76fd),
+        ),
+        (
+            &[
+                (StartAt::Word(0), "cat"),
+                (StartAt::Word(2), r#"<mark name="m"/>"#),
+                (StartAt::Word(0), "[[_^_zz]] dog"),
+            ],
+            (13081, 0x4b9b_5450_58d5_0465),
+        ),
+    ]);
+}
+
+#[test]
+fn silent_markup_without_a_word_clears_the_last_word_like_c() {
+    assert_last_call(&[
+        (
+            &[
+                (StartAt::Word(0), "cat"),
+                (StartAt::Word(0), r#"<mark name="m"/>"#),
+                (StartAt::Word(0), "[[_^_zz]] dog"),
+            ],
+            (6371, 0x8a5d_d1c6_7fd9_59b2),
+        ),
+        (
+            &[
+                (StartAt::Word(0), "cat"),
+                (StartAt::Word(0), r#"<prosody rate="fast"></prosody>"#),
+                (StartAt::Word(0), "[[_^_zz]] dog"),
+            ],
+            (6371, 0x8a5d_d1c6_7fd9_59b2),
+        ),
+        (
+            &[
+                (StartAt::Word(0), "cat"),
+                (StartAt::Word(0), "<emphasis></emphasis>"),
+                (StartAt::Word(0), "[[_^_zz]] dog"),
+            ],
+            (6371, 0x8a5d_d1c6_7fd9_59b2),
+        ),
+        (
+            &[
+                (StartAt::Word(0), "cat"),
+                (
+                    StartAt::Word(0),
+                    r#"<say-as interpret-as="characters"></say-as>"#,
+                ),
+                (StartAt::Word(0), "[[_^_zz]] dog"),
+            ],
+            (6371, 0x8a5d_d1c6_7fd9_59b2),
+        ),
+    ]);
+}
+
+#[test]
+fn a_break_keeps_the_last_word_like_c() {
+    assert_last_call(&[
+        (
+            &[
+                (StartAt::Word(0), "cat"),
+                (StartAt::Word(0), "<break/>"),
+                (StartAt::Word(0), "[[_^_zz]] dog"),
+            ],
+            (13081, 0x4b9b_5450_58d5_0465),
+        ),
+        (
+            &[
+                (StartAt::Word(0), "cat"),
+                (StartAt::Word(0), "<p/>"),
+                (StartAt::Word(0), "[[_^_zz]] dog"),
+            ],
+            (13081, 0x4b9b_5450_58d5_0465),
+        ),
+    ]);
 }

@@ -197,7 +197,7 @@ syllabic_marks_without_a_sound	fr	0	[[_^_fr]] [['- a]]	'a	20092	fad54c5ecb3265a4
 syllabic_marks_without_a_sound	fr	0	[[a _^_fr ,-]] [[a]]	'a a	22864	7a7c19129d4a48ae
 syllabic_marks_without_a_sound	fr	0	[[n _^_fr ,-]] [[a]]	n 'a	23184	a1ef6050a149c87f
 syllabic_marks_without_a_sound	en	0	cat ,[[- :]] [[a]]	k'at\n'a	42620	8a9602b85da926c6
-syllabic_marks_without_a_sound	ru	5	- ,[[- :]] 12	?	43798	352d2d2c1b47d866
+syllabic_marks_without_a_sound	ru	5	- ,[[- :]] 12	dv;In'A_:tsVt;_	43798	352d2d2c1b47d866
 syllabic_marks_without_a_sound	en	0	,[[- :]] cat	k'at	27644	8eb1411ea4740c7b
 syllabic_marks_without_a_sound	en	0	,[[-]] [[a]]	a	18674	2d9889fddbcf0423
 syllabic_marks_without_a_sound	en	5	,[[-:]] [[a]]	a_	20966	9e443e0548e32b13
@@ -241,7 +241,7 @@ caps_emphasis_at_a_switch	cmn+robosoft2	0	cat-VERY dog	(en)k'a55tv'E55ri55_| d'0
 caps_emphasis_at_a_switch	cmn+robosoft2	0	VERY cat	?	34180	e7233ed699f0e894
 caps_emphasis_at_a_switch	cmn+robosoft2	4	cat VERY dog	?	47114	8e3ad38f51f4e580
 caps_emphasis_at_a_switch	cmn+robosoft2	4	VERY WHILE	?	40140	f931951c94a04656
-caps_emphasis_at_a_switch	cmn+robosoft2	4	cat (VERY) dog	?	57382	b3d0eeec6982e83d
+caps_emphasis_at_a_switch	cmn+robosoft2	4	cat (VERY) dog	(en)k'a55t(cmn)_:_:_ (en)v'E55ri55(cmn)_:_:_ (en)d'055g(cmn)_	57382	b3d0eeec6982e83d
 caps_emphasis_at_a_switch	cmn+robosoft2	4	cat-VERY dog	(en)k'a55tv'E55ri55_ d'055g(cmn)_	43092	a26fa571d153c146
 caps_emphasis_at_a_switch	cmn+robosoft2	4	VERY cat	?	39844	b3d1ead78fdd2087
 caps_emphasis_at_a_switch	fr+robosoft2	0	VERY WHILE	?	38656	5db767524afa0963
@@ -2892,3 +2892,49 @@ foreign_words_hyphened_to_typed_switches	ko	0	x-[[- 'a _^_de]] (x)	(en)'Eks(ko) 
 foreign_words_hyphened_to_typed_switches	ru	0	the-[[- 'a _^_de]] (x)	(en)D@(ru) 'A (de)_:_: (en)'Eks(ru)	51646	fae4de15e2e86d54
 foreign_words_hyphened_to_typed_switches	hi	0	x-[[- t _^_de]] (x)	(en)'Eks(hi) t (de)_:_: (en)'Eks(hi)	56606	6fd2ce41a0a4d703
 foreign_words_hyphened_to_typed_switches	ru	0	x-[[- 'a _^_fr a]] y	(en)'Eks(ru) 'A (fr) a (en)w'aI(ru)	58154	ead2f0c5382857b6
+mixed_alphabet_initials	ru	0	Г.O.Б.Г. кот	g'E (en)'oU(ru) b'E g'E b,Eg'E g'E k'ot	67220	4d10867551d99e7e
+mixed_alphabet_initials	ru	0	Г.S.Г.Г.	g'E (en)'Es(ru) g'E g'E g,Eg'E g'E	60126	90d14be76f1ebbd8
+mixed_alphabet_initials	ru	0	U.S.Ж. cat	(en) j'u: 'Es(ru) Z'E S (en)k'at(ru)	56488	336ecbb3c8c9294e
+mixed_alphabet_initials	ru	0	кот H.O.Д.	k'ot (en) 'eItS 'oU(ru) d'E d'E	57024	0457677d69db2e32
+mixed_alphabet_initials	uk	0	Л.O.Ж.Г.	'El^ (en)'oU(uk) Z'E h'E Z,Eh'E h'E	95568	265e5d6357b6f1d8
+mixed_alphabet_initials	kk	0	И.A.Л.Ж.	@j (en)'eI(kk) L@ Z@ L@Z@ Z@	56434	47a4942bccdcb0c8
+mixed_alphabet_initials	be	0	кот Ж.U.Б.Я.	k'Ot z. (en)j'u:(be) b j'a b;'a ja	68166	a882c0360e13d164
+mixed_alphabet_initials	be	0	Ж.I.Л.И.	z. (en)'aI(be) 'El _:(en)'I:(be) El _:(en)'I: _:'I:(be)	78322	c4ad0ea0a52752ea
+mixed_alphabet_initials	be	0	кот I.X.Ж. 3	k'Ot (en) 'aI 'Eks(be) z. z.\ntr'i"	84046	cc36c21e69a9e2a7
+end_stress_before_joined_phoneme_input	en	0	my-[[h@l]]	m'aI h@l	34154	c6fe0aa509393132
+end_stress_before_joined_phoneme_input	en	0	so-[[s@v]]	s'oU s@v	36518	4a5d937fb7c186a4
+end_stress_before_joined_phoneme_input	en	0	go-[[]]the	g'oU D@	31458	85885b02510a2387
+end_stress_before_joined_phoneme_input	en	0	through-[[a]]	Tr'u: a	31296	ba4f7a3d9704f66d
+end_stress_before_joined_phoneme_input	en	0	my-[[a]], yes	m'aI; a\nj'Es	50378	5539207c2a377c1a
+end_stress_before_joined_phoneme_input	en	0	my-cat	maIk'at	33816	386f5800f921af5a
+end_stress_before_joined_phoneme_input	hu	0	a -[[a]]	_|'A a	22452	3e1cf581a9daf1f7
+end_stress_before_joined_phoneme_input	hu	0	ház a -[[t]]	h'a:z _|'A t	34548	3acce3e228fd4b5d
+end_stress_before_joined_phoneme_input	hu	0	a -[[;]]	_|'A	18730	a525263bf49b3848
+end_stress_before_joined_phoneme_input	af	0	bo -[[t]]	b'o@ t	27686	0ec578526ce049bc
+vowel_reduction_before_a_syllabic_mark	ru	0	могу [[-]]	m'Vgu	24068	3a3cbdb8a335ffa0
+vowel_reduction_before_a_syllabic_mark	ru	0	могу[[-]]	m'Vgu	24068	3a3cbdb8a335ffa0
+vowel_reduction_before_a_syllabic_mark	ru	0	я могу [[-]] спать	'ja mVgu sp'At;	39446	a3383f419796f584
+vowel_reduction_before_a_syllabic_mark	ru	0	побыла [[-]]	pVbyl'a#	28632	fa38db49b75600db
+vowel_reduction_before_a_syllabic_mark	ru	0	побыла -[[t]]	pVbyl'a# t	29788	ae4741aaa6a0ed62
+vowel_reduction_before_a_syllabic_mark	ru	0	еси [[-]]	j'Is;I	24076	da4422167ee6219d
+vowel_reduction_before_a_syllabic_mark	ru	0	могла [[-]]	m'Vgla#	25950	0b27be2a7a4729e4
+vowel_reduction_before_a_syllabic_mark	ru	0	смогли [[-]]	sm'Vgl;I	29716	40e3349421fca4df
+silent_symbols_before_a_joining_hyphen	ru	0	[[_^_fr]]'_-cat	(fr)_:_:(en)k'at(ru)	33398	0c24be67f516616f
+silent_symbols_before_a_joining_hyphen	de	0	[[_^_fr]]'/-και	(fr)_:_:(el)k'e(de)	30512	70f4ae96f556ca69
+silent_symbols_before_a_joining_hyphen	de	0	[[_^_fr]]'*-και	(fr)_:_:(el)k'e(de)	30512	70f4ae96f556ca69
+silent_symbols_before_a_joining_hyphen	fi	0	[[_^_fr]]'_-a	(fr)_:_:'a:	34344	2624efb49dbcb127
+silent_symbols_before_a_joining_hyphen	fi	0	[[_:]]'_-გა	_:_:_:(ka)g'a(fi)	32072	8147769a90e0605a
+silent_symbols_before_a_joining_hyphen	fi	0	[[_^_ru]]'#-გა	(ru)_:_:(ka)g'a(fi)	29956	55fc562119e77e6a
+silent_symbols_before_a_joining_hyphen	fi	0	[[_^_fr]](#-გა	(fr)_:_:(ka)g'a(fi)	29956	55fc562119e77e6a
+silent_symbols_before_a_joining_hyphen	fi	0	[[_^_fr]]' #-გა	(fr)_:_:(ka)g'a(fi)	29956	55fc562119e77e6a
+silent_symbols_before_a_joining_hyphen	fi	0	[[_^_fr]]' -გა	(fr)_:_: (ka)g'a(fi)	29956	55fc562119e77e6a
+silent_symbols_before_a_joining_hyphen	fi	0	a #-გა	'a:(ka)g'a(fi)	32692	f4ae213bf80c8100
+silent_symbols_before_a_joining_hyphen	fi	0	[[a]] #-a	a'a:	31936	4e432149d16568f7
+silent_symbols_before_a_joining_hyphen	fi	0	a # -b	'a: b'e:	40812	ab4ab153b229138d
+last_word_behind_silent_markup	en	0	<s>cat</s> <mark name="m"/> <s>[[_^_zz]] dog</s>	k'at\n\nd'0g	100140	037b99b3f2fc644a
+last_word_behind_silent_markup	en	0	<p>Cat.</p> <mark name="m"/> <p>[[_^_zz]] dog</p>	k'at\n\nd'0g	120072	ab77905a536732b2
+last_word_behind_silent_markup	en	0	cat<break/><prosody rate="fast"><break/>[[_^_zz]] dog</prosody>	k'at\n\nd'0g	47614	3d145ffb8b6e071a
+last_word_behind_silent_markup	en	0	cat. <break/> [[_^_zz]] dog	k'at\nk'at d'0g	58580	513a90d18bd0a3ca
+mixed_alphabet_initials	bg	0	ж.B	Z'@ (en)b'i:(bg)	32400	d79ed3d979938871
+mixed_alphabet_initials	uk	0	Г.H.К	h'E (en)'eItS(uk) k'a k'a	75312	9b368c1dce5bd1b2
+mixed_alphabet_initials	bg	0	Я.U.А.	j'a (en)j'u:(bg) 'a a	39622	de1e7f203c52536d

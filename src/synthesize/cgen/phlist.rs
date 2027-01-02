@@ -463,6 +463,12 @@ impl<'a> ListBuilder<'a> {
             .get(idx)
             .is_some_and(|c| c.own_word && !c.source.is_some_and(|s| s.ix == 0 && s.len == 0));
         self.table = opened.unwrap_or(self.phdata);
+        if opening {
+            let mut rest = self.codes.iter().skip(idx + 1);
+            let next = rest.find(|k| k.marker.is_none()).and_then(|k| k.source);
+            self.word_source = self.word_source.or(next);
+            self.hold_sourceless_word();
+        }
         let mut switch = Ph::new(
             tab(self.phdata, PHON_SWITCH),
             0,
@@ -470,17 +476,21 @@ impl<'a> ListBuilder<'a> {
         );
         switch.switch_name = Some(self.table.active_table_name().unwrap_or(lang).to_string());
         if opening {
-            let next = self
-                .codes
-                .iter()
-                .skip(idx + 1)
-                .find(|k| k.marker.is_none())
-                .and_then(|k| k.source);
-            switch.source = self.word_source.take().or(next);
+            switch.source = self.word_source.take();
         }
         self.list.push(switch);
         if opening || own_word {
             self.newword = 0;
+        }
+    }
+
+    /// C starts a word only where `sourceix` is not 0. A word with `ix` and `len` both 0 has none,
+    /// so the sentence and clause starts wait for the next word that has one.
+    fn hold_sourceless_word(&mut self) {
+        if self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0) {
+            self.carried |= self.newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);
+            self.newword = 0;
+            self.word_source = None;
         }
     }
 
@@ -581,23 +591,12 @@ impl<'a> ListBuilder<'a> {
             && self.word_source.is_none();
         // Neither the list's leading pause nor a `MakePhonemeList` gap pause opens a word.
         let off_word = leading_pause || self.inserted.is_some();
-        // C starts a word only where `sourceix` is not 0; a word with `ix` and `len` both 0 has
-        // none, so the sentence and clause starts wait for the next word that has one.
-        let sourceless = !off_word && self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0);
-        if sourceless {
-            self.carried |= self.newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);
-        }
-        let mut p = Ph::new(
-            t.clone(),
-            s,
-            if off_word || sourceless {
-                0
-            } else {
-                self.newword
-            },
-        );
         if !off_word {
-            p.source = self.word_source.take().filter(|_| !sourceless);
+            self.hold_sourceless_word();
+        }
+        let mut p = Ph::new(t.clone(), s, if off_word { 0 } else { self.newword });
+        if !off_word {
+            p.source = self.word_source.take();
             p.split_word = std::mem::take(&mut self.split_word);
             self.newword = 0;
         }

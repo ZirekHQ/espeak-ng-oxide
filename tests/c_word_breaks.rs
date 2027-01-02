@@ -431,6 +431,8 @@ fn the_pauses_of_an_apostrophe_and_of_the_word_behind_it_do_not_add_up() {
 const ARABIC_IDEOGRAPHS: &[(&str, &str)] = &[
     ("中文", "(cmn)ts.'ong55 w'u@35n(ar)\n"),
     ("日本", "(cmn)z.i.51p'@214n(ar)\n"),
+    ("你好", "(cmn)ni214X'Au214(ar)\n"),
+    ("你好吗", "(cmn)ni214X'Au214 m'A11(ar)\n"),
     ("中かな", "(cmn)ts.'ong55 _:(en)dZ'ap@ni:z(ar)l'et@ _:(en)dZ'ap@ni:z(ar)l'et@\n"),
     ("ㄱ中", "_:(en)h'aNgul(ar)gij'@q(cmn) ts.'ong55(ar)\n"),
     ("中한", "(cmn)ts.'ong55(ko) h'an(ar)\n"),

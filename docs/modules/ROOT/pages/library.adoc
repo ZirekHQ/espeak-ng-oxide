@@ -25,7 +25,7 @@ The samples are mono, 16-bit.
 
 `set_phoneme_input(true)` on `EspeakNg`, `AsyncSynth` or `Translator` makes `[[ ]]` hold phonemes instead of text. A `[[_^_name]]` switch selects another phoneme table.
 
-A switch to an unknown table repeats the last word, as in C. One `EspeakNg` or `Translator` keeps that word from one call to the next:
+A switch to an unknown table repeats the last word, as in C. A character that the voice spells by its name in another language can repeat differently. One `EspeakNg` or `Translator` keeps that word from one call to the next:
 
 [source,rust]
 ----

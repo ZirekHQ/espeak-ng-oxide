@@ -58,6 +58,14 @@ pub(super) fn arm<T: TagProcessor>(start: Option<&StartAt>, reader: &mut ClauseR
     }
 }
 
+/// The word that speaking starts at, 0 for any other start.
+pub(super) fn word_number(start: Option<&StartAt>) -> u32 {
+    match start {
+        Some(StartAt::Word(n)) => *n,
+        _ => 0,
+    }
+}
+
 /// How many leading words of a clause stay unspoken when a word or sentence
 /// start falls in it; `None` when the clause does not reach the start.
 fn opening(start: Option<&StartAt>, clause: &TranslatedClause) -> Option<usize> {

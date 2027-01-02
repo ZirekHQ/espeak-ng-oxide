@@ -28,6 +28,15 @@ pub(crate) struct ClauseCarry {
     pub dot_after_last_word: bool,
     /// C's `word_phonemes` as the clauses read so far leave it.
     pub last_word: super::LastWord,
+    /// The word the message starts speaking at, 0 for its first.
+    pub start_word: u32,
+}
+
+impl ClauseCarry {
+    /// How many words of the next clause stay unspoken before the word start.
+    pub(super) fn unspoken_words(&self) -> usize {
+        self.start_word.saturating_sub(self.counts.words + 1) as usize
+    }
 }
 
 /// `count_words`, `count_sentences` and `new_sentence`: kept for the whole message, across
@@ -1256,6 +1265,7 @@ impl<'a> SsmlDocument<'a> {
     ) -> Result<()> {
         let mut carry = ClauseCarry {
             last_word: self.base.last_word(),
+            start_word: start::word_number(start),
             ..ClauseCarry::default()
         };
         let mut voice = self.restore(reader, entering, catalogs);
@@ -1350,11 +1360,14 @@ impl<'a> SsmlDocument<'a> {
         };
         let clause = reader.next_clause(&lang);
         let unspoken = reader.skipping();
+        let entering = unspoken.then(|| carry.last_word.clone());
         let mut translated = self
             .translator(voice)
             .translate_source_clause(clause, voice, carry)?;
         if unspoken && start::skip(start, reader, &mut translated) {
             self.skipped += 1;
+            carry.last_word = entering.unwrap_or_default();
+            translated.last_word = carry.last_word.clone();
         }
         self.embedded_speed = speed_after_codes(self.embedded_speed, &translated.codes);
         Ok(translated)

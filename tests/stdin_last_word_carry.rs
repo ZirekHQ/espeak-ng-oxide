@@ -144,3 +144,37 @@ fn a_line_of_punctuation_keeps_the_last_word_and_empty_input_clears_it() {
         ),
     ]);
 }
+
+#[test]
+fn a_line_of_silent_markup_clears_the_last_word_and_a_break_keeps_it() {
+    assert_rows(&[
+        (
+            "en",
+            "0",
+            "cat\n<mark name=\"m\"/>\n[[_^_zz]] dog\n",
+            "k'at\n\nd'0g\n",
+            (66626, 0x330e_c251_ab04_1db2),
+        ),
+        (
+            "en",
+            "0",
+            "cat\n<emphasis></emphasis>\n[[_^_zz]] dog\n",
+            "k'at\n\nd'0g\n",
+            (67242, 0xe88e_207d_353c_a152),
+        ),
+        (
+            "en",
+            "0",
+            "cat\n<prosody rate=\"fast\"></prosody>\n[[_^_zz]] dog\n",
+            "k'at\n\nd'0g\n",
+            (66626, 0x330e_c251_ab04_1db2),
+        ),
+        (
+            "en",
+            "0",
+            "cat\n<break/>\n[[_^_zz]] dog\n",
+            "k'at\n\n\nk'at d'0g\n",
+            (67080, 0x6f49_f8aa_9f13_0ed5),
+        ),
+    ]);
+}

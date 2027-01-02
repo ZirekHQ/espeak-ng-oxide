@@ -5,7 +5,7 @@
 
 mod repo_data;
 
-use espeak_ng::{EspeakNg, EventKind};
+use espeak_ng::{EspeakNg, EventKind, Parameter};
 
 /// Text position, length and sample of a word event.
 type Word = (u32, u32, usize);
@@ -147,10 +147,35 @@ const ROWS: &[(&str, &str, &[Word], usize)] = &[
         &[(5, 5, 0), (16, 1, 6679)],
         20065,
     ),
+    (
+        "en",
+        "([[a]]hello cat [[]]",
+        &[(7, 5, 0), (13, 3, 6391)],
+        20219,
+    ),
+    (
+        "en",
+        "the cat ([[a]]hello) and [[]] dog",
+        &[
+            (1, 3, 0),
+            (5, 3, 3068),
+            (15, 5, 9131),
+            (22, 3, 19344),
+            (31, 3, 23551),
+        ],
+        36821,
+    ),
+    (
+        "fr",
+        r#"[[_:]] <sub alias="monde Health">WHO</sub>"#,
+        &[(3, 2, 0)],
+        21010,
+    ),
 ];
 
-fn words_and_samples(voice: &str, input: &str) -> Option<(Vec<Word>, usize)> {
+fn words_and_samples(voice: &str, gap: i32, input: &str) -> Option<(Vec<Word>, usize)> {
     let mut engine = repo_data::load(|dir| EspeakNg::builder().voice(voice).data_dir(dir).build())?;
+    engine.set_parameter(Parameter::WordGap, gap);
     engine.set_markup(true);
     engine.set_phoneme_input(true);
     let (pcm, _rate, events) = engine.synth_with_events(input).expect("synth");
@@ -166,7 +191,7 @@ fn words_and_samples(voice: &str, input: &str) -> Option<(Vec<Word>, usize)> {
 fn words_around_a_moved_mark_report_events_like_c() {
     let mut differing = Vec::new();
     for &(voice, input, words, samples) in ROWS {
-        let Some(got) = words_and_samples(voice, input) else {
+        let Some(got) = words_and_samples(voice, 0, input) else {
             return;
         };
         if got != (words.to_vec(), samples) {
@@ -174,4 +199,12 @@ fn words_around_a_moved_mark_report_events_like_c() {
         }
     }
     assert!(differing.is_empty(), "differs from C: {differing:#?}");
+}
+
+#[test]
+fn an_alias_behind_a_typed_pause_reports_no_word_like_c() {
+    let input = r#"[[_:]] <sub alias="World Health">WHO</sub>"#;
+    if let Some(got) = words_and_samples("fr", 5, input) {
+        assert_eq!(got, (vec![(3, 2, 0)], 23098));
+    }
 }

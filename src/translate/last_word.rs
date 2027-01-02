@@ -176,6 +176,8 @@ pub(super) struct WordTrail<'a> {
     last: LastWord,
     before: HashMap<usize, LastWord>,
     kept: HashMap<usize, Kept>,
+    /// The first token that speaks; C translates none of the words before it.
+    from: usize,
 }
 
 /// What C keeps of a token that it translates as more than one word.
@@ -203,7 +205,13 @@ impl<'a> WordTrail<'a> {
             last: entering,
             before: HashMap::new(),
             kept,
+            from: 0,
         }
+    }
+
+    /// Leaves out the tokens before `from`.
+    pub(super) fn starting_at(self, from: usize) -> Self {
+        Self { from, ..self }
     }
 
     /// The last word of the clause, and the word before each token that opens with an unknown
@@ -231,7 +239,9 @@ impl<'a> WordTrail<'a> {
         entry: &TranslateEntry,
         (silent, carries): (bool, bool),
     ) {
-        let Some(token) = tokens.get(ix) else { return };
+        let Some(token) = tokens.get(ix).filter(|_| ix >= self.from) else {
+            return;
+        };
         self.open(ix, token, carries);
         match token {
             Token::InlinePhonemes(content, _) => self.read_typed(content),

@@ -307,6 +307,11 @@ impl CutWord {
         0
     }
 
+    /// Whether this is the empty word that C translates for a clause of embedded commands only.
+    pub(crate) fn is_null(&self) -> bool {
+        self.end == 0
+    }
+
     /// The position and length the word's events report.
     pub(crate) fn source(&self) -> super::SourceIx {
         super::SourceIx {

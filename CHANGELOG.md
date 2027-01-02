@@ -39,14 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A run of Devanagari digits in a voice without them gives a short pause after every second digit when blanks or the text's ends stand on both sides: `de` `१२` reads `_!`. A run glued to other text can still lack the pause, as in `१२-x` (#249).
 - A word that a hyphen joins to the text before it takes no pause from its dictionary entry, as in C: `the big-and small` reads `D@ b'Igand sm'O:l` (#249).
 - A spelled word that a hyphen joins to a letter or to phoneme input loses its opening pause, as in C: `ja` `a-x` reads `_:(en)'eI'Eks(ja)`, not `_:(en)'eI_:'Eks(ja)` (#249).
-- `[[||]]` behind a letter name whose language switches back keeps the two names in one switch, as in C: `ti` `cat -[[||]] b` reads `_:(en)s'i: _:'eI _:t'i: _:b'i:(ti)`, not `_:(en)s'i: _:'eI _:t'i:(ti) _:(en)b'i:(ti)` (#249).
-- A typed `-` or `:` between two letter names from one other language no longer splits them into two switches, as in C: `ru` `B -[[]] -x` reads `(en)b'i:; 'Eks(ru)`, not `(en)b'i:(ru) (en)'Eks(ru)` (#249).
 - A length mark that repeats behind a typed `-` counts once, as in C: `[[a-:-:]]` reads `'a:`, not `'a::` (#249).
 - A typed `-` or `:` behind a typed switch to the language of the word before it goes with that switch, as in C: `ru` `the [[_^_en :]]` with `-g 3` reads `(en)D'@_`, not `(en)D'@:_` (#249).
 - The pause of a dictionary entry stands directly behind the last sound when a typed syllabic or length mark ends the text before it, as in C: `sk` `x y [[-]] a b` reads `'iks 'ipsilon-_:_: a b'e:` (#249).
 - A phoneme that a phoneme program deletes takes its word start along: `[[;t]] a` reads `t'eI`, without an extra blank (#249).
 - A word that mixes scripts is cut at C's places when it holds combining marks, Braille or Korean syllables, and in `yue`. Dotted letters of two alphabets are separate words: `bg` `ж.B` reads `Z'@ (en)b'i:(bg)` (#249).
-- `ar` reads each ideograph as a word of its own, as C does: `日本` reads `(cmn)z.i.51p'@214n(ar)` (#249).
+- `ar` reads each ideograph as a word of its own, as C does: `日本` reads `(cmn)z.i.51p'@214n(ar)`. Its audio still differs slightly from C's (#249).
 - A word starts behind a voice switch when C reuses the switch of the word before it, so the blank and the `-g` pause come after the switch: `ru` `aαb` reads `(en)'eI(el) 'alfa(en) b'i:(ru)` (#249).
 - A bracket's pause behind a `[[_^_xx]]` switch to the voice already in use is a word of its own, as in C: `en` `dog [[_^_en]](cat` reads `d'0g _:_: k'at`, with a blank before the pause (#249).
 - A voice switch that only one `_:` separates from the next switch is dropped, as in C's `MakePhonemeList`: `en` `[[_^_fr _: _^_en]]dog` reads `_: d'0g`, not `(fr) _: (en) d'0g` (#249).
@@ -64,11 +62,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A lone combining mark behind a letter of another script is named: `de` `α` with U+0301 reads `(el)'alfa _:(en)a#kj'u:t_(de)` (#249).
 - A Korean letter or syllable next to Braille is named "Hangul" and spelled by its parts, not named "Chinese" (#249).
 - In phoneme input `-` moves the stress before it to the previous sound, and `:` after `-` at the start of a word lengthens nothing: `cat [[,-x]]` reads `k'a,t- x`, `[[-:a]]` reads `'a` (#249).
-- A `[[_^_name]]` switch that names no phoneme table repeats the last word before it, spoken or typed, also from an earlier clause, stdin line or `espeak_Synth` call, as in C: `cat. [[_^_zz]] dog` reads `k'at`, then `k'at d'0g` (#249).
+- A `[[_^_name]]` switch that names no phoneme table repeats the last word before it, spoken or typed, also from an earlier clause, stdin line or `espeak_Synth` call, as in C: `cat. [[_^_zz]] dog` reads `k'at`, then `k'at d'0g`. A character spelled by its name in another language, such as `fr` `日`, still repeats differently from C (#249).
 - That repeated word follows C's word buffer. After a number it is what the last digit group left: `12345 [[_^_zz]]` repeats `Tr'i:h'VndrI2d@n f'o@ti f'aIv`, and `10000 [[_^_zz]]` repeats nothing. After an ordinal it is the ending where the language spells one: `21st [[_^_zz]]` repeats `_!,Est'e:` in `de` and nothing in `en`. A hyphen glued to the end of a word clears it, so `cat- [[_^_zz]] dog` reads `k'at d'0g`. A separate `-` or `--` keeps it, and a separate `---` clears it. An English phrase or dotted abbreviation in another voice leaves nothing to repeat: `hi` `of the [[_^_zz]]` reads `(en)'0vD@(hi)`. After a `callback` stops a stream, it is the word of the clause reached (#249).
 - A word of another language takes over a typed switch directly before it, as in C: `hi` `[[a _^_fr]] cat` reads `a (en) k'at(hi)`, not `a (fr) (en)k'at(hi)` (#249).
 - A typed switch that another switch follows directly is dropped, also behind a sound or with a silent `[[-]]` between them, as in C: `en` `[[a _^_fr]] [[_^_de a]]` reads `a (de) 'a`, not `a (fr) (de) 'a` (#249).
-- Under a voice that emphasizes capitals, such as `cmn+robosoft2`, a capitalised word of another language takes its short pause before the language switch, as in C. The audio of `cat VERY dog` and `cat (VERY) dog` now equals C's (#249).
+- Under a voice that emphasizes capitals, such as `cmn+robosoft2`, a capitalised word of another language takes its short pause before the language switch in the audio, as in C. The phoneme text does not show that pause. The audio of `cat VERY dog` and `cat (VERY) dog` now equals C's (#249).
 - A stress mark before `-` without a sound can take the clause's main stress, as in C: `en` `[[,-]] [[a]]` reads `a`, not `'a` (#249).
 - A hyphen behind a hyphen that ends a word takes the `-g` gap, as in C: `en` `cat- -[[a]]` with `-g 5` reads `k'at-_ a_` (#249).
 - A stress mark before a syllabic consonant or pause stresses it, as in C: `en` `[[,t- I]]` reads `'t- I`, not `t- 'I`, and `cat[[,- a]]` reads `k'a,t- a`, not `k'at- a` (#249).
@@ -87,8 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `&` at the end of a clause takes full stress, as in C: `en` `yes &` reads `j'Es _'and`, not `j'Es _and` (#249).
 - Phoneme input behind a word that changes its stress at the end of a clause counts as a further word, except when it starts with `'`, as in C: `en` `come in [[||]]` reads `k'Vm In`, not `k'Vm 'In`, and `come in [['a]]` reads `k'Vm 'In 'a`, not `k'Vm In 'a` (#249).
 - The word event after an English ordinal in another voice has the position of the ordinal's ending, as in C: `ru` `21st cat` reports words at 1, 3 and 6 (#249).
+- Silent symbols between a blank and a joining hyphen start no word, as in C: `fi` `a #-a` reads `'a:'a:`, not `'a: 'a:` (#249).
 - A no-break space inside `[[ ]]` or glued before it is part of the phoneme word, as in C, so a switch that touches it has no effect: `en` `cat [[_^_de b]] b` with a no-break space before the first `b` reads `k'at k'at b'i:`, not `k'at (de) p b'A~` (#249).
-- Phoneme input that holds only a no-break space, or that touches one, keeps its pause and its phoneme word, as in C: `en` `[[]]` before a no-break space gives a pause, not empty audio (#249).
+- Phoneme input that holds only a no-break space, or that touches one, keeps its pause and its phoneme word, as in C: `en` `[[ ]]` with a no-break space between the brackets gives a pause, not empty audio (#249).
 - `-g` applies to the text in another voice, as in C: `en` `-g 5` `<voice name="de">der cat</voice>` leaves a gap after each word (#249).
 - The phoneme text has no space before a `-g` gap that follows a word, as in C: `en` `-g 5` `1st [[-]]` reads `f'3:st-_`, not `f'3:st- _` (#249).
 - The pause of a bracket or quote stands before the `-g` gap in the phoneme text, as in C: `en` `-g 2` `x ( "a` reads `'Eks_:_:_:_:_ 'eI_`, not `'Eks__:_:_:_: 'eI_` (#249).
