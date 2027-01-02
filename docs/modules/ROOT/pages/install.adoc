@@ -2,8 +2,6 @@
 
 == From crates.io
 
-NOTE: The crates are not on crates.io before the first release. Build <<from-source,from source>> until then.
-
 [source,bash]
 ----
 cargo install espeak-ng-oxide

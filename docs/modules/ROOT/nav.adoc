@@ -4,5 +4,7 @@
 * xref:library.adoc[Rust library]
 * xref:capi.adoc[C API]
 * xref:bundled-data.adoc[Bundled data]
-* xref:parity.adoc[Parity ratchets]
-* xref:release.adoc[Release process]
+* https://github.com/ZirekHQ/espeak-ng-oxide/blob/main/.github/CONTRIBUTING.md[Contributing]
+* Work on the port
+** xref:parity.adoc[Parity ratchets]
+** xref:release.adoc[Release process]
