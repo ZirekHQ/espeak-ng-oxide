@@ -11,6 +11,7 @@
 use std::fs;
 use std::path::Path;
 
+mod listing;
 pub mod select;
 
 /// One voice, parsed from a `lang/**` definition file.
@@ -162,9 +163,7 @@ fn number_bits<'a>(rest: impl Iterator<Item = &'a str>) -> (u32, u32) {
 /// Returns an empty vector if `lang/` is absent.  Files without a `language`
 /// line (not voice definitions) are skipped.
 pub fn list_voices(data_dir: &Path) -> Vec<VoiceEntry> {
-    let lang_root = data_dir.join("lang");
-    let mut out = Vec::new();
-    collect_dir(&lang_root, &lang_root, &mut out);
+    let mut out = listing::voices_under(&data_dir.join("lang")).to_vec();
     out.sort_by(|a, b| {
         a.language
             .cmp(&b.language)
@@ -177,12 +176,10 @@ pub fn list_voices(data_dir: &Path) -> Vec<VoiceEntry> {
 /// and MBROLA voices included, named relative to `voices/`) followed by
 /// `<data_dir>/lang/`.  Unsorted.
 pub fn list_catalog(data_dir: &Path) -> Vec<VoiceEntry> {
-    let mut out = Vec::new();
-    for sub in ["voices", "lang"] {
-        let root = data_dir.join(sub);
-        collect_dir(&root, &root, &mut out);
-    }
-    out
+    ["voices", "lang"]
+        .iter()
+        .flat_map(|sub| listing::voices_under(&data_dir.join(sub)).to_vec())
+        .collect()
 }
 
 /// C's `SelectVoiceByName`: the voice name, else its file path, else the last
@@ -450,18 +447,6 @@ pub fn find_voice<'a>(voices: &'a [VoiceEntry], query: &VoiceQuery) -> Option<&'
         .filter(|(s, _)| *s > 0)
         .max_by_key(|(s, _)| *s)
         .map(|(_, v)| v)
-}
-
-fn collect_dir(root: &Path, dir: &Path, out: &mut Vec<VoiceEntry>) {
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    for entry in rd.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_dir(root, &path, out);
-        } else if let Some(v) = parse_voice_file(root, &path) {
-            out.push(v);
-        }
-    }
 }
 
 /// Read a voice definition from an explicit file path — `--load` /
