@@ -5,11 +5,11 @@ use espeak_ng::translate::clause_step::ClauseStep;
 use espeak_ng::translate::readclause::ReaderCarry;
 use espeak_ng::translate::ssml_driver::SsmlSettings;
 use espeak_ng::translate::start::Reading;
-use espeak_ng::translate::Translator;
+use espeak_ng::translate::{LastWord, Translator};
 use espeak_ng::voices::VoiceEntry;
 
 use crate::ptr::Window;
-use crate::settings::{Settings, PARAM_WORDGAP};
+use crate::settings::{process_globals, Settings, PARAM_WORDGAP};
 
 pub const PHONEMES_IPA: i32 = 0x02;
 pub const PHONEMES_TRACE: i32 = 0x08;
@@ -38,9 +38,15 @@ fn translator_for(settings: &Settings, mode: i32) -> espeak_ng::Result<Translato
     Ok(t)
 }
 
-/// The phoneme line of each clause of `text`.
-pub fn lines(settings: &Settings, text: &str, mode: i32) -> espeak_ng::Result<Vec<String>> {
+/// The phoneme line of each clause of `text`, translated after the word `entering`.
+pub fn lines(
+    settings: &Settings,
+    text: &str,
+    mode: i32,
+    entering: LastWord,
+) -> espeak_ng::Result<Vec<String>> {
     let t = translator_for(settings, mode)?;
+    t.set_last_word(entering);
     let reading = Reading {
         ssml: false,
         start: None,
@@ -149,14 +155,18 @@ fn whole_clause(
     read: &dyn Fn(usize) -> Window,
 ) -> espeak_ng::Result<(Window, ClauseStep)> {
     let mut units = WINDOW_UNITS;
+    let globals = process_globals();
+    let entering = globals.last_word();
     loop {
         let window = read(units);
+        translator.set_last_word(entering.clone());
         let step = translator.translate_next_clause(
             &window.text,
             carry,
             crate::ops::trace_format(mode),
         )?;
         if window.complete || step.consumed + CUT_CHARS < window.ends.len() {
+            globals.set_last_word(translator.last_word());
             return Ok((window, step));
         }
         units = units.saturating_mul(2);

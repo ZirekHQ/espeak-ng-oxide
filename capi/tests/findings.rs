@@ -306,6 +306,19 @@ fn phonemes_read_double_brackets_as_the_last_synth_asked() {
     );
 }
 
+/// `espeak_TextToPhonemes` and `espeak_Synth` share C's `word_phonemes`.
+#[test]
+fn phonemes_repeat_the_last_word_of_an_earlier_call() {
+    assert_probe(
+        &["switched", "en", "[[_^_zz]]", "0x100", "0x101", "0x100"],
+        "[_:_:z,Edz'Ed]\n['eI]\n['eI]\n['eI]\n",
+    );
+    assert_probe(
+        &["switched", "en", "cat [[_^_zz]] dog", "0x100"],
+        "[k'at_:_: z,Edz'Ed_:_: d'0g]\n[k'at k'at d'0g]\n",
+    );
+}
+
 // ------------------------------------------------------------ Synth_Mark
 
 const SPEAK_FLAGS: &str = "0x1011";

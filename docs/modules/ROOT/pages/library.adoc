@@ -21,6 +21,26 @@ assert_eq!(rate, 22050);
 
 The samples are mono, 16-bit.
 
+== Phoneme input
+
+`set_phoneme_input(true)` on `EspeakNg`, `AsyncSynth` or `Translator` makes `[[ ]]` hold phonemes instead of text. A `[[_^_name]]` switch selects another phoneme table.
+
+A switch to an unknown table repeats the last word, as in C. A character that the voice spells by its name in another language can repeat differently. One `EspeakNg` or `Translator` keeps that word from one call to the next:
+
+[source,rust]
+----
+use espeak_ng::translate::{LastWord, Translator};
+
+let mut tr = Translator::new("en", None)?;
+tr.set_phoneme_input(true);
+tr.text_to_ipa("cat")?;
+assert_eq!(tr.text_to_ipa("[[_^_zz]]")?, "kˈat");
+tr.set_last_word(LastWord::default());
+assert_eq!(tr.text_to_ipa("[[_^_zz]]")?, "");
+----
+
+`Translator::last_word` returns the word, and `Translator::set_last_word` hands it to another translator. `LastWord::default()` clears it. Calls inside `EspeakNg::with_isolated_state` start without a word and leave none.
+
 == Synthesis paths
 
 [cols="2,3,3"]

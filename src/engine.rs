@@ -918,7 +918,7 @@ impl EspeakNg {
     /// # Ok::<(), espeak_ng::Error>(())
     /// ```
     pub fn text_to_phonemes(&self, text: &str) -> Result<String> {
-        self.phoneme_translator()?.text_to_ipa(text)
+        self.translate_text(|t| t.text_to_ipa(text))
     }
 
     /// Translate text to IPA, one entry per source word.
@@ -926,7 +926,7 @@ impl EspeakNg {
     /// Rust form of upstream's proposed `espeak_TextToWordPhonemePairs`
     /// (PR #2533).  See [`crate::translate::Translator::text_to_ipa_words`].
     pub fn text_to_phoneme_words(&self, text: &str) -> Result<Vec<crate::translate::WordPhonemes>> {
-        self.phoneme_translator()?.text_to_ipa_words(text)
+        self.translate_text(|t| t.text_to_ipa_words(text))
     }
 
     /// Translate text to IPA and report how the last clause ended.
@@ -937,7 +937,7 @@ impl EspeakNg {
         &self,
         text: &str,
     ) -> Result<(String, crate::translate::ClauseTerminator)> {
-        self.phoneme_translator()?.text_to_ipa_with_terminator(text)
+        self.translate_text(|t| t.text_to_ipa_with_terminator(text))
     }
 
     /// Translate text to IPA with configurable output formatting.
@@ -949,12 +949,14 @@ impl EspeakNg {
         text: &str,
         options: TextToPhonemesOptions,
     ) -> Result<String> {
-        self.phoneme_translator()?.text_to_ipa_with_options(
-            text,
-            options.preserve_punctuation,
-            options.flatten_clauses,
-            options.markup,
-        )
+        self.translate_text(|t| {
+            t.text_to_ipa_with_options(
+                text,
+                options.preserve_punctuation,
+                options.flatten_clauses,
+                options.markup,
+            )
+        })
     }
 
     /// Translate text to IPA formatted for phonemizer-based TTS pipelines.
@@ -2216,7 +2218,16 @@ impl EspeakNg {
         if let Some(bits) = self.base_voice_entry(installed).and_then(|v| v.apostrophe) {
             t.options.number_grammar.apostrophe = wrap_u8(bits);
         }
+        t.set_last_word(self.call_globals().last_word());
         Ok(t)
+    }
+
+    /// Runs a text-only call, whose last word the next call starts from.
+    fn translate_text<T>(&self, translate: impl FnOnce(&Translator) -> Result<T>) -> Result<T> {
+        let translator = self.phoneme_translator()?;
+        let out = translate(&translator)?;
+        self.call_globals().set_last_word(translator.last_word());
+        Ok(out)
     }
 
     fn load_phdata(&self) -> Result<PhonemeData> {

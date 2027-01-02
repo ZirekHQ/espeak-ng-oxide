@@ -1,7 +1,7 @@
 //! `<say-as>` as C `TranslateClause` reads it: the `Y` embedded command switches how the
 //! characters after it are cut into words (`option_sayas2`), and how each word is spoken
 //! (`option_sayas`).
-use super::{tokenize_marked, NumberGrammar, NumberToken, Token};
+use super::{tokenize_marked, tokenize_say_as, NumberGrammar, NumberToken, PhonemeText, Token};
 
 const CHARS_GROUP: i32 = 0x10;
 const KEY: i32 = 0x24;
@@ -11,7 +11,8 @@ const SINGLE_CHARS: u8 = 4;
 /// `Token::Spelled` mode of a one-character key name that C first looks up as a word, so a
 /// replacement entry (`+` is "plus") is read under its `_`-prefixed key name.
 pub(crate) const KEY_CHAR: u8 = 0x24;
-const MAX_BROKEN_DIGITS: usize = 32;
+const BROKEN_DIGITS: std::ops::RangeInclusive<usize> = 5..=32;
+const MAX_DIGITS_SUFFIX: usize = 16;
 
 /// The say-as mode a clause starts in and the digit count `count_sayas_digits` carries.
 #[derive(Clone, Copy, Debug, Default)]
@@ -110,14 +111,31 @@ fn note_mode(token: &Token, state: &mut SayAs) {
     }
 }
 
+/// The tokens of `text`, with one for each mark of a carried word.
 fn tokenize_text(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<Token> {
+    let cuts_words = matches!(state.mode & 0xf0, CHARS_GROUP | DIGITS) || state.mode == KEY;
+    if !cuts_words {
+        return tokenize_marked(text, grammar);
+    }
+    let from = match state.mode & 0xf0 {
+        CHARS_GROUP => PhonemeText::SpelledInput,
+        _ => PhonemeText::Word,
+    };
+    let mut tokens = Vec::new();
+    for part in text.split_inclusive(super::is_carried_mark) {
+        let words = part.trim_end_matches(super::is_carried_mark);
+        tokens.extend(tokenize_words(words, grammar, state));
+        let mark = part.get(words.len()..).filter(|m| !m.is_empty());
+        tokens.extend(mark.map(|m| Token::InlinePhonemes(m.to_string(), from)));
+    }
+    tokens
+}
+
+fn tokenize_words(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<Token> {
     match state.mode {
         m if m & 0xf0 == CHARS_GROUP => spelled_words(text, (m & 0xf) as u8, true, grammar),
         KEY => key_words(text, grammar),
-        m if m & 0xf0 == DIGITS => {
-            digit_words(&group_digits(text, (m & 0xf) as usize, state), grammar)
-        }
-        _ => tokenize_marked(text, grammar),
+        m => digit_words(&group_digits(text, (m & 0xf) as usize, state), grammar),
     }
 }
 
@@ -126,13 +144,13 @@ fn tokenize_text(text: &str, grammar: &NumberGrammar, state: &mut SayAs) -> Vec<
 fn digit_words(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
     whitespace_words(text, |w| match w.chars().any(char::is_alphabetic) {
         true => vec![Token::Word(w.to_string())],
-        false => tokenize_marked(w, grammar),
+        false => tokenize_say_as(w, grammar),
     })
 }
 
 /// The words of `text`, one token list each, with a space before, between and after them
 /// where `text` has whitespace.
-fn whitespace_words(text: &str, word: impl Fn(&str) -> Vec<Token>) -> Vec<Token> {
+fn whitespace_words(text: &str, mut word: impl FnMut(&str) -> Vec<Token>) -> Vec<Token> {
     let mut out = Vec::new();
     if text.starts_with(char::is_whitespace) {
         out.push(Token::Space);
@@ -172,7 +190,7 @@ fn key_words(text: &str, grammar: &NumberGrammar) -> Vec<Token> {
             pause: false,
             continues: false,
         }],
-        _ => tokenize_marked(&w.to_lowercase(), grammar)
+        _ => tokenize_say_as(&w.to_lowercase(), grammar)
             .into_iter()
             .map(key_token)
             .collect(),
@@ -265,7 +283,7 @@ fn broken_digit_words(digits: &str, grammar: &NumberGrammar) -> Vec<Token> {
 /// The words `TranslateClause` cuts `digits` into, each with its padding zeros and the separator
 /// written after it; `None` when the run is too short or too long to be cut.
 fn broken_digit_groups(digits: &str, grammar: &NumberGrammar) -> Option<Vec<String>> {
-    if !(5..=MAX_BROKEN_DIGITS).contains(&digits.len()) {
+    if !BROKEN_DIGITS.contains(&digits.len()) {
         return None;
     }
     let groups = super::digit_groups(digits, grammar);
@@ -302,6 +320,20 @@ fn spelled_digit_groups(word: &str, grammar: &NumberGrammar) -> Vec<String> {
         }
         None => vec![word.to_string()],
     }
+}
+
+/// The number groups of a phoneme word that starts with [`BROKEN_DIGITS`] digits, the last with up
+/// to [`MAX_DIGITS_SUFFIX`] bytes of the text after them; any other word unchanged.
+pub(super) fn phoneme_digit_groups(word: &str, grammar: &NumberGrammar) -> Vec<String> {
+    let run = word.chars().take_while(char::is_ascii_digit).count();
+    if !BROKEN_DIGITS.contains(&run) {
+        return vec![word.to_string()];
+    }
+    let kept: String = (word.char_indices())
+        .take_while(|(at, c)| at + c.len_utf8() <= run + MAX_DIGITS_SUFFIX)
+        .map(|(_, c)| c)
+        .collect();
+    spelled_digit_groups(&kept, grammar)
 }
 
 /// The zeros C writes before a group that `remaining` digits start, when the group after it

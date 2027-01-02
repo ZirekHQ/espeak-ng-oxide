@@ -171,8 +171,9 @@ fn assign_pitch(list: &mut [Ph], phdata: &PhonemeData) {
 
 /// `TranslateWord2` leaves each non-pause phoneme with the stress of the last
 /// vowel before it in its word, and gives the consonant right before a later
-/// vowel that vowel's stress. `CalcPitches_Tone` keeps these; the intonation
-/// pass would overwrite them.
+/// vowel that vowel's stress. A syllabic consonant keeps the stress of its
+/// syllabic mark. `CalcPitches_Tone` keeps these; the intonation pass would
+/// overwrite them.
 fn carry_stress(list: &mut [Ph]) {
     let (mut stress, mut prev_vowel) = (0u8, None);
     for i in 0..list.len() {
@@ -196,6 +197,8 @@ fn carry_stress(list: &mut [Ph]) {
             {
                 prev.stresslevel = stress;
             }
+            prev_vowel = Some(i);
+        } else if p.synthflags & SFLAG_SYLLABLE != 0 {
             prev_vowel = Some(i);
         } else {
             p.stresslevel = stress;

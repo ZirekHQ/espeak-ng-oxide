@@ -119,6 +119,8 @@ pub struct ClauseCodes {
     pub voice_after: Option<String>,
     /// The message-wide counts C reads while generating the clause; `None` for a clause built from bare phoneme codes.
     pub counters: Option<ClauseCounters>,
+    /// What C's `word_phonemes` holds after the clause; `None` for a clause built from bare phoneme codes.
+    pub last_word: Option<crate::translate::LastWord>,
 }
 
 /// What `TranslateClause` leaves in `clause_start_char`, `clause_start_word` and
@@ -154,6 +156,7 @@ impl ClauseCodes {
             eof: false,
             voice_after: None,
             counters: None,
+            last_word: None,
         }
     }
 }
@@ -372,6 +375,9 @@ impl<'a> ListBuilder<'a> {
 
     fn add_code(&mut self, idx: usize, c: &PhonemeCode) {
         self.word_source = c.source.or(self.word_source);
+        if self.newword == 0 && self.follows_pause_word(idx, c) {
+            self.start_word();
+        }
         if let Some(marker) = &c.marker {
             self.apply_marker(idx, marker);
             return;
@@ -393,6 +399,25 @@ impl<'a> ListBuilder<'a> {
         }
     }
 
+    /// Whether `c` opens a word directly behind a typed pause. C's `MakePhonemeList` starts a word at
+    /// every `sourceix`, also where the codes hold no word end. A syllabic or length mark opens no
+    /// word: C keeps it as a flag on the entry before it.
+    fn follows_pause_word(&self, idx: usize, c: &PhonemeCode) -> bool {
+        let pause = |p: &Ph| p.ph.typ == PH_PAUSE && p.switch_name.is_none();
+        let mut before = self.list.iter().rev();
+        let word = before.find(|p| p.source.is_some() || p.newword != 0 || !pause(p));
+        let flag = |k: &PhonemeCode| matches!(k.code, PHON_LENGTHEN | PHON_SYLLABIC);
+        let opens = match c.marker {
+            None => !flag(c),
+            Some(CodeMarker::LangSwitch(_)) => true,
+            Some(_) => false,
+        };
+        let mut rest = self.codes.iter().skip(idx);
+        let sound = rest.find(|k| k.marker.is_none() && !flag(k));
+        let typed = word.is_some_and(|p| pause(p) && p.source.is_some());
+        opens && typed && sound.is_some_and(PhonemeCode::has_source)
+    }
+
     fn apply_marker(&mut self, idx: usize, marker: &CodeMarker) {
         match marker {
             CodeMarker::Deleted => self.delete_phoneme(),
@@ -402,8 +427,15 @@ impl<'a> ListBuilder<'a> {
             CodeMarker::InsertedPause(units) => self.inserted = Some(*units),
             CodeMarker::Appended => self.inserted = Some(0),
             CodeMarker::LangSwitch(lang) => self.switch_language(idx, lang),
-            CodeMarker::SyllabicAfterVowel(before) => self.lower_vowel(*before),
+            CodeMarker::SyllabicAfterVowel { held, onset } => self.lower_vowel(*held, *onset),
             CodeMarker::Syllabic => self.syllabify_last(),
+            CodeMarker::StressedSyllabic(level) => {
+                self.syllabify_last();
+                if let Some(last) = self.list.last_mut() {
+                    last.stresslevel = *level;
+                }
+            }
+            CodeMarker::ClauseStart => self.start_word(),
             _ => {}
         }
     }
@@ -431,6 +463,12 @@ impl<'a> ListBuilder<'a> {
             .get(idx)
             .is_some_and(|c| c.own_word && !c.source.is_some_and(|s| s.ix == 0 && s.len == 0));
         self.table = opened.unwrap_or(self.phdata);
+        if opening {
+            let mut rest = self.codes.iter().skip(idx + 1);
+            let next = rest.find(|k| k.marker.is_none()).and_then(|k| k.source);
+            self.word_source = self.word_source.or(next);
+            self.hold_sourceless_word();
+        }
         let mut switch = Ph::new(
             tab(self.phdata, PHON_SWITCH),
             0,
@@ -438,13 +476,7 @@ impl<'a> ListBuilder<'a> {
         );
         switch.switch_name = Some(self.table.active_table_name().unwrap_or(lang).to_string());
         if opening {
-            let next = self
-                .codes
-                .iter()
-                .skip(idx + 1)
-                .find(|k| k.marker.is_none())
-                .and_then(|k| k.source);
-            switch.source = self.word_source.take().or(next);
+            switch.source = self.word_source.take();
         }
         self.list.push(switch);
         if opening || own_word {
@@ -452,15 +484,28 @@ impl<'a> ListBuilder<'a> {
         }
     }
 
+    /// C starts a word only where `sourceix` is not 0. A word with `ix` and `len` both 0 has none,
+    /// so the sentence and clause starts wait for the next word that has one.
+    fn hold_sourceless_word(&mut self) {
+        if self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0) {
+            self.carried |= self.newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);
+            self.newword = 0;
+            self.word_source = None;
+        }
+    }
+
     fn start_word(&mut self) {
         self.newword |= PHLIST_START_OF_WORD | std::mem::take(&mut self.carried);
         self.prev_vowel = None;
         self.next_tone = None;
+        self.stress = None;
         self.held = 0;
     }
 
     fn apply_control_phoneme(&mut self, c: &PhonemeCode, t: &PhonemeTab) -> bool {
-        if c.code == PHON_DEFAULTTONE && t.typ != PH_STRESS {
+        let is_tone = |t: &PhonemeTab| t.typ == PH_STRESS;
+        let voice_default = || self.phdata.get(PHON_DEFAULTTONE).is_some_and(is_tone);
+        if c.code == PHON_DEFAULTTONE && !is_tone(t) && voice_default() {
             return true; // the voice's default tone written into a switched table
         }
         if t.typ == PH_STRESS {
@@ -508,10 +553,10 @@ impl<'a> ListBuilder<'a> {
         }
     }
 
-    fn lower_vowel(&mut self, before: Option<u8>) {
+    fn lower_vowel(&mut self, before: Option<u8>, has_onset: bool) {
         if let Some(last) = self.list.last() {
             self.held = before.unwrap_or(last.stresslevel);
-            let onset = self.onset.filter(|_| before.is_some());
+            let onset = self.onset.filter(|_| has_onset && before.is_some());
             if let Some(consonant) = onset.and_then(|i| self.list.get_mut(i)) {
                 consonant.held_stress = self.held;
             }
@@ -546,23 +591,12 @@ impl<'a> ListBuilder<'a> {
             && self.word_source.is_none();
         // Neither the list's leading pause nor a `MakePhonemeList` gap pause opens a word.
         let off_word = leading_pause || self.inserted.is_some();
-        // C starts a word only where `sourceix` is not 0; a word with `ix` and `len` both 0 has
-        // none, so the sentence and clause starts wait for the next word that has one.
-        let sourceless = !off_word && self.word_source.is_some_and(|s| s.ix == 0 && s.len == 0);
-        if sourceless {
-            self.carried |= self.newword & (PHLIST_START_OF_SENTENCE | PHLIST_START_OF_CLAUSE);
-        }
-        let mut p = Ph::new(
-            t.clone(),
-            s,
-            if off_word || sourceless {
-                0
-            } else {
-                self.newword
-            },
-        );
         if !off_word {
-            p.source = self.word_source.take().filter(|_| !sourceless);
+            self.hold_sourceless_word();
+        }
+        let mut p = Ph::new(t.clone(), s, if off_word { 0 } else { self.newword });
+        if !off_word {
+            p.source = self.word_source.take();
             p.split_word = std::mem::take(&mut self.split_word);
             self.newword = 0;
         }

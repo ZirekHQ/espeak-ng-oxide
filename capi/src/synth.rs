@@ -5,6 +5,7 @@ use std::sync::atomic::Ordering;
 
 use espeak_ng::synthesize::cgen::{Resumed, SynthGlobals};
 use espeak_ng::translate::start::StartAt;
+use espeak_ng::translate::LastWord;
 
 use crate::delivery::{deliver, Flow, Target, Trace};
 use crate::ops::{self, Job, Rendered};
@@ -149,11 +150,13 @@ impl Session {
         }
     }
 
-    fn trace(&self, rendered: &Rendered) -> Trace {
+    fn trace(&self, rendered: &Rendered, entering: LastWord) -> Trace {
         let (job, mode) = (&self.job, self.trace_mode);
         let lines = match &rendered.markup {
             Some(markup) => markup.lines.clone(),
-            None if self.wants_lines() => ops::phoneme_lines(&job.settings, &job.text, mode),
+            None if self.wants_lines() => {
+                ops::phoneme_lines(&job.settings, &job.text, mode, entering)
+            }
             None => Vec::new(),
         };
         Trace {
@@ -175,10 +178,11 @@ impl Session {
         #[cfg(test)]
         state::fault::visit();
         let trace_mode = self.wants_lines().then_some(self.trace_mode);
+        let entering = process_globals().last_word();
         let rendered = ops::render(&self.job, known, trace_mode)?;
         #[cfg(test)]
         state::fault::visit();
-        let trace = self.trace(&rendered);
+        let trace = self.trace(&rendered, entering);
         let written = self.job.settings.params_seq;
         let mut before = |k: usize| {
             answer_uri_calls(&rendered, known, k, self.callbacks.uri)

@@ -3,7 +3,7 @@
 // Inputs from issue #244 where `[[ ]]` phoneme input, an emphasis command, a `--punct` name or a
 // format character met another rule in C's `TranslateClause` and `TranslateWord2`. Expected values
 // are what C espeak-ng master (f0fb11a8) produces: `-q -x`, `-q --ipa` and the PCM of `-w` (byte
-// count and FNV-1a 64 hash). The cached C probe has no `evflat` mode, so events are not checked.
+// count and FNV-1a 64 hash). `C_PHONEME_WORD_EVENTS` holds the word events of `espeak_Synth`.
 
 mod repo_data;
 
@@ -52,7 +52,7 @@ const ROWS: &[Row] = &[
         39064,
         0x042e6cf70bf6b7fd,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "en",
@@ -62,7 +62,7 @@ const ROWS: &[Row] = &[
         40474,
         0xcafa8a2ae02f2881,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "en",
@@ -192,7 +192,7 @@ const ROWS: &[Row] = &[
         96632,
         0xa7f913b511c0bda7,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "fa",
@@ -202,7 +202,7 @@ const ROWS: &[Row] = &[
         84162,
         0xae82b7164d80d7f1,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
 ];
 
@@ -254,19 +254,18 @@ fn a_phoneme_changed_to_a_consonant_loses_its_syllabic_mark_like_c() {
 
 // C `SetRegressiveVoicing` sees phonemes only: a `-` or `:` is a flag on the phoneme before it and
 // neither stops nor starts a change of voicing.
-// Rows with `WAV` alone: the port writes the stress mark in another place than C.
 #[rustfmt::skip]
 const VOICING_ACROSS_MARK_ROWS: &[Row] = &[
     ("nl", "dog [[- a]]", "d'Ox- a", "dˈɔx- a", 28414, 0x0890_36cc_a14a_a9c6, 0, X | IPA | WAV),
     ("nl", "dog-[[a]]", "d'Ox- a", "dˈɔx- a", 28414, 0x0890_36cc_a14a_a9c6, 0, X | IPA | WAV),
     ("nl", "dog-[[=||m#]] - x", "d'Ox- m_:_: _!'Iks", "dˈɔx- m ˈɪks", 47212, 0xd4f0_c042_2ca4_e425, 0, X | IPA | WAV),
     ("nl", "[[a ]][[l%||Ib]] [[- o]]", "a l Ip- 'o", "a l ɪp- ˈo", 31388, 0xfd17_5974_65b5_1274, 0, X | IPA | WAV),
-    ("de", "the [[,bt]] [[- o]]", "(en)D@(de) p't- o", "(en)ðə(de) pˈt- o", 31398, 0x9fb6_4242_4015_7091, 0, WAV),
-    ("nl", "[[ag- a]]", "a'k- a", "aˈk- a", 21670, 0xa852_9e9e_d1dc_9130, 0, WAV),
+    ("de", "the [[,bt]] [[- o]]", "(en)D@(de) p't- o", "(en)ðə(de) pˈt- o", 31398, 0x9fb6_4242_4015_7091, 0, X | IPA | WAV),
+    ("nl", "[[ag- a]]", "a'k- a", "aˈk- a", 21670, 0xa852_9e9e_d1dc_9130, 0, X | IPA | WAV),
     ("nl", "[[ab:]]", "'ap:", "ˈapː", 25874, 0x77f2_0d20_15ab_6402, 0, X | IPA | WAV),
-    ("ru", "[[ab-ta]]", "A'p-ta#", "ɑˈp-ta", 22572, 0x5820_fdfb_8651_f182, 0, WAV),
+    ("ru", "[[ab-ta]]", "A'p-ta#", "ɑˈp-ta", 22572, 0x5820_fdfb_8651_f182, 0, X | IPA | WAV),
     ("ru", "[[ab:ta]]", "'Ap:ta#", "ˈɑpːta", 28842, 0xc47c_325d_9485_5e07, 0, X | IPA | WAV),
-    ("de", "[[ab-]]", "a'p-", "aˈp-", 18962, 0x76e5_8591_acee_a026, 0, WAV),
+    ("de", "[[ab-]]", "a'p-", "aˈp-", 18962, 0x76e5_8591_acee_a026, 0, X | IPA | WAV),
 ];
 
 #[test]
@@ -677,7 +676,7 @@ const LENGTH_ONLY_ROWS: &[Row] = &[
         21464,
         0xdb2b_ae48_3215_a3fe,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "fr",
@@ -687,7 +686,7 @@ const LENGTH_ONLY_ROWS: &[Row] = &[
         21464,
         0xdb2b_ae48_3215_a3fe,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "es",
@@ -697,7 +696,7 @@ const LENGTH_ONLY_ROWS: &[Row] = &[
         22372,
         0x903d_1e17_951b_6090,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "pt",
@@ -707,7 +706,7 @@ const LENGTH_ONLY_ROWS: &[Row] = &[
         24188,
         0x5f76_6c6a_85b3_5acd,
         0,
-        X | IPA,
+        X | IPA | WAV,
     ),
     (
         "fr",
@@ -1297,6 +1296,1015 @@ const COLON_DASH_ROWS: &[Row] = &[
 #[test]
 fn a_dash_right_behind_a_colon_takes_no_pause_like_c() {
     assert_rows(COLON_DASH_ROWS, |row| row.7);
+}
+
+/// Phoneme text glued to a run of digits the voice cannot read is part of the run's word.
+#[rustfmt::skip]
+const DIGIT_RUN_SPAN_ROWS: &[Row] = &[
+    ("en", "१२[[a]]", "", "", 13274, 0xc3bc_f1d6_f6c0_0dcd, 0, X | IPA | WAV),
+    ("de", "१२[[a]]", "", "", 13274, 0xc3bc_f1d6_f6c0_0dcd, 0, X | IPA | WAV),
+    ("de", "१२-[[;]] a", "_!'A:", "ˈɑː", 26302, 0x6ab3_ac31_ef5d_176b, 0, X | IPA | WAV),
+];
+
+#[test]
+fn phoneme_text_glued_to_a_digit_run_is_read_like_c() {
+    assert_rows(DIGIT_RUN_SPAN_ROWS, |row| row.7);
+}
+
+/// C's `TranslateClause` reads the word after phoneme text that ends in a blank as phonemes.
+#[rustfmt::skip]
+const CARRIED_DIGIT_RUN_ROWS: &[Row] = &[
+    ("en", "cat [[ ]] १२", "k'at", "kˈat", 27644, 0x8eb1_411e_a474_0c7b, 0, X | IPA | WAV),
+    ("en", "[[ ]] १२ cat", "k'at", "kˈat", 27644, 0x8eb1_411e_a474_0c7b, 0, X | IPA | WAV),
+    ("de", "[[ ]] _ १२३४", "", "", 13274, 0xc3bc_f1d6_f6c0_0dcd, 0, X | IPA | WAV),
+];
+
+#[test]
+fn a_digit_run_that_c_reads_as_phonemes_takes_no_pause() {
+    assert_rows(CARRIED_DIGIT_RUN_ROWS, |row| row.7);
+}
+
+/// A phoneme program can delete the first phoneme of a word. C drops the word start with it.
+const DELETED_WORD_START_ROWS: &[Row] = &[
+    (
+        "en",
+        "a-[[;]] b",
+        "eI b'i:",
+        "eɪ bˈiː",
+        32566,
+        0xf398_3117_c8dd_369b,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[ ]] ; [a",
+        "_:_:'eI",
+        "ˈeɪ",
+        28530,
+        0x0791_f834_5682_bcfc,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[;]] [a",
+        "_:_:'eI",
+        "ˈeɪ",
+        28530,
+        0x0791_f834_5682_bcfc,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "b [[;]] [a",
+        "b'i:_:_: 'eI",
+        "bˈiː ˈeɪ",
+        37194,
+        0x676d_21e2_814b_29c5,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[; ;]] [a",
+        "_:_:'eI",
+        "ˈeɪ",
+        28530,
+        0x0791_f834_5682_bcfc,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[;]] [[;]] [a",
+        "_:_:'eI",
+        "ˈeɪ",
+        28530,
+        0x0791_f834_5682_bcfc,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[ ]] ; (a) b",
+        "_:_:a#_:_: b'i:",
+        "ɐ bˈiː",
+        38672,
+        0xa54b_bc51_cf43_e3ca,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "[[;t]] a",
+        "t'eI",
+        "tˈeɪ",
+        27094,
+        0x5f0a_89d7_2219_db4c,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "en",
+        "b [[;t]] a",
+        "b'i:t 'eI",
+        "bˈiːt ˈeɪ",
+        33824,
+        0x2665_5dfc_d366_374a,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "de",
+        "b [[;]] [a",
+        "b'e:_:_: _!'A:",
+        "bˈeː ˈɑː",
+        40954,
+        0xf0a1_5145_7835_da27,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "fr",
+        "[[ ]] ;  [\u{200b}1,000\u{200b}",
+        "_:_:W~ virgylzerozerozer'o",
+        "œ̃ viʁɡylzeʁozeʁozeʁˈo",
+        75126,
+        0xb2b6_4776_489d_aae3,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ru",
+        "x[[;]][[b]]",
+        "(en)'Eks(ru) b",
+        "(en)ˈɛks(ru) b",
+        28794,
+        0x40e7_cde9_9730_3288,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ar",
+        "x[[;]][[t@]]",
+        "(en)'Eks(ar) t@",
+        "(en)ˈɛks(ar) tə",
+        35228,
+        0x2c3d_7142_592b_e81f,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "x[[;]]%",
+        "(en)'Eks(ko) (en)p3s'Ent(ko)",
+        "(en)ˈɛks(ko) (en)pəsˈɛnt(ko)",
+        49028,
+        0x143d_1ff5_f2fa_398a,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "냇가 좋다",
+        "n'Ed-q-atS;'ot-tha",
+        "nˈɛd-q-ɐtɕˈot-thɐ",
+        58040,
+        0x1327_894b_cd1f_5459,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "냇가 냇가 좋다",
+        "n'Ed-q-an'Ed-q-atS;'ot-tha",
+        "nˈɛd-q-ɐnˈɛd-q-ɐtɕˈot-thɐ",
+        74764,
+        0x726e_3d76_4815_1d03,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "냇가 좋다 냇가 좋다",
+        "n'Ed-q-atS;'ot-than'Ed-q-a tS;'ot-tha",
+        "nˈɛd-q-ɐtɕˈot-thɐnˈɛd-q-ɐ tɕˈot-thɐ",
+        97628,
+        0xe26d_b8af_ba9d_3c68,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "냇가, 냇가 바다",
+        "n'Ed-q-a\nn'Ed-q-ap'ada",
+        "nˈɛd-q-ɐ\nnˈɛd-q-ɐpˈɐdɐ",
+        78744,
+        0xd809_9f9f_593d_a932,
+        0,
+        X | IPA | WAV,
+    ),
+    (
+        "ko",
+        "é 모자",
+        "(en),i:_|a#kj'u:t_|(ko)m'odZ;a",
+        "(en)ˌiːɐkjˈuːt(ko)mˈodʑɐ",
+        51690,
+        0xb7ad_9eab_8460_3a51,
+        0,
+        X | IPA | WAV,
+    ),
+];
+
+/// C keeps the space in front of the first word when it read the digits it has no name for as a
+/// word of pauses. Expected strings are C's `--ipa` output, untrimmed; C's pauses in `-x` differ
+/// (#333).
+#[test]
+fn unread_digits_after_a_deleted_opening_keep_the_leading_space_like_c() {
+    for (text, ipa) in [
+        ("[[;]] १२' cat", " kˈat"),
+        ("[[;]] - १२ँ", " hˈɪndi(hi)cˈʌndɾəbˈɪndʊ(en)"),
+        ("[[;]] cat", "kˈat"),
+    ] {
+        let Some(mut translator) =
+            repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
+        else {
+            return;
+        };
+        translator.set_phoneme_input(true);
+        assert_eq!(translator.text_to_ipa(text).unwrap(), ipa, "{text:?}");
+    }
+}
+
+/// `--ipa` output of C f0fb11a8 with phoneme input, for word spaces next to deleted phonemes
+/// and unread digit runs.
+const C_IPA_SPACES: &[(&str, &str, &str)] = &[
+    ("en", "१२ [[;t]] cat", "t kˈat"),
+    ("en", "१२ [[;]] cat", " kˈat"),
+    ("de", "१२ [[;]] cat", " kˈɑːt"),
+    ("it", ", [[-j;hn]] the", "jhn tˈe"),
+    ("en", "a [[-R;ne-]] a", "eɪ rne ˈeɪ"),
+    ("en", "[[-e;]] cat", "e kˈat"),
+    ("en", "[[;]] १२ cat", " kˈat"),
+    ("en", "cat १२ cat", "kˈat  kˈat"),
+    ("fr", "[[-?;t %]] car", "ʔt kˈaʁ"),
+    ("en", "[[:-R;jh]] [[j@]] car", "rjh jə kˈɑː"),
+    ("ta", "१२ a x", " (en)ˈeɪ(ta) ˈɛks"),
+    ("cmn", "१२ a x", " (en)ˈeɪ5 ˈɛ5ks(cmn)"),
+    ("fr", "१२ the", " (en)ðˈə(fr)"),
+    ("ru", "१२ cat", " (en)kˈat(ru)"),
+    ("de", "१२ 냇가", " (ko)nˈɛd-q-ɐ(de)"),
+    ("en", "१२३ a", " ˈeɪ"),
+    ("en", "१२३४५ a", " ˈeɪ"),
+    ("de", "१२३ [[;t]] a", "t ˈɑː"),
+    ("en", "x१२ [[;t]] cat", "ˈɛks t kˈat"),
+    ("en", "cat १२' [[;t]]", "kˈat t"),
+    ("en", "[ [[;]] cat", "kˈat"),
+    ("en", "\" [[;t]] cat", "tkˈat"),
+    ("en", "cat [ [[;]] cat", "kˈat kˈat"),
+];
+
+/// `-m --ipa` output of C f0fb11a8: a say-as mode never takes unread digits as one word.
+#[test]
+fn unread_digits_in_say_as_match_c() {
+    let cases = [
+        ("en", "digits", " ˈeɪ kˈat"),
+        ("en", "key", " ˈeɪ kˈat"),
+        ("en", "characters", "hˌɪndiwˌɒnhˌɪnditˈuː ˈeɪ kˈat"),
+        ("de", "digits", " ˈɑː kˈɑːt"),
+        ("de", "key", " ˈɑː kˈɑːt"),
+        (
+            "de",
+            "characters",
+            "(en)hˌɪndi(de)ˌaɪns(en)hˌɪndi(de)tsvˈaɪ ˈɑː kˈɑːt",
+        ),
+    ];
+    for (lang, mode, ipa) in cases {
+        let Some(translator) = repo_data::load(|dir| espeak_ng::Translator::new(lang, Some(dir)))
+        else {
+            return;
+        };
+        let text = format!("<say-as interpret-as=\"{mode}\">१२ a</say-as> cat");
+        let got = translator.text_to_ipa_ssml(&text).unwrap();
+        assert_eq!(got, ipa, "{lang} {mode}");
+    }
+}
+
+/// `--ipa` output of C f0fb11a8, with `-m` for the rows that hold markup.
+const C_UNREAD_DIGITS_NEXT_TO_BRACKETS: &[(&str, &str, &str)] = &[
+    ("en", "a —१२ [[;J]]", "ˈɐ ɟ"),
+    ("en", "b —१२ [[;t]] a", "bˈiː t ˈeɪ"),
+    ("ko", "é —१२ 모자", "(en)ˌiːɐkjˈuːt(ko) mˈodʑɐ"),
+    ("en", "b[[]] १२ cat", "bˈiː kˈat"),
+    ("en", "b[[]] 12 cat", "bˈiː 1 kˈat"),
+    ("en", "_[[]] १२ a", "ˈeɪ"),
+    ("en", "[[]][[]] १२ cat", "kˈat"),
+    (
+        "en",
+        "[[]] <say-as interpret-as=\"digits\">१२</say-as> cat",
+        " kˈat",
+    ),
+    (
+        "en",
+        "[[]] <say-as interpret-as=\"cardinal\">१२</say-as> cat",
+        " kˈat",
+    ),
+    (
+        "en",
+        "[[]] <say-as interpret-as=\"digits\">12</say-as> cat",
+        "1 kˈat",
+    ),
+    (
+        "en",
+        "[[a ]] <say-as interpret-as=\"tts:char\"></say-as> १२ cat",
+        "a  kˈat",
+    ),
+    (
+        "en",
+        "[[a ]] <say-as interpret-as=\"tts:key\"> </say-as> १२ cat",
+        "a  kˈat",
+    ),
+    (
+        "en",
+        "[[a ]] <say-as interpret-as=\"characters\">\u{a0}</say-as> 12 cat",
+        "a twˈɛlv kˈat",
+    ),
+    (
+        "en",
+        "[[a ]] <say-as interpret-as=\"digits\">-</say-as> 12 cat",
+        "a 1 kˈat",
+    ),
+    (
+        "en",
+        "[[a ]] <say-as interpret-as=\"digits\">१२</say-as> A cat",
+        "a  ˈeɪ kˈat",
+    ),
+    ("en", "[[a ]] १२ A cat", "a ˈeɪ kˈat"),
+    ("en", "[[]] १२ A cat", "ˈeɪ kˈat"),
+    (
+        "en",
+        "<say-as interpret-as=\"tts:key\">[[]] </say-as> 12 cat",
+        "1 kˈat",
+    ),
+    (
+        "en",
+        "[[]] <say-as interpret-as=\"tts:digits\" detail=\"2\">- cat</say-as> & cat",
+        "kˈat and kˈat",
+    ),
+];
+
+/// `-x` output of C f0fb11a8 with `-m`, which shows the pauses that `--ipa` does not.
+const C_CARRIED_PAUSES_IN_SAY_AS: &[(&str, &str)] = &[
+    (
+        "[[a ]] <say-as interpret-as=\"digits\">-</say-as> cat",
+        "a_:_: k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">-</say-as> १२ cat",
+        "_| k'at",
+    ),
+    (
+        "<say-as interpret-as=\"tts:key\">[[]] </say-as> १२ cat",
+        "_| k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">-5</say-as> cat",
+        "f'aIv k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">-12</say-as> cat",
+        "tw'Elv k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">-A</say-as> cat",
+        "_| a# k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"tts:digits\" detail=\"3\">-</say-as> 12 cat",
+        "tw'Elv k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">- </say-as> 12 cat",
+        "1 k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"digits\">-\n</say-as> 12 cat",
+        "tw'Elv k'at",
+    ),
+    (
+        "[[a ]] <say-as interpret-as=\"cardinal\">-\t</say-as> cat",
+        "a k'at",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"glyphs\">\n-</say-as> '5",
+        "_:_:f'aIv",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"glyphs\">..</say-as> %",
+        "_| d'0t p3s'Ent",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"foo\">\r---</say-as> %5 x",
+        "p3s'Ent f'aIv 'Eks",
+    ),
+    (
+        "[[a ]] <say-as interpret-as=\"telephone\">- 5</say-as>",
+        "'a_:_:",
+    ),
+    (
+        "[[a ]] <say-as interpret-as=\"cardinal\">- a</say-as>",
+        "a_:_: 'eI",
+    ),
+    (
+        "[[a ]] <say-as interpret-as=\"tts:spell\">- ;</say-as> 1",
+        "a_:_: w'0n",
+    ),
+];
+
+/// `-x` output of C f0fb11a8 with `-m` for `tts:key` bodies that C makes blank.
+const C_CARRIED_PAUSES_PAST_BLANK_KEYS: &[(&str, &str)] = &[
+    (
+        "[[]] <say-as interpret-as=\"tts:key\">--</say-as> १२ cat",
+        "_| k'at",
+    ),
+    (
+        "[[a ]] <say-as interpret-as=\"tts:key\">__</say-as> %5",
+        "a f'aIv",
+    ),
+    (
+        "[[]] <say-as interpret-as=\"tts:key\">''</say-as> %5",
+        "f'aIv",
+    ),
+];
+
+/// `-x` output of C f0fb11a8 with `-m` for dashes, dots and letters after phoneme input.
+const C_CARRIED_DASHES_AND_DOTS: &[(&str, &str)] = &[
+    ("1[[]] A\u{301}", "w'0n 'a"),
+    ("a[[]]A😀", "a# a# gr'InIN f'eIs"),
+    ("1[[]] AB\u{3a9}", "w'0n 'ab 'oUmIg@_"),
+    ("1[[]] \u{c1}\u{3a9}", "w'0n 'A:r- 'oUmIg@_"),
+    ("[[]] \n- %5", "p3s'Ent f'aIv"),
+    ("[[]] --- %5", "p3s'Ent f'aIv"),
+    ("[[]] \r--- %5 x", "p3s'Ent f'aIv 'Eks"),
+    ("[[]] - %5", "f'aIv"),
+    ("[[]] -- %5", "f'aIv"),
+    ("[[a ]]--cat", "a_:_: k'at"),
+    ("[[a ]] -- cat", "a_:_: k'at"),
+    ("[[a ]] -\ncat", "a k'at"),
+];
+
+/// `-x -m` output of C f0fb11a8 with phoneme input, for words that take `FLAG_PHONEMES` from the
+/// phoneme text before them.
+const C_CARRIED_WORDS: &[(&str, &str, &str)] = &[
+    ("en", "[[a ]] B\u{301}\u{42f}", "a b j'a:"),
+    ("en", "[[a ]] B\u{301}\u{3a9}", "a b 'oUmIg@_"),
+    ("en", "1[[]] AB. cat", "w'0n ab k'at"),
+    ("en", "1[[]]-AB cat", "w'0nab k'at"),
+    ("en", "1[[]] AB's cat", "w'0n ab k'at"),
+    ("en", "1[[]] ABs cat", "w'0n ab k'at"),
+    ("en", "1[[]] ABCde cat", "w'0n ab s,i:d,i:;'i: k'at"),
+    ("en", "1[[]] AB[[x]] cat", "w'0n ab x k'at"),
+    ("en", "1[[]] _ AB cat", "w'0n ab k'at"),
+    ("en", "1[[]] -- AB cat", "w'0n_:_: ab k'at"),
+    ("en", "1[[]] 'AB cat", "w'0n_:_: ab k'at"),
+    ("en", "1[[]] AB\u{3a9} cat", "w'0n 'ab 'oUmIg@_ k'at"),
+    ("en", "1[[]] \u{3a9}\u{3a8} cat", "w'0n k'at"),
+    ("en", "1[[]] A\u{301} cat", "w'0n 'a k'at"),
+    ("en", "1[[]] A\u{ad}B cat", "w'0n ab k'at"),
+    ("en", "1[[]] \u{ff21}\u{ff22} cat", "w'0n k'at"),
+    ("en", "1[[]] \u{b9} cat", "w'0n k'at"),
+    ("en", "1[[]] %% cat", "w'0n k'at"),
+    ("en", "1[[]] 12 AB cat", "w'0n 1 'ab k'at"),
+    ("en", "1[[]] 12.5.6 cat", "w'0n 1 k'at"),
+    (
+        "ru",
+        "1[[]] \u{42f}\u{301} cat",
+        "V#d;'in_ 'ja (en)k'at(ru)",
+    ),
+    ("hi", "1[[]] \u{967}\u{968} \u{915}", "'e:k 1 k'@"),
+    ("de", "1[[]] 1,5,6 da", "_'aIns 1 z'Eks d'A:"),
+    ("tr", "1[[]] II kedi", "b'iR ked'I"),
+    ("ga", "1[[]] AB cat", "@h'e:n ab k'0t["),
+    (
+        "en",
+        "1[[]] <say-as interpret-as=\"characters\">AB</say-as> cat",
+        "w'0n_:_: k'at",
+    ),
+    (
+        "en",
+        "1[[]] <say-as interpret-as=\"characters\">ab</say-as> cat",
+        "w'0n_:_: ab k'at",
+    ),
+    (
+        "en",
+        "1[[]] <say-as interpret-as=\"digits\">12</say-as> cat",
+        "w'0n 1 k'at",
+    ),
+    (
+        "en",
+        "1[[]] <prosody rate=\"slow\">AB</prosody> cat",
+        "w'0n ab k'at",
+    ),
+    ("en", "1[[]] <sub alias=\"XY\">q</sub> cat", "w'0n x k'at"),
+];
+
+/// `-x -m` output of C f0fb11a8 with phoneme input, for words that stay text after phoneme text,
+/// or that phoneme text is glued to.
+const C_WORDS_LEFT_AS_TEXT: &[(&str, &str, &str)] = &[
+    ("en", "1[[]] Ab cat", "w'0n 'ab k'at"),
+    ("en", "1[[]] -AB cat", "w'0n 'ab k'at"),
+    ("en", "1[[]] (AB cat", "w'0n_:_: 'ab k'at"),
+    ("en", "1[[]] %%AB cat", "w'0n p3s'Entp3s'Ent 'ab k'at"),
+    ("en", "1[[]] ([[x]] cat", "w'0n k'at"),
+    ("en", "1[[]] ([[x a]] cat", "w'0n a k'at"),
+    ("en", "[[123456]] cat", "1 k'at"),
+    ("en", "[[5]] IV cat", "r,oUm@n_ f'o@ k'at"),
+    ("en", "[[5]]IV cat", "r,oUm@n_ f'o@ k'at"),
+    ("en", "[[5 ]] IV cat", "iv k'at"),
+    (
+        "hi",
+        "1[[]] 1,23,456 \u{915}",
+        "'e:k 'e:k l'a:k#_! t'e:is h'VJa:r_! c'a:rs'O: c#'Vp:@n k'@",
+    ),
+    ("nl", "1[[]] IJs kat", "_! 'e:n _!'EIs k'At"),
+    ("en", "[[a ]] \u{42f}\u{301} cat", "a j'a: a#kj'u:t_ k'at"),
+    ("en", "[[a]] B\u{301}\u{42f}", "a b j'a:"),
+    ("en", "[[a ]] b\u{301}\u{42f}", "a b j'a:"),
+];
+
+/// `-x -m` output of C f0fb11a8 with phoneme input. C cuts a phoneme word that starts with 5 to 32
+/// digits into the groups of a number; digits later in the word (`a12345`) stay whole.
+const C_PHONEME_DIGIT_GROUPS: &[(&str, &str, &str)] = &[
+    ("en", "[[12345]] cat", "1 3 k'at"),
+    ("en", "[[12345678]] cat", "1 3 k'at"),
+    ("en", "[[012345]] cat", "01 3 k'at"),
+    ("en", "[[a 12345]] cat", "a 1 3 k'at"),
+    ("en", "[[a12345]] cat", "a1 k'at"),
+    ("en", "x[[12345]]y", "'Eks 1 3 w'aI"),
+    (
+        "en",
+        "[[11111111111111111111111111111111]] cat",
+        "11 111 111 111 111 111 111 111 111 111 111 k'at",
+    ),
+    ("en", "1[[]] 123456 cat", "w'0n 1 k'at"),
+    ("en", "1[[]] 12345 cat", "w'0n 1 3 k'at"),
+    ("en", "1[[]] 12345678 cat", "w'0n 1 3 k'at"),
+    ("en", "1[[]] 012345 cat", "w'0n 01 3 k'at"),
+    ("en", "1[[]] 12345.6 cat", "w'0n 1 3 k'at"),
+    ("en", "1[[]] 1234567890123 cat", "w'0n 1 1 k'at"),
+    (
+        "en",
+        "[[11111aeiaeiaeiaeiaeiaeiaeiaei]] cat",
+        "11 111aei;aei;aei;aei;aei;a k'at",
+    ),
+    ("de", "[[012345]] cat", "3 k'A:t"),
+    ("hi", "[[012345]] cat", "1 (en)k'at(hi)"),
+    ("fr", "1[[]] 1234567890123 cat", "'W~ 1 1 k'a"),
+];
+
+/// `-x -m` output of C f0fb11a8 with phoneme input, for the words and numbers that C reads after
+/// the digits of a phoneme word, and the punctuation next to a phoneme word.
+const C_PHONEME_WORD_CONTEXT: &[(&str, &str, &str)] = &[
+    ("en", "cat.-[[a]]", "k'at- a"),
+    ("en", "1[[]] cat.-[[a]]", "w'0n k'at- a"),
+    ("en", "(cat.-[[1]] dog", "_:_:k'at- 1 d'0g"),
+    ("en", "cat..-[[x]]", "k'at- x"),
+    ("en", "cat._-[[1]] dog", "k'at d'0t- 1 d'0g"),
+    ("cs", "[[a ]] B.-A", "a b'a:"),
+    ("cs", "[[a ]] B.- A", "a b 'a:"),
+    ("cs", "[[a ]] B.-1", "a b _ j'eden"),
+    ("en", "1[[]] AB.-cd", "w'0n abs,i:d'i:"),
+    ("en", "1[[]] AB.- cd", "w'0n ab s,i:d'i:"),
+    ("en", "1[[]] AB..-cd", "w'0n abs,i:d'i:"),
+    ("en", "1[[]] AB.-1", "w'0n ab _ w'0n"),
+    ("en", "1[[]] AB-1", "w'0n ab _ w'0n"),
+    ("en", "1[[]] AB  -1", "w'0n ab _ w'0n"),
+    ("en", "1[[]] A1-1", "w'0n a w'0n d'aS w'0n"),
+    ("en", "[[a ]] 5  -1%", "a d'aS w'0n p3s'Ent"),
+    ("en", "2[[]]5- 1", "t'u: d'aS w'0n"),
+    ("de", "1[[]] 5  -1", "_'aIns Str'IC _'aIns"),
+    ("en", "1[[]] %[[a]].-cd", "w'0n a d'0ts,i:d'i:"),
+    ("en", "1[[]] %[[a]]. cat", "w'0n a d'0t k'at"),
+    ("en", "1[[]] ([[a]].. cat", "w'0n d'0t k'at"),
+    ("en", "1[[]] 1-2", "w'0n 1 d'aS t'u:"),
+    ("en", "1[[]] 9-11 cat", "w'0n d'aS Il'Ev@n k'at"),
+    ("en", "1[[]] 1.5-2", "w'0n 1 d'aS t'u:"),
+    ("en", "[[1]]-2", "1 d'aS t'u:"),
+    ("en", "[[a1]]-2", "a1 d'aS t'u:"),
+    ("de", "1[[]] 10-30", "_'aIns 1 Str'IC dr'aIsIC"),
+    ("en", "1[[]] 10:30", "w'0n 10 T'3:ti"),
+    ("en", "1[[]] 10:5", "w'0n 10 k'oUl@n f'aIv"),
+    ("en", "[[1]]:30", "1 T'3:ti"),
+    ("en", "[[1a]]:30", "1a k'oUl@n T'3:ti"),
+    ("de", "1[[]] 10:30", "_'aIns 1 _|u:r dr'aIsIC"),
+    ("fr", "1[[]] 10:30", "'W~ 1 'Wr tr'A~t"),
+    ("en", "1[[]] 10's", "w'0n 10 z"),
+    ("en", "1[[]] 5's dogs", "w'0n z d'0gz"),
+    ("en", "1[[]] 10'll", "w'0n 10 @L"),
+    ("nl", "1[[]] 10's", "_! 'e:n 1 s"),
+    ("tr", "1[[]] 10'da", "b'iR 1 d'a"),
+    ("en", "[[1]]'s cat", "1_:_: 'Es k'at"),
+    ("en", "[[1]]-[[1]]'s cat", "1- 1_:_: 'Es k'at"),
+    ("en", "[[a]]-[[1a]]'ll cat", "a 1a_:_: ,El'El k'at"),
+    ("en", "1[[]] 1,000 cat", "w'0n 1 k'at"),
+    ("en", "1[[]] 12,000 cat", "w'0n 1 k'at"),
+    ("en", "1[[]] 1,000,000 cat", "w'0n 1 k'at"),
+    ("en", "1[[]] 1,001 cat", "w'0n 1 @n w'0n k'at"),
+    ("en", "1[[]] 1,000a cat", "w'0n 1 'eI k'at"),
+    ("en", "1[[]] 1,000.5 cat", "w'0n 1 pOInt f'aIv k'at"),
+    (
+        "en",
+        "1[[]] 1,234 cat",
+        "w'0n 1 t'u:h'VndrI2d@n T'3:ti f'o@ k'at",
+    ),
+    (
+        "en",
+        "1[[]] a,000 cat",
+        "w'0n a# z'i@roUz'i@roU z'i@roU k'at",
+    ),
+    ("en", "1[[]] 5IV cat", "w'0n 'Iv k'at"),
+    ("en", "1[[]] 5 IV cat", "w'0n r,oUm@n_ f'o@ k'at"),
+    ("en", "[[]] '5IV", "'Iv"),
+    ("en", "1[[]] 5a cat", "w'0n 'eI k'at"),
+    ("en", "1[[]] 5A cat", "w'0n 'eI k'at"),
+    ("en", "1[[]] 5 a cat", "w'0n a# k'at"),
+    ("en", "1[[]] 12345a cat", "w'0n 1 3r- 'eI k'at"),
+    ("en", "[[a 5]]IV cat", "a r,oUm@n_ f'o@ k'at"),
+    ("en", "[[5]]a cat", "a# k'at"),
+    ("de", "1[[]] 1.000 cat", "_'aIns 1 k'A:t"),
+    ("de", "1[[]] 1.000.000 cat", "_'aIns 1 k'A:t"),
+    ("it", "1[[]] 1.000 cat", "'uno 1 k'at"),
+    ("fr", "1[[]] 1 000 cat", "'W~ 1 k'a"),
+    ("fr", "1[[]] 1.000 cat", "'W~ 1 k'a"),
+    ("fr", "1[[]] 5IV cat", "'W~ 'iv k'a"),
+    ("fr", "1[[]] 1  000 cat", "'W~ 1 zerozero zer'o k'a"),
+    ("de", "1[[]] 1\t000 cat", "_'aIns 1 n'Uln'Ul n'Ul k'A:t"),
+    (
+        "de",
+        "1[[]] 1.000001 cat",
+        "_'aIns 1 n'Uln'Ul_!n'Ul n'Uln'Ul_!_'aIns k'A:t",
+    ),
+    ("nl", "1[[]] 1 001 cat", "_! 'e:n 1 _! 'e:n k'At"),
+    ("hu", "1[[]] 1 001 cat", "_! 'EJ 1 _! 'EJ ts'At"),
+    ("pt", "1[[]] 1.000,5 cat", "'um 1 _v'irgul& s'iNku k'at"),
+    ("fr", "[[1]]000 cat", "1 k'a"),
+    ("fr", "[[1]] 000 cat", "1 zerozero zer'o k'a"),
+    ("en", "[[1,]]000 cat", "1 k'at"),
+    ("en", "[[1,]] 000 cat", "1 k'at"),
+    ("es", "1[[]] 5IV cat", "'uno 'ib k'at"),
+    (
+        "ru",
+        "1[[]] 1 000 cat",
+        "V#d;'in_ 1 n'oln'ol n'ol (en)k'at(ru)",
+    ),
+    ("ru", "1[[]] 5a cat", "V#d;'in_ (en)'eI k'at(ru)"),
+    ("hi", "1[[]] 5a cat", "'e:k (en)'eI k'at(hi)"),
+    ("hi", "1[[]] 12345a cat", "'e:k 1 (en)'eI k'at(hi)"),
+    ("ta", "1[[]] 12345a cat", "'onRU 1 (en)'eI k'at(ta)"),
+    ("cmn", "1[[]] 5a cat", "j'i55_| (en)eI22_| ka11t(cmn)_|"),
+    ("cmn", "1[[]] 1,000 cat", "j'i55_| (en)ka22t(cmn)_|"),
+];
+
+/// `-x -m` output of C f0fb11a8 with phoneme input, for tone numbers in phoneme words.
+const C_PHONEME_WORD_TONES: &[(&str, &str, &str)] = &[
+    ("cmn", "1[[]] AB3 cat", "j'i55_| a3b_| (en)ka11t(cmn)_|"),
+    (
+        "cmn",
+        "dog [[a 12345 b]] cat",
+        "(en)d'055g(cmn)_| a55_| b_| (en)k'a55t(cmn)_|",
+    ),
+    ("cmn", "1[[]] 12 cat", "j'i55_| (en)ka22t(cmn)_|"),
+    ("cmn", "[[a12345]] cat", "a5_| (en)ka11t(cmn)_|"),
+    ("cmn", "[[5a]] cat", "a5_| (en)ka11t(cmn)_|"),
+    (
+        "yue",
+        "dog [[a 12345 b]] cat",
+        "(en)d'01g(yue)_| a1_| b_| (en)k'a1t(yue)_|",
+    ),
+];
+
+/// Position and length of each word event of C f0fb11a8 `espeak_Synth` with phoneme input.
+type WordEvents = &'static [(u32, u32)];
+const C_PHONEME_WORD_EVENTS: &[(&str, &str, WordEvents)] = &[
+    (
+        "en",
+        "1[[]] 12 cat dog",
+        &[(1, 1), (7, 2), (10, 3), (14, 3)],
+    ),
+    ("en", "cat [[a b]] dog", &[(1, 3), (7, 1), (9, 1), (13, 3)]),
+    (
+        "en",
+        "dog [[a 12345678 b]] cat",
+        &[(1, 3), (7, 1), (9, 8), (9, 8), (18, 1), (22, 3)],
+    ),
+    (
+        "en",
+        "[[12, 345]] cat dog",
+        &[(3, 3), (7, 3), (13, 3), (17, 3)],
+    ),
+    ("en", "[[a||b c]] dog", &[(3, 4), (4, 4), (8, 1), (12, 3)]),
+    ("en", "cat [[' a]] dog", &[(1, 3), (9, 1), (13, 3)]),
+    (
+        "en",
+        "1[[]] I I cat dog",
+        &[(1, 1), (7, 1), (9, 1), (11, 3), (15, 3)],
+    ),
+    (
+        "en",
+        "1[[]] A A [[a]] cat",
+        &[(1, 1), (7, 1), (9, 1), (13, 1), (17, 3)],
+    ),
+    (
+        "en",
+        "1[[]] I [[I]] I cat",
+        &[(1, 1), (7, 1), (11, 1), (15, 1), (17, 3)],
+    ),
+    (
+        "en",
+        "dog [[12345]] 12345 cat",
+        &[
+            (1, 3),
+            (7, 5),
+            (7, 5),
+            (15, 5),
+            (16, 5),
+            (15, 5),
+            (16, 5),
+            (16, 5),
+            (21, 3),
+        ],
+    ),
+    (
+        "ru",
+        "1[[]] 1 1 cat dog",
+        &[(1, 1), (7, 1), (9, 1), (11, 3), (15, 3)],
+    ),
+    (
+        "hi",
+        "1[[]] :|| A cat dog",
+        &[(1, 1), (11, 1), (13, 3), (17, 3)],
+    ),
+    (
+        "hi",
+        "1[[]] 12345 cat dog",
+        &[(1, 1), (7, 5), (13, 3), (17, 3)],
+    ),
+    (
+        "cmn",
+        "dog [[a 12345 b]] cat",
+        &[(1, 3), (7, 1), (15, 1), (19, 3)],
+    ),
+    ("si", "\u{1}B- -as", &[(5, 3), (5, 3), (5, 3)]),
+    ("si", "x \u{1}B- -as", &[(1, 1), (7, 3), (7, 3)]),
+    (
+        "si",
+        "\u{1}B- -as -as",
+        &[(5, 3), (5, 3), (5, 3), (9, 3), (9, 3)],
+    ),
+    (
+        "si",
+        "\u{1}B11-as1",
+        &[(4, 1), (5, 4), (5, 4), (5, 4), (8, 1)],
+    ),
+    ("en", "\u{1}B- -as", &[(5, 3)]),
+    ("en", "\u{1}B- -as -as", &[(5, 3), (9, 3)]),
+    ("en", "[[_^_de]] [[:]]", &[(3, 5)]),
+    ("en", "[[_^_de]] [[:]] the", &[(3, 5), (17, 3)]),
+    ("ru", "[[_^_de]] [[:]] the", &[(3, 5), (17, 3)]),
+    ("en", "[[_^_de]] [[:]] (x)", &[(3, 5), (18, 1)]),
+    ("en", "[[_^_de]] [[:]](x)", &[(3, 5), (17, 1)]),
+    ("en", "[[_^_de _:]] [[:]]", &[(3, 5), (9, 2)]),
+    ("ru", "[[_^_fr]] the [[:n]]", &[(3, 5), (11, 3), (17, 2)]),
+    ("hi", "[[_^_de]] the [[:a]]", &[(3, 5), (11, 3), (17, 2)]),
+];
+
+#[test]
+fn word_events_of_phoneme_words_match_c() {
+    use espeak_ng::{EspeakNg, EventKind};
+    let mut failures = Vec::new();
+    for &(lang, text, expected) in C_PHONEME_WORD_EVENTS {
+        let Some(mut engine) =
+            repo_data::load(|dir| EspeakNg::builder().voice(lang).data_dir(dir).build())
+        else {
+            return;
+        };
+        engine.set_phoneme_input(true);
+        let (_, _, events) = engine.synth_with_events(text).unwrap();
+        let words = events
+            .iter()
+            .filter(|e| matches!(e.kind, EventKind::Word(_)));
+        let got: Vec<(u32, u32)> = words.map(|e| (e.text_position, e.length)).collect();
+        if got != expected {
+            failures.push(format!("{lang} {text:?}: {got:?}, expected {expected:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn tones_in_phoneme_words_match_c() {
+    assert_mnemonics(C_PHONEME_WORD_TONES);
+}
+
+#[test]
+fn long_digit_runs_in_phoneme_words_match_c() {
+    assert_mnemonics(C_PHONEME_DIGIT_GROUPS);
+}
+
+#[test]
+fn words_after_the_digits_of_a_phoneme_word_match_c() {
+    assert_mnemonics(C_PHONEME_WORD_CONTEXT);
+}
+
+fn assert_mnemonics(rows: &[(&str, &str, &str)]) {
+    let mut failures = Vec::new();
+    for &(lang, text, mnemonics) in rows {
+        let Some(mut translator) =
+            repo_data::load(|dir| espeak_ng::Translator::new(lang, Some(dir)))
+        else {
+            return;
+        };
+        translator.set_phoneme_input(true);
+        let doc = translator.translate_ssml(text, Default::default()).unwrap();
+        let got = doc.mnemonic_lines(None, None).unwrap().join("\n");
+        if got.trim() != mnemonics {
+            failures.push(format!("{lang} {text:?}: {got:?}, expected {mnemonics:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn words_carried_from_phoneme_input_match_c() {
+    assert_mnemonics(C_CARRIED_WORDS);
+}
+
+#[test]
+fn words_left_as_text_after_phoneme_input_match_c() {
+    assert_mnemonics(C_WORDS_LEFT_AS_TEXT);
+}
+
+/// (voice, text, C f0fb11a8, port) as `-x -m` output with phoneme input. Only the `_^_ru` row comes
+/// from the phoneme text: `II\u{1f600}` and `AB cat` differ in plain text too.
+const KNOWN_DIFFERENCES_FROM_C: &[(&str, &str, &str, &str)] = &[
+    ("en", "१२a a", "_! 'eI 'eI", "a# 'eI"),
+    ("en", "-[[_^_ru]]", "(bn)&:i~", "(ru)"),
+    (
+        "en",
+        "[[a ]] II\u{1f600}",
+        "a 'I;aI gr'InIN f'eIs",
+        "a r,oUm@n_ t'u: gr'InIN f'eIs",
+    ),
+    (
+        "vi",
+        "1[[]] AB cat",
+        "m'o6t[_| a1b_| (en)k'a7t(vi)_|",
+        "m'o6t[_| a1b_| (en)k'a1t(vi)_|",
+    ),
+];
+
+/// Fails when a fix changes one of these, so that its row moves to a table that matches C.
+#[test]
+fn known_differences_from_c_are_unchanged() {
+    let rows: Vec<_> = KNOWN_DIFFERENCES_FROM_C
+        .iter()
+        .map(|&(lang, text, c, port)| {
+            assert_ne!(c, port);
+            (lang, text, port)
+        })
+        .collect();
+    assert_mnemonics(&rows);
+}
+
+#[test]
+fn a_key_word_after_phoneme_input_matches_c() {
+    let Some(mut translator) = repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
+    else {
+        return;
+    };
+    translator.set_phoneme_input(true);
+    let text = "[[]] <say-as interpret-as=\"tts:key\">5-</say-as> cat";
+    let doc = translator.translate_ssml(text, Default::default()).unwrap();
+    let got = doc.mnemonic_lines(None, None).unwrap().join("\n");
+    assert_eq!(got.trim(), "_| h,aIf@n_! k'at");
+}
+
+#[test]
+fn carried_pauses_in_say_as_match_c() {
+    let Some(mut translator) = repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
+    else {
+        return;
+    };
+    translator.set_phoneme_input(true);
+    for &(text, mnemonics) in C_CARRIED_PAUSES_IN_SAY_AS
+        .iter()
+        .chain(C_CARRIED_DASHES_AND_DOTS)
+        .chain(C_CARRIED_PAUSES_PAST_BLANK_KEYS)
+    {
+        let doc = translator.translate_ssml(text, Default::default()).unwrap();
+        let got = doc.mnemonic_lines(None, None).unwrap().join("\n");
+        assert_eq!(got.trim(), mnemonics, "{text:?}");
+    }
+}
+
+/// C also reads the one-letter key as phoneme input, which the port does not, so only the
+/// words after the key are compared.
+#[test]
+fn a_one_letter_key_ends_the_carried_phoneme_input_like_c() {
+    let Some(mut translator) = repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
+    else {
+        return;
+    };
+    translator.set_phoneme_input(true);
+    for (text, rest) in [
+        (
+            "[[]] <say-as interpret-as=\"tts:key\">x</say-as> & cat",
+            " and kˈat",
+        ),
+        (
+            "[[]] <say-as interpret-as=\"tts:key\">x</say-as> A cat",
+            " ɐ kˈat",
+        ),
+    ] {
+        let got = translator.text_to_ipa_ssml(text).unwrap();
+        assert!(got.ends_with(rest), "{text:?}: {got:?}");
+    }
+}
+
+/// C also writes a space at the end of the first row, which the port does not write.
+#[test]
+fn a_lone_letter_before_unread_digits_keeps_its_alphabet_name_like_c() {
+    let Some(translator) = repo_data::load(|dir| espeak_ng::Translator::new("en", Some(dir)))
+    else {
+        return;
+    };
+    for (text, ipa) in [
+        ("क १२", "hˈɪndi(hi)kˈə(en)"),
+        ("a क १२३ b", "ɐ hˈɪndi(hi)kˈə(en)  bˈiː"),
+        ("क १२ क", "hˈɪndi(hi)kˈə(en)  hˈɪndi(hi)kˈə(en)"),
+    ] {
+        assert_eq!(translator.text_to_ipa(text).unwrap(), ipa, "{text:?}");
+    }
+}
+
+#[test]
+fn unread_digits_next_to_brackets_match_c() {
+    let mut failures = Vec::new();
+    for &(lang, text, ipa) in C_UNREAD_DIGITS_NEXT_TO_BRACKETS {
+        let Some(mut translator) =
+            repo_data::load(|dir| espeak_ng::Translator::new(lang, Some(dir)))
+        else {
+            return;
+        };
+        translator.set_phoneme_input(true);
+        let got = match text.contains('<') {
+            true => translator.text_to_ipa_ssml(text),
+            false => translator.text_to_ipa(text),
+        }
+        .unwrap();
+        if got != ipa {
+            failures.push(format!("{lang} {text:?}: {got:?}, C {ipa:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn word_spaces_next_to_deleted_phonemes_and_digit_runs_match_c() {
+    let mut failures = Vec::new();
+    for &(lang, text, ipa) in C_IPA_SPACES {
+        let Some(mut translator) =
+            repo_data::load(|dir| espeak_ng::Translator::new(lang, Some(dir)))
+        else {
+            return;
+        };
+        translator.set_phoneme_input(true);
+        let got = translator.text_to_ipa(text).unwrap();
+        if got != ipa {
+            failures.push(format!("{lang} {text:?}: {got:?}, C {ipa:?}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// C also writes a space after the name, which the port does not write; hence the trim.
+#[test]
+fn a_symbol_before_unread_digits_keeps_its_whole_name_like_c() {
+    for lang in ["ar", "ko"] {
+        let Some(translator) = repo_data::load(|dir| espeak_ng::Translator::new(lang, Some(dir)))
+        else {
+            return;
+        };
+        let got = translator.text_to_ipa("& १२").unwrap();
+        assert_eq!(got.trim_end(), format!("(en)ˈampəsˌand({lang})"), "{lang}");
+    }
+}
+
+#[test]
+fn a_deleted_phoneme_takes_the_start_of_its_word_along_like_c() {
+    assert_rows(DELETED_WORD_START_ROWS, |row| row.7);
 }
 
 #[test]

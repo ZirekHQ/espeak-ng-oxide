@@ -23,7 +23,7 @@ use crate::phoneme::PhonemeData;
 use crate::soundicon::IconBudget;
 use crate::synthesize::intonation::{parse_tunes, Tune};
 use crate::synthesize::VoiceParams;
-use crate::translate::PhonemeCode;
+use crate::translate::{LastWord, PhonemeCode};
 use phlist::{ClauseCodes, Ph, SFLAG_EMBEDDED};
 use speed::Speed;
 use voice::{LangSynth, WVoice};
@@ -374,6 +374,8 @@ struct Carried {
     /// `SetParameter(espeakRATE)` ran since the last call (`espeak_Cancel` runs it for every
     /// parameter), so the next call starts from the caller's rate, not the carried speed.
     rate_set: bool,
+    /// `word_phonemes`: the last word any call translated.
+    last_word: LastWord,
 }
 
 impl Default for Carried {
@@ -389,6 +391,7 @@ impl Default for Carried {
             sourceix: 0,
             speed: None,
             rate_set: false,
+            last_word: LastWord::default(),
         }
     }
 }
@@ -506,6 +509,16 @@ impl SynthGlobals {
     /// Whether the next call starts with a voice change, without consuming it.
     pub fn voice_changed(&self) -> bool {
         self.lock().voice_changed
+    }
+
+    /// The last word translated, which the next call's unknown `_^_` switch repeats.
+    pub fn last_word(&self) -> LastWord {
+        self.lock().last_word.clone()
+    }
+
+    /// Records the last word a call translated.
+    pub fn set_last_word(&self, word: LastWord) {
+        self.lock().last_word = word;
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Carried> {
@@ -1204,6 +1217,9 @@ impl<'a> ClauseSession<'a> {
             self.r.next_clause(c, opens_sentence, unspoken, next)
         };
         self.start_sentence = c.terminator.is_sentence();
+        if let Some(word) = &c.last_word {
+            self.r.globals.set_last_word(word.clone());
+        }
         pcm
     }
 

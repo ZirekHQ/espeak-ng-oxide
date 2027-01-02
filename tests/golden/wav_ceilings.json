@@ -12,8 +12,8 @@
     "wav": 0
   },
   "an": {
-    "events": 4,
-    "wav": 4
+    "events": 1,
+    "wav": 1
   },
   "ar": {
     "events": 0,
@@ -28,8 +28,8 @@
     "wav": 0
   },
   "ba": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "be": {
     "events": 1,
@@ -52,44 +52,44 @@
     "wav": 2
   },
   "ca": {
+    "events": 1,
+    "wav": 1
+  },
+  "ca-ba": {
+    "events": 1,
+    "wav": 1
+  },
+  "ca-nw": {
     "events": 2,
     "wav": 2
   },
-  "ca-ba": {
-    "events": 3,
-    "wav": 3
-  },
-  "ca-nw": {
-    "events": 4,
-    "wav": 4
-  },
   "ca-va": {
-    "events": 4,
-    "wav": 4
+    "events": 2,
+    "wav": 2
   },
   "chr": {
     "events": 20,
     "wav": 20
   },
   "cmn": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "cmn-latn-pinyin": {
     "events": 4,
     "wav": 4
   },
   "crh": {
-    "events": 3,
-    "wav": 3
+    "events": 0,
+    "wav": 0
   },
   "cs": {
     "events": 0,
     "wav": 0
   },
   "cv": {
-    "events": 4,
-    "wav": 4
+    "events": 2,
+    "wav": 2
   },
   "cy": {
     "events": 0,
@@ -168,12 +168,12 @@
     "wav": 0
   },
   "fa": {
-    "events": 3,
-    "wav": 3
+    "events": 0,
+    "wav": 0
   },
   "fa-latn": {
-    "events": 5,
-    "wav": 5
+    "events": 1,
+    "wav": 1
   },
   "fi": {
     "events": 1,
@@ -196,8 +196,8 @@
     "wav": 2
   },
   "ga": {
-    "events": 2,
-    "wav": 2
+    "events": 1,
+    "wav": 1
   },
   "gd": {
     "events": 1,
@@ -208,8 +208,8 @@
     "wav": 0
   },
   "grc": {
-    "events": 4,
-    "wav": 4
+    "events": 3,
+    "wav": 3
   },
   "gu": {
     "events": 0,
@@ -220,8 +220,8 @@
     "wav": 2
   },
   "haw": {
-    "events": 2,
-    "wav": 2
+    "events": 1,
+    "wav": 1
   },
   "he": {
     "events": 0,
@@ -252,8 +252,8 @@
     "wav": 3
   },
   "ia": {
-    "events": 6,
-    "wav": 6
+    "events": 4,
+    "wav": 4
   },
   "id": {
     "events": 1,
@@ -272,8 +272,8 @@
     "wav": 0
   },
   "ja": {
-    "events": 2,
-    "wav": 2
+    "events": 1,
+    "wav": 1
   },
   "jbo": {
     "events": 4,
@@ -284,8 +284,8 @@
     "wav": 0
   },
   "kaa": {
-    "events": 3,
-    "wav": 3
+    "events": 2,
+    "wav": 2
   },
   "kk": {
     "events": 0,
@@ -304,8 +304,8 @@
     "wav": 0
   },
   "kok": {
-    "events": 2,
-    "wav": 2
+    "events": 0,
+    "wav": 0
   },
   "ku": {
     "events": 0,
@@ -320,16 +320,16 @@
     "wav": 0
   },
   "lb": {
-    "events": 8,
-    "wav": 8
+    "events": 3,
+    "wav": 3
   },
   "lfn": {
     "events": 0,
     "wav": 0
   },
   "lij": {
-    "events": 9,
-    "wav": 9
+    "events": 1,
+    "wav": 1
   },
   "lt": {
     "events": 0,
@@ -364,16 +364,16 @@
     "wav": 0
   },
   "ms": {
-    "events": 3,
-    "wav": 3
-  },
-  "mt": {
-    "events": 1,
-    "wav": 1
-  },
-  "mto": {
     "events": 2,
     "wav": 2
+  },
+  "mt": {
+    "events": 0,
+    "wav": 0
+  },
+  "mto": {
+    "events": 0,
+    "wav": 0
   },
   "my": {
     "events": 10,
@@ -384,8 +384,8 @@
     "wav": 0
   },
   "nci": {
-    "events": 2,
-    "wav": 2
+    "events": 1,
+    "wav": 1
   },
   "ne": {
     "events": 2,
@@ -396,8 +396,8 @@
     "wav": 0
   },
   "nog": {
-    "events": 2,
-    "wav": 2
+    "events": 0,
+    "wav": 0
   },
   "om": {
     "events": 0,
@@ -428,16 +428,16 @@
     "wav": 0
   },
   "ps-x-northwest": {
-    "events": 3,
-    "wav": 3
+    "events": 1,
+    "wav": 1
   },
   "ps-x-southeast": {
-    "events": 3,
-    "wav": 3
+    "events": 1,
+    "wav": 1
   },
   "ps-x-yusufzai": {
-    "events": 3,
-    "wav": 3
+    "events": 1,
+    "wav": 1
   },
   "pt": {
     "events": 0,
@@ -452,8 +452,8 @@
     "wav": 1
   },
   "qdb": {
-    "events": 5,
-    "wav": 5
+    "events": 4,
+    "wav": 4
   },
   "qu": {
     "events": 3,
@@ -464,8 +464,8 @@
     "wav": 2
   },
   "qya": {
-    "events": 5,
-    "wav": 5
+    "events": 0,
+    "wav": 0
   },
   "ro": {
     "events": 0,
@@ -500,8 +500,8 @@
     "wav": 0
   },
   "sjn": {
-    "events": 5,
-    "wav": 5
+    "events": 0,
+    "wav": 0
   },
   "sk": {
     "events": 0,
@@ -544,12 +544,12 @@
     "wav": 20
   },
   "ti": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "tk": {
-    "events": 1,
-    "wav": 1
+    "events": 0,
+    "wav": 0
   },
   "tn": {
     "events": 3,
@@ -564,8 +564,8 @@
     "wav": 0
   },
   "ug": {
-    "events": 3,
-    "wav": 3
+    "events": 0,
+    "wav": 0
   },
   "uk": {
     "events": 0,
